@@ -8,9 +8,13 @@ from typing import Any
 
 import httpx
 
+from .providers import get_profile, resolve_provider
+
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_STREAM_CHUNKS = 100_000
 _STREAM_USAGE_FIELD = "prompt_tokens_details"
+# 严格实现（OpenAI 官方等）对未知参数返回 400，命中这些关键字时去掉扩展参数重试一次
+_RETRYABLE_PARAMS = ("ignore_eos", "stream_options", "include_usage")
 
 
 def estimate_tokens(text: str) -> int:
@@ -27,13 +31,23 @@ def _extract_usage(usage: dict | None) -> dict[str, Any]:
         return {"prompt_tokens": None, "completion_tokens": None, "cached_tokens": None, "usage_present": False}
     prompt = usage.get("prompt_tokens")
     completion = usage.get("completion_tokens")
-    details = usage.get("prompt_tokens_details")
     cached = None
-    if isinstance(details, dict) and details.get("cached_tokens") is not None:
+    # 兼容多种缓存命中口径：OpenAI / vLLM / SGLang（prompt_tokens_details.cached_tokens）、
+    # DeepSeek（prompt_cache_hit_tokens）、部分网关顶层 cached_tokens
+    details = usage.get("prompt_tokens_details")
+    candidates = [
+        details.get("cached_tokens") if isinstance(details, dict) else None,
+        usage.get("prompt_cache_hit_tokens"),
+        usage.get("cached_tokens"),
+    ]
+    for raw in candidates:
+        if raw is None:
+            continue
         try:
-            cached = int(details["cached_tokens"])
+            cached = int(raw)
+            break
         except Exception:
-            cached = None
+            continue
     return {
         "prompt_tokens": int(prompt) if prompt is not None else None,
         "completion_tokens": int(completion) if completion is not None else None,
@@ -63,6 +77,22 @@ def _classify_http_error(status: int, body_text: str) -> tuple[str, str]:
     return "http_error", f"HTTP 错误（{status}）：{short}"
 
 
+def _retry_payload(payload: dict, body: str) -> dict | None:
+    """400 且提示存在未知扩展参数时，剥离 ignore_eos / stream_options 后重试。"""
+    lowered = (body or "").lower()
+    if not any(k in lowered for k in _RETRYABLE_PARAMS):
+        return None
+    new_payload = dict(payload)
+    changed = False
+    if "ignore_eos" in new_payload and "ignore_eos" in lowered:
+        new_payload.pop("ignore_eos", None)
+        changed = True
+    if "stream_options" in new_payload and ("stream_options" in lowered or "include_usage" in lowered):
+        new_payload.pop("stream_options", None)
+        changed = True
+    return new_payload if changed else None
+
+
 def _error_result(error_type: str, message: str, start: float, stream: bool, http_status: int | None = None) -> dict:
     return {
         "success": False,
@@ -84,15 +114,18 @@ def _error_result(error_type: str, message: str, start: float, stream: bool, htt
 
 
 class LLMClient:
-    """OpenAI 兼容 / vLLM HTTP 客户端；trust_env=False，默认单响应 2MB 上限。"""
+    """OpenAI 兼容 HTTP 客户端（对接 vLLM / SGLang / Ollama / 云 API 等）；trust_env=False，默认单响应 2MB 上限。"""
 
     def __init__(self, target: dict, timeout_override: float | None = None):
         self.target = target
+        self.provider = resolve_provider(target)
+        self.profile = get_profile(self.provider)
         base = str(target["base_url"]).rstrip("/")
         self.base_url = base
         self.chat_url = base + "/chat/completions"
         self.models_url = base + "/models"
         self.root_url = base[:-3] if base.endswith("/v1") else base
+        self.metrics_explicit = bool((target.get("metrics_url") or "").strip())
         self.metrics_url = (target.get("metrics_url") or "").strip() or (self.root_url + "/metrics")
         self.timeout_sec = float(timeout_override or target.get("timeout_sec") or 60.0)
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -131,6 +164,14 @@ class LLMClient:
 
     async def probe_health(self) -> dict:
         t0 = time.monotonic()
+        if not self.profile.get("supports_health"):
+            return {
+                "ok": False,
+                "status_code": None,
+                "latency_ms": 0.0,
+                "error": "当前接入类型无 /health 端点",
+                "skipped": True,
+            }
         try:
             status, text = await self._get_raw(self.root_url + "/health", timeout=5.0)
             return {
@@ -143,6 +184,8 @@ class LLMClient:
             return {"ok": False, "status_code": None, "latency_ms": round((time.monotonic() - t0) * 1000, 2), "error": str(exc)[:200]}
 
     async def probe_version(self) -> dict:
+        if not self.profile.get("supports_version"):
+            return {"ok": False, "version": "", "error": "当前接入类型不提供 /version", "skipped": True}
         try:
             status, text = await self._get_raw(self.root_url + "/version", timeout=5.0)
             if status != 200:
@@ -157,6 +200,7 @@ class LLMClient:
             return {"ok": False, "version": "", "error": str(exc)[:200]}
 
     async def probe_models(self) -> dict:
+        t0 = time.monotonic()
         try:
             status, text = await self._get_raw(self.models_url, timeout=5.0)
             if status != 200:
@@ -179,6 +223,7 @@ class LLMClient:
                 "models": models,
                 "model_found": found,
                 "max_model_len": int(max_len) if max_len else None,
+                "latency_ms": round((time.monotonic() - t0) * 1000, 2),
                 "error": None,
             }
         except Exception as exc:
@@ -186,6 +231,24 @@ class LLMClient:
 
     async def probe_metrics(self, timeout: float = 2.0) -> dict:
         t0 = time.monotonic()
+        if not self.target.get("metrics_enabled", True):
+            return {
+                "ok": False,
+                "status_code": None,
+                "text": "",
+                "latency_ms": 0.0,
+                "error": "未启用服务端指标采集",
+                "skipped": True,
+            }
+        if not self.profile.get("supports_metrics") and not self.metrics_explicit:
+            return {
+                "ok": False,
+                "status_code": None,
+                "text": "",
+                "latency_ms": 0.0,
+                "error": "当前接入类型不提供 /metrics",
+                "skipped": True,
+            }
         try:
             resp = await self._client.get(self.metrics_url, timeout=timeout)
             latency = round((time.monotonic() - t0) * 1000, 2)
@@ -202,6 +265,8 @@ class LLMClient:
         else:
             body["prompt"] = prompt or ""
         try:
+            if not self.profile.get("supports_tokenize"):
+                return {"ok": False, "count": None, "error": "当前接入类型不支持 /tokenize（将降级为估算）", "skipped": True}
             resp = await self._client.post(self.root_url + "/tokenize", json=body, timeout=10.0)
             if resp.status_code != 200:
                 return {"ok": False, "count": None, "error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
@@ -218,9 +283,11 @@ class LLMClient:
             "max_tokens": int(max_tokens),
             "temperature": float(temperature),
             "stream": bool(stream),
-            "ignore_eos": bool(ignore_eos),
         }
-        if stream:
+        # 仅对声明支持的引擎附加扩展参数；其他服务走标准 OpenAI 字段，保证兼容性
+        if ignore_eos and self.profile.get("send_ignore_eos"):
+            payload["ignore_eos"] = True
+        if stream and self.profile.get("send_stream_options"):
             payload["stream_options"] = {"include_usage": True}
         if extra:
             payload.update(extra)
@@ -241,9 +308,13 @@ class LLMClient:
             messages, stream=stream, max_tokens=max_tokens, temperature=temperature, ignore_eos=ignore_eos, extra=extra
         )
         try:
-            if stream:
-                return await self._chat_stream(payload, start)
-            return await self._chat_non_stream(payload, start)
+            result = await self._send_chat(payload, stream, start)
+            # 严格服务端可能拒绝扩展参数：剥离后重试一次
+            if not result.get("success") and result.get("http_status") == 400:
+                retry = _retry_payload(payload, result.get("error_message") or "")
+                if retry is not None:
+                    result = await self._send_chat(retry, stream, start)
+            return result
         except asyncio.CancelledError:
             raise
         except httpx.TimeoutException as exc:
@@ -254,6 +325,11 @@ class LLMClient:
             return _error_result("connection", f"连接异常：{exc}", start, stream)
         except Exception as exc:
             return _error_result("unknown", f"请求异常：{exc}", start, stream)
+
+    async def _send_chat(self, payload: dict, stream: bool, start: float) -> dict:
+        if stream:
+            return await self._chat_stream(payload, start)
+        return await self._chat_non_stream(payload, start)
 
     async def _read_body_limited(self, resp: httpx.Response) -> bytes:
         chunks = []
@@ -412,44 +488,53 @@ class LLMClient:
         finish_reason = None
         first_content_at: float | None = None
         try:
-            async with self._client.stream("POST", self.chat_url, json=payload) as resp:
-                if resp.status_code >= 400:
-                    body = (await resp.aread()).decode("utf-8", errors="replace")
-                    err_type, msg = _classify_http_error(resp.status_code, body)
-                    yield {"type": "error", "error_type": err_type, "message": msg, "http_status": resp.status_code}
-                    return
-                async for line in resp.aiter_lines():
-                    if line is None:
-                        continue
-                    line = line.strip()
-                    if not line or line.startswith(":") or not line.startswith("data:"):
-                        continue
-                    data_str = line[5:].strip()
-                    if data_str == "[DONE]":
-                        break
-                    try:
-                        obj = json.loads(data_str)
-                    except Exception:
-                        continue
-                    if isinstance(obj, dict) and obj.get("usage"):
-                        usage_raw = obj["usage"]
-                    choices = obj.get("choices") if isinstance(obj, dict) else None
-                    if not choices:
-                        continue
-                    for ch in choices:
-                        if not isinstance(ch, dict):
+            attempts = 0
+            while True:
+                async with self._client.stream("POST", self.chat_url, json=payload) as resp:
+                    if resp.status_code >= 400:
+                        body = (await resp.aread()).decode("utf-8", errors="replace")
+                        err_type, msg = _classify_http_error(resp.status_code, body)
+                        if resp.status_code == 400 and attempts < 2:
+                            retry = _retry_payload(payload, body)
+                            if retry is not None:
+                                payload = retry
+                                attempts += 1
+                                continue
+                        yield {"type": "error", "error_type": err_type, "message": msg, "http_status": resp.status_code}
+                        return
+                    async for line in resp.aiter_lines():
+                        if line is None:
                             continue
-                        if ch.get("finish_reason"):
-                            finish_reason = ch.get("finish_reason")
-                        delta = ch.get("delta") or {}
-                        piece = delta.get("content")
-                        if not piece:
-                            piece = delta.get("reasoning_content")
-                        if isinstance(piece, str) and piece:
-                            if first_content_at is None:
-                                first_content_at = time.monotonic()
-                            content_parts.append(piece)
-                            yield {"type": "delta", "content": piece}
+                        line = line.strip()
+                        if not line or line.startswith(":") or not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(data_str)
+                        except Exception:
+                            continue
+                        if isinstance(obj, dict) and obj.get("usage"):
+                            usage_raw = obj["usage"]
+                        choices = obj.get("choices") if isinstance(obj, dict) else None
+                        if not choices:
+                            continue
+                        for ch in choices:
+                            if not isinstance(ch, dict):
+                                continue
+                            if ch.get("finish_reason"):
+                                finish_reason = ch.get("finish_reason")
+                            delta = ch.get("delta") or {}
+                            piece = delta.get("content")
+                            if not piece:
+                                piece = delta.get("reasoning_content")
+                            if isinstance(piece, str) and piece:
+                                if first_content_at is None:
+                                    first_content_at = time.monotonic()
+                                content_parts.append(piece)
+                                yield {"type": "delta", "content": piece}
+                break
             e2e = round((time.monotonic() - start) * 1000, 3)
             usage = _extract_usage(usage_raw)
             content = "".join(content_parts)
@@ -497,6 +582,10 @@ class LLMClient:
         t0 = time.monotonic()
         try:
             resp = await self._client.post(self.chat_url, json=payload, timeout=30.0)
+            if resp.status_code == 400:
+                retry = _retry_payload(payload, resp.text)
+                if retry is not None:
+                    resp = await self._client.post(self.chat_url, json=retry, timeout=30.0)
             text = resp.text[:20_000]
             return {
                 "ok": resp.status_code < 400,

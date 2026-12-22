@@ -58,7 +58,7 @@ def _svg_line(points: list[dict], key: str, *, width: int = 720, height: int = 1
 
 def _target_version(task: dict) -> str:
     metrics = (task.get("server_metrics") or {}).get("after") or {}
-    version = metrics.get("vllm_version") or ""
+    version = metrics.get("vllm_version") or metrics.get("engine_version") or ""
     if version:
         return str(version)
     caps = (task.get("config") or {}).get("target_version")

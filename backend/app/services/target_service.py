@@ -5,6 +5,7 @@ import time
 from urllib.parse import urlparse
 
 from ..clients.openai_client import LLMClient
+from ..clients.providers import detect_provider, get_profile, normalize_provider
 from ..clients.vllm_metrics import extract_vllm_snapshot
 from ..core.config import AppConfig
 from ..core.errors import AppError, bad_request, conflict, not_found
@@ -40,6 +41,7 @@ CONFIG_FIELDS = [
     "vision_supported",
     "slo",
     "notes",
+    "provider",
 ]
 
 
@@ -105,6 +107,9 @@ class TargetService:
         for field in CONFIG_FIELDS:
             old = before.get(field)
             new = after.get(field)
+            if field == "provider":
+                old = normalize_provider(old if old is not None else (before.get("capabilities") or {}).get("provider") or "auto")
+                new = normalize_provider(new if new is not None else (after.get("capabilities") or {}).get("provider") or "auto")
             if old == new:
                 continue
             await self.changes.record(
@@ -147,6 +152,10 @@ class TargetService:
         raw_key = out.pop("api_key", "") or ""
         out["has_api_key"] = bool(raw_key)
         out["api_key_masked"] = mask_secret(raw_key)
+        caps = out.get("capabilities") or {}
+        out["provider"] = normalize_provider(caps.get("provider") or "auto")
+        out["provider_effective"] = normalize_provider(caps.get("provider_effective") or "") or ""
+        out["provider_label"] = caps.get("provider_label") or get_profile(out["provider_effective"] or out["provider"])["label"]
         headers = out.get("extra_headers") or {}
         out["extra_headers"] = mask_headers(headers)
         out["extra_headers_masked"] = True
@@ -252,7 +261,12 @@ class TargetService:
         if not (1 <= timeout <= 3600):
             raise bad_request("请求超时应在 1–3600 秒之间", "INVALID_TIMEOUT")
 
-        metrics_enabled = payload.get("metrics_enabled", existing.get("metrics_enabled", True) if existing else True)
+        existing_caps = (existing or {}).get("capabilities") or {}
+        provider = normalize_provider(payload.get("provider", existing_caps.get("provider", "auto")))
+        provider_defaults = get_profile(provider)
+        metrics_default = bool(provider_defaults.get("metrics_enabled_default", True))
+        metrics_fallback = existing.get("metrics_enabled", True) if existing else metrics_default
+        metrics_enabled = payload.get("metrics_enabled", metrics_fallback)
         metrics_enabled = bool(metrics_enabled)
         metrics_url = str(payload.get("metrics_url", existing.get("metrics_url", "") if existing else "") or "").strip()
         if metrics_url:
@@ -319,8 +333,9 @@ class TargetService:
             "vision_supported": vision,
             "slo": slo,
             "notes": notes,
-            "capabilities": existing.get("capabilities") if existing else {},
+            "capabilities": {**existing_caps, "provider": provider} if existing else {"provider": provider},
             "last_probe_at": existing.get("last_probe_at") if existing else None,
+            "provider": provider,
         }
 
     # ---------- CRUD ----------
@@ -415,20 +430,35 @@ class TargetService:
                     [{"role": "user", "content": "你好"}], stream=True, max_tokens=2, temperature=0.0, ignore_eos=True
                 ),
             )
-            if not health["ok"]:
-                errors.append(f"/health 不可用：{health.get('error') or health.get('status_code')}")
+            warnings: list[str] = []
+            if health.get("skipped"):
+                warnings.append("当前接入类型无 /health，已以模型列表或对话探测作为存活判断")
+            elif not health["ok"]:
+                # 无 /health 的 OpenAI 兼容服务（或反向代理屏蔽了 /health）：
+                # 只要 /v1/models 或对话探测成功，就不应判定目标不可用
+                if models.get("ok") and chat.get("success"):
+                    warnings.append(" /health 不可用，但 /v1/models 与对话探测均正常".strip())
+                else:
+                    errors.append(f"/health 不可用：{health.get('error') or health.get('status_code')}")
             if not models["ok"]:
                 errors.append(f"/v1/models 不可用：{models.get('error')}")
             elif not models.get("model_found"):
                 errors.append(f"模型 {target['model']} 未出现在 /v1/models 列表中")
             metrics_snapshot = {"available": False, "metrics": {}}
+            metrics_reason = ""
             if metrics_probe.get("ok"):
                 metrics_snapshot = await asyncio.to_thread(
                     extract_vllm_snapshot, metrics_probe.get("text") or "", target.get("model")
                 )
+                if not metrics_snapshot.get("available"):
+                    metrics_reason = str(metrics_snapshot.get("reason") or "")
             else:
-                errors.append(f"/metrics 不可用：{metrics_probe.get('error')}")
-            if not tok.get("ok"):
+                metrics_reason = str(metrics_probe.get("error") or "")
+                if not metrics_probe.get("skipped"):
+                    errors.append(f"/metrics 不可用：{metrics_probe.get('error')}")
+                else:
+                    warnings.append(f"未采集 /metrics：{metrics_probe.get('error')}")
+            if not tok.get("ok") and not tok.get("skipped"):
                 errors.append("/tokenize 不可用（将降级为估算）")
             if not chat.get("success"):
                 errors.append(f"对话探测失败：{chat.get('error_message')}")
@@ -448,8 +478,20 @@ class TargetService:
         finally:
             await client.close()
 
+        version_str = version.get("version", "") if version.get("ok") else ""
+        hints = {"version": version_str, "metrics_text": (metrics_probe.get("text") or "")[:50000]}
+        provider_pref = normalize_provider(
+            (target.get("capabilities") or {}).get("provider") or target.get("provider") or "auto"
+        )
+        effective = detect_provider(target, hints)
+        profile = get_profile(effective)
         capabilities = {
-            "vllm_version": version.get("version", "") if version.get("ok") else "",
+            "provider": provider_pref,
+            "provider_effective": effective,
+            "provider_label": profile["label"],
+            "engine_version": version_str,
+            # 兼容旧版前端/接口字段
+            "vllm_version": version_str if effective == "vllm" else "",
             "health_ok": bool(health.get("ok")),
             "models_supported": bool(models.get("ok")),
             "model_exists": bool(models.get("model_found")),
@@ -457,13 +499,16 @@ class TargetService:
             "usage_supported": bool(chat.get("usage_present")),
             "cache_usage_supported": cache_usage_supported,
             "metrics_supported": bool(metrics_snapshot.get("available")),
-            "metrics_reason": "" if metrics_snapshot.get("available") else (metrics_snapshot.get("reason") or ""),
+            "metrics_reason": "" if metrics_snapshot.get("available") else (
+                metrics_reason or str(metrics_snapshot.get("reason") or "")
+            ),
             "tokenize_supported": bool(tok.get("ok")),
             "roundtrip_ms": chat.get("ttft_ms") if chat.get("ttft_ms") is not None else chat.get("e2e_ms"),
             "chat_ok": bool(chat.get("success")),
             "error_type": chat.get("error_type"),
             "error_message": chat.get("error_message"),
             "errors": errors,
+            "warnings": warnings,
             "probed_at": now_iso(),
             "probe_max_model_len": models.get("max_model_len"),
         }
@@ -581,7 +626,7 @@ class TargetService:
                     "body": _clean(raw_chat.get("body") or "")[:20000],
                 },
             },
-            "note": "API Key 与敏感请求头已脱敏；诊断包仅用于内网回传校准 vLLM 指标与 usage 口径。",
+            "note": "API Key 与敏感请求头已脱敏；诊断包仅用于内网回传校准推理服务指标与 usage 口径。",
         }
 
     # ---------- 导入导出 ----------
@@ -602,6 +647,7 @@ class TargetService:
         item["metrics_enabled"] = bool(t.get("metrics_enabled"))
         item["tls_verify"] = bool(t.get("tls_verify"))
         item["slo"] = t.get("slo") or {}
+        item["provider"] = normalize_provider((t.get("capabilities") or {}).get("provider") or "auto")
         return item
 
     async def export_targets(self, include_api_key: bool = False) -> dict:
@@ -620,7 +666,7 @@ class TargetService:
             "include_api_key": False,
             "targets": [
                 {
-                    "name": "示例 vLLM 目标",
+                    "name": "示例推理服务目标",
                     "base_url": "http://127.0.0.1:8000/v1",
                     "api_key": REDACTED,
                     "model": "qwen2-vl-2b-awq",
@@ -638,6 +684,7 @@ class TargetService:
                     "ca_cert_path": "",
                     "vision_supported": True,
                     "slo": {},
+                    "provider": "auto",
                     "notes": "请按实际环境修改后导入；api_key 可填明文或保留 <REDACTED> 占位",
                 }
             ],

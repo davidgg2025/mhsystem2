@@ -48,6 +48,14 @@ def _csv_export(columns: list[str], rows: list[list], prefix: str) -> Response:
 
 
 # ---------------- 系统 ----------------
+@router.get("/providers")
+async def providers():
+    """返回支持的接入类型预设（vLLM / SGLang / Ollama / OpenAI / DeepSeek / 自定义）。"""
+    from ..clients.providers import provider_catalog
+
+    return {"items": provider_catalog(), "default": "auto"}
+
+
 @router.get("/health")
 async def health(request: Request):
     st = _st(request)
@@ -303,7 +311,7 @@ async def export_targets(request: Request, payload: dict = Body(default={})):
     include_key = bool(payload.get("include_api_key"))
     data = await st.target_service.export_targets(include_key)
     stamp = now_local().strftime("%Y%m%d-%H%M%S")
-    filename = f"vllm-targets-{stamp}{'-with-keys' if include_key else ''}.json"
+    filename = f"targets-{stamp}{'-with-keys' if include_key else ''}.json"
     return JSONResponse(
         content=data,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -315,7 +323,7 @@ async def import_template(request: Request):
     data = _st(request).target_service.template()
     return JSONResponse(
         content=data,
-        headers={"Content-Disposition": 'attachment; filename="vllm-targets-template.json"'},
+        headers={"Content-Disposition": 'attachment; filename="targets-template.json"'},
     )
 
 
@@ -369,7 +377,7 @@ async def test_vision(request: Request, target_id: str, payload: dict = Body(def
 @router.get("/targets/{target_id}/diagnostics")
 async def target_diagnostics(request: Request, target_id: str):
     data = await _st(request).target_service.diagnostics_package(target_id)
-    filename = f"vllm-diagnostics-{target_id[:8]}.json"
+    filename = f"diagnostics-{target_id[:8]}.json"
     return JSONResponse(
         content=data,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},

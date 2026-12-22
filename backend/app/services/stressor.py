@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 from ..clients.openai_client import LLMClient
+from ..clients.providers import supports_metrics
 from ..clients.vllm_metrics import compute_prometheus_hit_rate, extract_vllm_snapshot
 from ..core.errors import AppError, bad_request, conflict, not_found
 from ..core.timeutil import now_iso
@@ -222,6 +223,8 @@ class StressRuntime:
     async def _snapshot(self, client: LLMClient) -> dict:
         if not self.target.get("metrics_enabled", True):
             return {"available": False, "reason": "未启用服务端指标采集", "captured_at": now_iso(), "metrics": {}}
+        if not supports_metrics(self.target):
+            return {"available": False, "reason": "当前接入类型不提供 /metrics", "captured_at": now_iso(), "metrics": {}}
         probe = await client.probe_metrics(timeout=2.0)
         if not probe.get("ok"):
             return {

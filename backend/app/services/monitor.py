@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from ..clients.openai_client import LLMClient
+from ..clients.providers import target_profile
 from ..clients.vllm_metrics import extract_vllm_snapshot
 from ..core.errors import AppError, bad_request, not_found
 from ..core.timeutil import now_iso, now_local, parse_hhmm
@@ -507,13 +508,30 @@ class MonitorManager:
         sample: dict = {"target_id": target_id, "ts": now_iso(), "during_stress": False}
         try:
             # /health 与 /metrics 互相独立：并发探测，避免一次采样串行等待两段超时
-            if target.get("metrics_enabled", True):
+            profile = target_profile(target)
+            use_health = bool(profile.get("supports_health"))
+            metrics_on = bool(target.get("metrics_enabled", True))
+            if use_health and metrics_on:
                 health, probe = await asyncio.gather(
                     client.probe_health(), client.probe_metrics(timeout=2.0)
                 )
-            else:
+            elif use_health:
                 health = await client.probe_health()
                 probe = None
+            else:
+                # 无 /health 的 OpenAI 兼容服务：用 /v1/models 作为存活探测
+                if metrics_on:
+                    models_probe, probe = await asyncio.gather(
+                        client.probe_models(), client.probe_metrics(timeout=2.0)
+                    )
+                else:
+                    models_probe = await client.probe_models()
+                    probe = None
+                health = {
+                    "ok": bool(models_probe.get("ok")),
+                    "latency_ms": models_probe.get("latency_ms"),
+                    "error": models_probe.get("error"),
+                }
             sample["health_ok"] = bool(health.get("ok"))
             sample["health_latency_ms"] = health.get("latency_ms")
             metrics: dict = {}
