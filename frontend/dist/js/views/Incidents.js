@@ -1,5 +1,5 @@
 // 异常处置工作台：列表筛选、详情抽屉、证据/建议/基线/变更、处置动作与事件时间线
-const { ref, reactive, computed, onMounted, watch } = window.Vue;
+const { ref, reactive, computed, onMounted, onBeforeUnmount, watch } = window.Vue;
 import { api } from '../api.js';
 import { toast, store, setSilenceMinutes } from '../store.js';
 import { EmptyState, LoadingBlock } from '../components.js';
@@ -262,12 +262,15 @@ export const IncidentsView = {
     lockedSource: { type: String, default: '' },
   },
   setup(props) {
+    // 异步回调可能在组件卸载后才完成，避免旧页面把地址栏改回自己的路由
+    let alive = true;
+    onBeforeUnmount(() => { alive = false; });
     const lockedSource = computed(() => (props.lockedSource === 'dial' || props.lockedSource === 'monitor' ? props.lockedSource : ''));
     const hashBase = computed(() => (lockedSource.value === 'dial' ? '#/dial-alerts' : lockedSource.value === 'monitor' ? '#/monitor-alerts' : '#/incidents'));
     const pageTitle = computed(() => {
       if (lockedSource.value === 'dial') return '拨测告警';
       if (lockedSource.value === 'monitor') return '监测告警';
-      return '告警处置工作台';
+      return '告警中心';
     });
     const pageDesc = computed(() => {
       if (lockedSource.value === 'dial') return '拨测 SLO 告警闭环：连续未达标自动产生告警，支持确认、处理、关闭、静默与关闭后验证。';
@@ -435,6 +438,9 @@ export const IncidentsView = {
     // 把当前筛选、页码和正在看的异常写回地址栏：刷新、收藏、从通知跳回来都能还原同一视图。
     // 用 replaceState 而不是改 location.hash，避免触发全局路由重新挂载整个页面。
     function syncHash() {
+      if (!alive) return;
+      // 仅当地址栏仍停留在本页时写回查询参数，避免卸载/跳转竞态把用户带回旧路由
+      if ((window.location.hash || '').split('?')[0] !== hashBase.value.split('?')[0]) return;
       const qs = new URLSearchParams();
       if (filters.status) qs.set('status', filters.status);
       if (filters.target_id) qs.set('target_id', filters.target_id);
@@ -767,7 +773,7 @@ export const IncidentsView = {
     }
 
     async function openDetail(id) {
-      if (!id) return;
+      if (!id || !alive) return;
       selectedId.value = String(id);
       drawerOpen.value = true;
       activeTab.value = 'actions';
@@ -787,6 +793,7 @@ export const IncidentsView = {
       } finally {
         detailLoading.value = false;
       }
+      if (!alive) return;
       const tid = detailTargetId.value;
       const isDialAlert = String((detail.value && detail.value.kind) || '') === 'slo';
       baselineNote.value = '';

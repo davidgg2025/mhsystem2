@@ -778,7 +778,7 @@ const ROUTES = [
   { key: 'monitor', title: '监测总览' },
   { key: 'monitor-alerts', title: '监测告警', h1: '监测告警' },
   { key: 'monitor-settings', title: '监测设置', h1: '监测设置' },
-  { key: 'incidents', title: '告警处置工作台', h1: '告警处置工作台' },
+  { key: 'incidents', title: '告警中心', h1: '告警中心' },
   { key: 'chat', title: '模型体验' },
   { key: 'history', title: '拨测总览' },
   { key: 'operations', title: '运营报告', h1: '运营报告' },
@@ -1163,7 +1163,7 @@ async function browserChecks() {
     await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))`);
     await waitFor(`!!document.querySelector('.cmdk-input')`, 6000);
     const recentIncident = await evaluate(`(() => { const it = document.querySelector('.cmdk-item'); return it ? it.innerText : ''; })()`);
-    record('最近访问置顶最新记录深链', /告警处置/.test(recentIncident) && /INC-1/.test(recentIncident), `首项=${recentIncident}`);
+    record('最近访问置顶最新记录深链', /告警中心/.test(recentIncident) && /INC-1/.test(recentIncident), `首项=${recentIncident}`);
     await evaluate(`(() => { const input = document.querySelector('.cmdk-input'); if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
     const recentClosed = await waitFor(`!document.querySelector('.cmdk-input')`, 6000);
     const recentHash = await evaluate('window.location.hash');

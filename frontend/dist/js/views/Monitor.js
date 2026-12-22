@@ -569,6 +569,8 @@ export const MonitorView = {
 
     // 只改地址栏、不触发路由重挂载（改 location.hash 会让整个页面重建，选中态与滚动位置都会丢）
     function syncHash() {
+      // 仅当地址栏仍停留在监测页时写回查询参数，避免异步回调覆盖用户的新跳转
+      if ((window.location.hash || '').split('?')[0] !== '#/monitor') return;
       const qs = new URLSearchParams();
       if (selectionFromUser && selectedId.value) qs.set('target', selectedId.value);
       if (range.value !== '24h') qs.set('range', range.value);

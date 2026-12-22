@@ -142,6 +142,7 @@ export const ReportsView = {
       if (detail.open && detailId) qs.set('open', String(detailId));
       if (compareState.open && selected.value.length >= 2) qs.set('compare', selected.value.slice(0, 4).join(','));
       const hash = `#/reports${qs.toString() ? '?' + qs.toString() : ''}`;
+      if ((window.location.hash || '').split('?')[0] !== '#/reports') return;
       if (window.location.hash !== hash) {
         window.history.replaceState(null, '', hash);
       }

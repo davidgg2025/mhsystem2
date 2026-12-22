@@ -182,6 +182,7 @@ export const HistoryView = {
       if (page.value > 0) qs.set('page', String(page.value + 1));
       if (detail.open && detail.id) qs.set('open', String(detail.id));
       const hash = `#/history${qs.toString() ? '?' + qs.toString() : ''}`;
+      if ((window.location.hash || '').split('?')[0] !== '#/history') return;
       if (window.location.hash !== hash) {
         window.history.replaceState(null, '', hash);
       }

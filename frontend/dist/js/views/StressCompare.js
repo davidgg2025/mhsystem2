@@ -96,6 +96,7 @@ export const StressCompareView = {
       const qs = new URLSearchParams();
       if (selected.value.length) qs.set('ids', selected.value.join(','));
       const hash = `#/stress-compare${qs.toString() ? '?' + qs.toString() : ''}`;
+      if ((window.location.hash || '').split('?')[0] !== '#/stress-compare') return;
       if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
     }
 

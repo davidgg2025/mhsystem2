@@ -244,6 +244,7 @@ export const TargetsView = {
       if (kw) qs.set('keyword', kw);
       if (detail.open && detail.id) qs.set('focus', String(detail.id));
       const hash = `#/targets${qs.toString() ? '?' + qs.toString() : ''}`;
+      if ((window.location.hash || '').split('?')[0] !== '#/targets') return;
       if (window.location.hash !== hash) {
         window.history.replaceState(null, '', hash);
       }
