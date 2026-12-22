@@ -944,7 +944,7 @@ export const MonitorView = {
       </div>
 
       <div v-if="!targets.length" class="card card-pad">
-        <EmptyState title="还没有模型目标" desc="先登记内网 vLLM 服务的地址与模型，才能开始常态健康监测。">
+        <EmptyState title="还没有模型目标" desc="先登记 OpenAI 兼容模型服务的地址与模型，才能开始常态健康监测。">
           <button class="btn btn-primary" @click="go('#/targets')">去新增目标</button>
         </EmptyState>
       </div>

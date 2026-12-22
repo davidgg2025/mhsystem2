@@ -1265,7 +1265,7 @@ export const StressView = {
 
     <div v-if="!loading && !targets.length" class="card card-pad mb16">
       <Callout tone="warn" title="还没有可压测的模型目标">
-        请先到 <a href="#/targets">模型目标</a> 页新增内网 vLLM 服务后再回来。
+        请先到 <a href="#/targets">模型目标</a> 页新增 OpenAI 兼容模型服务后再回来。
       </Callout>
     </div>
 

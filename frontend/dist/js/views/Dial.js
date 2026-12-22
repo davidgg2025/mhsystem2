@@ -506,7 +506,7 @@ export const DialView = {
     </Callout>
 
     <Callout v-if="!loading && !targets.length" tone="warn" title="还没有可拨测的模型目标">
-      请先到 <a href="#/targets">模型目标</a> 页新增内网 vLLM 服务（可点击「填入本机 vLLM 示例」）。
+      请先到 <a href="#/targets">模型目标</a> 页新增 OpenAI 兼容模型服务（可点击「填入本机 vLLM 示例」快速开始）。
     </Callout>
 
     <div v-if="loading" class="card card-pad mb16"><LoadingBlock :rows="4" /></div>

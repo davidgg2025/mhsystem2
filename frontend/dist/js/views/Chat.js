@@ -614,7 +614,7 @@ export const ChatView = {
               <div class="chat-quick-prompts">
                 <button class="btn btn-sm" @click="form.text = '用三句话解释 KV Cache 对推理延迟的影响'">解释 KV Cache</button>
                 <button class="btn btn-sm" @click="form.text = '如何判断一次压测已经达到模型的稳定吞吐？'">判断稳定吞吐</button>
-                <button class="btn btn-sm" @click="form.text = '请给出一份 vLLM 上线前的健康检查清单'">生成检查清单</button>
+                <button class="btn btn-sm" @click="form.text = '请给出一份推理服务上线前的健康检查清单'">生成检查清单</button>
               </div>
             </div>
             <div v-for="(m, idx) in messages" :key="idx" class="chat-row" :class="m.role">

@@ -14,8 +14,20 @@ const DEFAULT_SLO = {
 
 const VIEW_KEY = 'mh.targetsView';
 
+// 后端 /api/providers 不可用时的内置兜底，保证表单始终可切换接入类型
+const PROVIDER_FALLBACK = [
+  { key: 'auto', label: '自动识别', description: '根据 Base URL 与探测结果自动判断引擎类型', base_url_example: 'http://127.0.0.1:8000/v1', model_example: 'Qwen/Qwen2.5-7B-Instruct', supports_metrics: true, metrics_enabled_default: true },
+  { key: 'vllm', label: 'vLLM', description: 'vLLM OpenAI 兼容服务，支持 /metrics、/tokenize 与 ignore_eos', base_url_example: 'http://127.0.0.1:8000/v1', model_example: 'Qwen/Qwen2.5-7B-Instruct', supports_metrics: true, metrics_enabled_default: true },
+  { key: 'sglang', label: 'SGLang', description: 'SGLang OpenAI 兼容服务，支持 /metrics 与 /tokenize', base_url_example: 'http://127.0.0.1:30000/v1', model_example: 'Qwen/Qwen2.5-7B-Instruct', supports_metrics: true, metrics_enabled_default: true },
+  { key: 'ollama', label: 'Ollama', description: 'Ollama 本地模型服务（OpenAI 兼容入口），无 /metrics 与 /tokenize', base_url_example: 'http://127.0.0.1:11434/v1', model_example: 'qwen2.5:7b', supports_metrics: false, metrics_enabled_default: false },
+  { key: 'openai', label: 'OpenAI 官方', description: 'OpenAI 官方 API，仅使用标准 Chat Completions 能力', base_url_example: 'https://api.openai.com/v1', model_example: 'gpt-4o-mini', supports_metrics: false, metrics_enabled_default: false },
+  { key: 'deepseek', label: 'DeepSeek', description: 'DeepSeek 官方 API，缓存命中字段为 prompt_cache_hit_tokens', base_url_example: 'https://api.deepseek.com/v1', model_example: 'deepseek-chat', supports_metrics: false, metrics_enabled_default: false },
+  { key: 'custom', label: '自定义（OpenAI 兼容）', description: '任意 OpenAI 兼容服务（如 One-API、LM Studio、云厂商托管接口）', base_url_example: 'https://example.com/v1', model_example: 'your-model', supports_metrics: true, metrics_enabled_default: true },
+];
+
 function emptyForm() {
   return {
+    provider: 'auto',
     name: '', base_url: '', model: '', api_key: '', clear_api_key: false,
     timeout_sec: 60, metrics_enabled: true, metrics_url: '', tls_verify: true, ca_cert_path: '',
     extra_headers_text: '', gpu_count: '', gpu_model: '', vram_per_gpu_gb: '', tensor_parallel: 1,
@@ -70,6 +82,54 @@ export const TargetsView = {
     const editor = reactive({ open: false, mode: 'create', id: '', saving: false, gpuTouched: false });
     const form = reactive(emptyForm());
     const delState = reactive({ open: false, target: null, loading: false });
+    const providers = ref(PROVIDER_FALLBACK.slice());
+
+    const providerMap = computed(() => {
+      const map = {};
+      providers.value.forEach((p) => { map[p.key] = p; });
+      return map;
+    });
+    const selectedProfile = computed(() => providerMap.value[form.provider] || providerMap.value.auto || PROVIDER_FALLBACK[0]);
+
+    async function loadProviders() {
+      try {
+        const res = await api.get('/api/providers');
+        const items = (res && res.items) || [];
+        if (items.length) providers.value = items;
+      } catch (e) {
+        /* 使用内置预设兜底 */
+      }
+    }
+
+    // 切换接入类型：按预设填充示例地址 / 模型与 metrics 默认开关（不覆盖已手填的同类型内容）
+    function applyProvider(key) {
+      const prev = providerMap.value[form.provider];
+      const next = providerMap.value[key] || PROVIDER_FALLBACK[0];
+      form.provider = next.key;
+      if (next.key === 'auto') return;
+      const curUrl = (form.base_url || '').trim();
+      const curModel = (form.model || '').trim();
+      const prevUrl = prev ? prev.base_url_example : '';
+      const prevModel = prev ? prev.model_example : '';
+      if (!curUrl || curUrl === prevUrl) form.base_url = next.base_url_example;
+      if (!curModel || curModel === prevModel) form.model = next.model_example;
+      if (typeof next.metrics_enabled_default === 'boolean') form.metrics_enabled = !!next.metrics_enabled_default;
+    }
+
+    function providerBadge(t) {
+      const caps = (t && t.capabilities) || {};
+      const label = (t && t.provider_label) || caps.provider_label || '未识别';
+      const version = caps.engine_version || (caps.vllm_version || '');
+      return version ? `${label} ${version}` : label;
+    }
+
+    function providerTone(t) {
+      const key = (t && t.provider_effective) || (t && t.provider) || 'auto';
+      if (key === 'vllm' || key === 'sglang') return 'badge-info';
+      if (key === 'openai' || key === 'deepseek') return 'badge-purple';
+      if (key === 'ollama') return 'badge-teal';
+      return 'badge-muted';
+    }
 
     const exportModal = reactive({ open: false, includeKey: false, loading: false });
     const importModal = reactive({
@@ -112,6 +172,7 @@ export const TargetsView = {
         name: t.name || '',
         model: t.model || '',
         baseUrl: t.base_url || '',
+        providerLabel: ((t.provider_label || (caps && caps.provider_label) || '')).trim(),
         status: dialStatusOf(t),
         probed: !!(caps && caps.probed_at),
         successRate: d && hasNum(d.success_rate) ? Number(d.success_rate) : null,
@@ -126,7 +187,7 @@ export const TargetsView = {
     const filtered = computed(() => {
       const kw = keyword.value.trim().toLowerCase();
       return rows.value.filter((r) => {
-        if (kw && !(`${r.name} ${r.model} ${r.baseUrl}`.toLowerCase().includes(kw))) return false;
+        if (kw && !(`${r.name} ${r.model} ${r.baseUrl} ${r.providerLabel}`.toLowerCase().includes(kw))) return false;
         if (statusFilter.value === 'unprobed') return !r.probed;
         if (statusFilter.value !== 'all') return r.status === statusFilter.value;
         return true;
@@ -208,6 +269,7 @@ export const TargetsView = {
       editor.mode = 'create';
       editor.id = '';
       if (prefillLocal) {
+        form.provider = 'vllm';
         form.name = '本机 Qwen2-VL-2B-AWQ';
         form.base_url = 'http://127.0.0.1:8000/v1';
         form.model = 'qwen2-vl-2b-awq';
@@ -228,6 +290,7 @@ export const TargetsView = {
       resetForm();
       editor.mode = 'edit';
       editor.id = t.id;
+      form.provider = t.provider || (t.capabilities && t.capabilities.provider) || 'auto';
       form.name = t.name || '';
       form.base_url = t.base_url || '';
       form.model = t.model || '';
@@ -254,6 +317,7 @@ export const TargetsView = {
 
     function buildPayload() {
       const payload = {
+        provider: form.provider || 'auto',
         name: form.name.trim(),
         base_url: form.base_url.trim(),
         model: form.model.trim(),
@@ -321,8 +385,10 @@ export const TargetsView = {
       try {
         const res = await api.post(`/api/targets/${t.id}/probe`);
         const errs = (res.probe && res.probe.errors) || [];
+        const label = (res.probe && res.probe.provider_label) || '模型服务';
+        const version = (res.probe && (res.probe.engine_version || res.probe.vllm_version)) || '';
         if (errs.length) toast(`探测完成，但发现 ${errs.length} 项异常：${errs[0]}`, 'warn', 5200);
-        else toast(`探测成功：vLLM ${res.probe.vllm_version || '未知版本'}，往返 ${res.probe.roundtrip_ms != null ? Number(res.probe.roundtrip_ms).toFixed(0) + ' ms' : '—'}`);
+        else toast(`探测成功：${label}${version ? ' ' + version : ''}，往返 ${res.probe.roundtrip_ms != null ? Number(res.probe.roundtrip_ms).toFixed(0) + ' ms' : '—'}`);
         await load();
         if (detail.open && detail.id === t.id) await loadDetail(t.id, true);
       } catch (e) {
@@ -414,7 +480,7 @@ export const TargetsView = {
     async function diagnostics(t) {
       diagId.value = t.id;
       try {
-        const name = await api.download(`/api/targets/${t.id}/diagnostics`, { fallbackName: 'vllm-diagnostics.json' });
+        const name = await api.download(`/api/targets/${t.id}/diagnostics`, { fallbackName: 'diagnostics.json' });
         toast(`诊断包已下载：${name}`);
       } catch (e) {
         toast(errorText(e), 'error');
@@ -460,7 +526,7 @@ export const TargetsView = {
         const name = await api.download('/api/targets/export', {
           method: 'POST',
           body: { include_api_key: exportModal.includeKey },
-          fallbackName: 'vllm-targets.json',
+          fallbackName: 'targets.json',
         });
         toast(`已导出：${name}`);
         exportModal.open = false;
@@ -472,7 +538,7 @@ export const TargetsView = {
     }
     async function downloadTemplate() {
       try {
-        const name = await api.download('/api/targets/import/template', { fallbackName: 'vllm-targets-template.json' });
+        const name = await api.download('/api/targets/import/template', { fallbackName: 'targets-template.json' });
         toast(`模板已下载：${name}`);
       } catch (e) {
         toast(errorText(e), 'error');
@@ -566,6 +632,7 @@ export const TargetsView = {
     });
 
     onMounted(async () => {
+      loadProviders();
       const q = props.query || {};
       if (q.status && q.status !== 'all') statusFilter.value = String(q.status);
       if (q.keyword) keyword.value = String(q.keyword);
@@ -587,11 +654,12 @@ export const TargetsView = {
       previewImport, commitImport, openDetail, closeDetail, loadDetail,
       localSample, goDial,
       fmtMs, fmtNum, fmtPct, fmtBytes, fmtLocal, hasNum, metricHelp,
+      providers, selectedProfile, applyProvider, providerBadge, providerTone,
     };
   },
   template: `
   <div class="fade-in">
-    <PageHead title="模型目标管理" desc="登记内网 vLLM / OpenAI 兼容服务；探测 /version、/metrics、/tokenize 与缓存计费支持情况，支持导入导出与诊断包回传。">
+    <PageHead title="模型目标管理" desc="登记 OpenAI 兼容模型服务（vLLM / Ollama / OpenAI 等），按接入类型探测能力，支持导入导出与诊断包。">
       <template #actions>
         <button class="btn" @click="openImport">导入 JSON</button>
         <button class="btn" @click="openExport">导出 JSON</button>
@@ -612,7 +680,7 @@ export const TargetsView = {
         :sub="'已探测 ' + summary.probed + ' 个 · 待拨测 ' + summary.idle + ' 个'" />
       <Kpi label="已完成探测" :value="loading ? null : summary.probed" unit="个"
         :tone="summary.total && summary.probed === summary.total ? 'ok' : ''"
-        tip="探测会校验 /version、/metrics、/tokenize 与缓存计费字段，并记录往返耗时。"
+        tip="探测会校验模型列表、流式、usage 用量与缓存计费字段，按接入类型探测 /version、/metrics、/tokenize，并记录往返耗时。"
         :sub="summary.total ? ('探测覆盖率 ' + fmtPct(summary.probed / summary.total * 100, 0)) : '未提供（暂无目标）'" />
       <Kpi label="最近拨测异常" :value="loading ? null : summary.abnormal" unit="个"
         :tone="summary.abnormal > 0 ? 'bad' : 'ok'"
@@ -661,7 +729,7 @@ export const TargetsView = {
 
       <div v-if="loading" class="card card-pad"><LoadingBlock :rows="4" /></div>
 
-      <EmptyState v-else-if="!rows.length" title="还没有模型目标" desc="登记第一个 vLLM 目标后，就可以进行连通性探测与拨测。">
+      <EmptyState v-else-if="!rows.length" title="还没有模型目标" desc="登记第一个模型服务（vLLM / Ollama / OpenAI 等）后，就可以进行连通性探测与拨测。">
         <div class="flex" style="justify-content:center">
           <button class="btn btn-primary" @click="openCreate(false)">新增目标</button>
           <button class="btn" @click="localSample">填入本机 vLLM 示例</button>
@@ -683,7 +751,10 @@ export const TargetsView = {
               </div>
               <div class="target-model truncate" :title="r.model + ' · ' + r.baseUrl">{{ r.model }} · {{ r.baseUrl }}</div>
             </div>
-            <StBadge :status="r.status" />
+            <div class="flex-col" style="align-items:flex-end;gap:6px">
+              <StBadge :status="r.status" />
+              <span v-if="r.providerLabel" class="provider-badge" :title="'接入类型：' + r.providerLabel">{{ r.providerLabel }}</span>
+            </div>
           </div>
 
           <div class="target-metrics">
@@ -724,8 +795,8 @@ export const TargetsView = {
             <summary>配置与能力（GPU / SLO / 探测）</summary>
             <div class="adv-body">
               <div class="chips">
-                <span class="badge" :class="r.raw.capabilities && r.raw.capabilities.vllm_version ? 'badge-info' : 'badge-muted'">
-                  {{ (r.raw.capabilities && r.raw.capabilities.vllm_version) ? ('vLLM ' + r.raw.capabilities.vllm_version) : '未探测' }}
+                <span class="badge" :class="r.probed ? providerTone(r.raw) : 'badge-muted'">
+                  {{ r.probed ? providerBadge(r.raw) : (r.raw.provider_label || '未探测') }}
                 </span>
                 <span class="badge" :class="r.raw.capabilities && r.raw.capabilities.health_ok ? 'badge-success' : 'badge-muted'">健康检查</span>
                 <span class="badge" :class="r.raw.capabilities && r.raw.capabilities.stream_supported ? 'badge-success' : 'badge-muted'">流式</span>
@@ -744,7 +815,8 @@ export const TargetsView = {
                 <div class="kv"><span class="kv-k">SLO</span><span class="kv-v">成功率 ≥ {{ (r.raw.slo && r.raw.slo.success_rate_min) || 95 }}%，TTFT P95 ≤ {{ (r.raw.slo && r.raw.slo.ttft_p95_ms) || 3000 }} ms</span></div>
                 <div class="kv"><span class="kv-k">API Key</span><span class="kv-v mono">{{ r.raw.has_api_key ? r.raw.api_key_masked : '未配置' }}</span></div>
               </div>
-              <div class="small muted">最近探测：{{ r.raw.last_probe_at ? fmtLocal(r.raw.last_probe_at) : '未探测' }}<template v-if="r.raw.capabilities && hasNum(r.raw.capabilities.roundtrip_ms)"> · 往返 {{ fmtNum(r.raw.capabilities.roundtrip_ms, 0) }} ms</template></div>
+              <div class="small muted">最近探测：{{ r.raw.last_probe_at ? fmtLocal(r.raw.last_probe_at) : '未探测' }}<template v-if="r.raw.capabilities && hasNum(r.raw.capabilities.roundtrip_ms)"> · 往返 {{ fmtNum(r.raw.capabilities.roundtrip_ms, 0) }} ms</template><template v-if="r.raw.capabilities && r.raw.capabilities.metrics_reason && !r.raw.capabilities.metrics_supported"> · 指标：{{ r.raw.capabilities.metrics_reason }}</template></div>
+              <div v-if="r.raw.capabilities && r.raw.capabilities.warnings && r.raw.capabilities.warnings.length" class="small muted mt8">提示：{{ r.raw.capabilities.warnings.join('；') }}</div>
             </div>
           </details>
           </div>
@@ -774,6 +846,7 @@ export const TargetsView = {
               <td>
                 <div class="cell-strong">{{ r.name }}</div>
                 <div class="small muted mono">{{ r.model }} · {{ r.baseUrl }}</div>
+                <div v-if="r.providerLabel" class="mt8"><span class="provider-badge">{{ r.providerLabel }}</span></div>
               </td>
               <td><StBadge :status="r.status" /></td>
               <td class="num">{{ r.successRate === null ? '—' : fmtPct(r.successRate, 1) }}</td>
@@ -809,8 +882,8 @@ export const TargetsView = {
       <template v-if="detail.target">
         <div class="flex flex-wrap mb12" style="gap:8px">
           <StBadge :status="detail.target.latest_dial ? detail.target.latest_dial.status : 'idle'" />
-          <span class="badge" :class="detail.target.capabilities && detail.target.capabilities.vllm_version ? 'badge-info' : 'badge-muted'">
-            {{ (detail.target.capabilities && detail.target.capabilities.vllm_version) ? ('vLLM ' + detail.target.capabilities.vllm_version) : '未探测' }}
+          <span class="badge" :class="providerTone(detail.target)">
+            {{ providerBadge(detail.target) }}
           </span>
           <span class="badge badge-muted">最近探测 {{ detail.target.last_probe_at ? fmtLocal(detail.target.last_probe_at) : '未探测' }}</span>
         </div>
@@ -839,12 +912,25 @@ export const TargetsView = {
 
     <!-- 编辑 / 新增 -->
     <Modal v-if="editor.open" :title="editor.mode === 'create' ? '新增模型目标' : '编辑模型目标'"
-      :subtitle="editor.mode === 'create' ? '填写内网 vLLM / OpenAI 兼容服务的连接与硬件信息' : 'API Key 留空表示保持不变；探测可随后在卡片上执行'"
+      :subtitle="editor.mode === 'create' ? '选择接入类型并填写连接与硬件信息；仅需标准 OpenAI 兼容接口即可拨测' : 'API Key 留空表示保持不变；探测可随后在卡片上执行'"
       size="modal-wide" @close="editor.open = false">
-      <div v-if="editor.mode === 'create'" class="flex mb12">
-        <button class="btn btn-sm" @click="localSample">填入本机 vLLM 示例（127.0.0.1:8000）</button>
-      </div>
       <div class="flex-col" style="gap:16px">
+        <div>
+          <div class="card-title mb8" style="font-size:13.5px">接入类型</div>
+          <div class="provider-presets">
+            <button v-for="p in providers" :key="p.key" type="button" class="provider-chip"
+                    :class="{ active: form.provider === p.key }" :title="p.description" @click="applyProvider(p.key)">
+              <strong>{{ p.label }}</strong>
+              <span>{{ p.description }}</span>
+            </button>
+          </div>
+          <div class="provider-hint">
+            <span v-if="selectedProfile && form.provider !== 'auto'">{{ selectedProfile.description }}</span>
+            <span v-else>自动识别会依据 Base URL 与探测结果判断引擎类型，并在探测后记录生效类型。</span>
+            <button v-if="editor.mode === 'create'" class="btn btn-sm btn-ghost" @click="localSample">填入本机 vLLM 示例</button>
+          </div>
+        </div>
+
         <div>
           <div class="card-title mb8" style="font-size:13.5px">基本信息</div>
           <div class="form-grid">
@@ -864,12 +950,12 @@ export const TargetsView = {
           <div class="form-grid">
             <div class="form-row span-2">
               <label>Base URL <span style="color:var(--danger)">*</span></label>
-              <input class="input mono" v-model="form.base_url" placeholder="http://127.0.0.1:8000/v1" />
-              <span class="form-hint">仅允许 http:// 与 https://；OpenAI 兼容地址通常以 /v1 结尾，平台会自动推导 /metrics、/tokenize 等根路径</span>
+              <input class="input mono" v-model="form.base_url" :placeholder="selectedProfile ? selectedProfile.base_url_example : 'http://127.0.0.1:8000/v1'" />
+              <span class="form-hint">仅允许 http:// 与 https://；OpenAI 兼容地址通常以 /v1 结尾，平台会按接入类型推导根路径与可选探测端点</span>
             </div>
             <div class="form-row">
               <label>模型名 <span style="color:var(--danger)">*</span></label>
-              <input class="input mono" v-model="form.model" placeholder="qwen2-vl-2b-awq" />
+              <input class="input mono" v-model="form.model" :placeholder="selectedProfile ? selectedProfile.model_example : 'qwen2-vl-2b-awq'" />
             </div>
             <div class="form-row">
               <label>API Key</label>
@@ -888,10 +974,11 @@ export const TargetsView = {
                 <label class="switch"><input type="checkbox" v-model="form.metrics_enabled" /><span class="switch-track"></span>采集服务端指标</label>
                 <label class="switch"><input type="checkbox" v-model="form.tls_verify" /><span class="switch-track"></span>TLS 证书校验</label>
               </div>
+              <span class="form-hint" v-if="selectedProfile && !selectedProfile.supports_metrics">当前接入类型不提供 /metrics：建议关闭「采集服务端指标」；如使用自建 Prometheus 代理可手工填写 Metrics 地址。</span>
               <span class="form-hint" v-if="!form.tls_verify" style="color:var(--warning)">关闭 TLS 校验存在中间人风险，仅建议在内网自签环境临时使用</span>
             </div>
             <div class="form-row span-2">
-              <label>Metrics 地址（留空自动推导为 根地址/metrics）</label>
+              <label>Metrics 地址（仅自托管引擎需要，留空自动推导为 根地址/metrics）</label>
               <input class="input mono" v-model="form.metrics_url" placeholder="http://127.0.0.1:8000/metrics" />
             </div>
             <div class="form-row">

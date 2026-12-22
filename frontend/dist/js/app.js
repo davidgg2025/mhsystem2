@@ -45,7 +45,7 @@ const NAV_GROUPS = [
 
 const PAGE_META = {
   dashboard: ['工作台', '模块入口与使用说明：拨测、压测、监测相互独立'],
-  targets: ['模型目标', '登记与探测内网 vLLM 服务，管理硬件信息与连接配置'],
+  targets: ['模型目标', '登记与探测 OpenAI 兼容模型服务（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等），管理硬件信息与连接配置'],
   'dial-management': ['拨测管理', '统一管理拨测策略与定时计划，配置参数、关联模型并按生效时段自动执行'],
   stress: ['压测执行', '单任务压测、参数矩阵寻找容量边界与最佳并发'],
   reports: ['压测总览', '压测任务总览、历史查询、报告导出与横向对比'],
@@ -485,7 +485,7 @@ const App = {
         </div>
         <div>
           <div class="brand-title">模型健康管理系统</div>
-          <div class="brand-sub">VLLM OPS WORKBENCH</div>
+          <div class="brand-sub">LLM OPS WORKBENCH</div>
         </div>
       </div>
       <button class="sidebar-toggle" @click="store.sidebarCollapsed = !store.sidebarCollapsed"
@@ -528,7 +528,7 @@ const App = {
         <div class="sidebar-meta">
           <div class="mono">{{ clock }}</div>
           <div>仅监听 127.0.0.1 · 离线运行</div>
-          <div>版本 {{ health ? health.version : '0.1.0' }} · 数据本地保存</div>
+          <div>版本 {{ health ? health.version : '0.2.0' }} · 数据本地保存</div>
         </div>
       </div>
     </aside>
