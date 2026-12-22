@@ -256,8 +256,24 @@ function localIsoAfterMinutes(minutes) {
 
 export const IncidentsView = {
   components: { EmptyState, LoadingBlock, StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer },
-  props: { query: { type: Object, default: () => ({}) } },
+  props: {
+    query: { type: Object, default: () => ({}) },
+    // 模块专属告警页锁定来源（dial / monitor）；为空时按全局告警工作台（可切换来源）
+    lockedSource: { type: String, default: '' },
+  },
   setup(props) {
+    const lockedSource = computed(() => (props.lockedSource === 'dial' || props.lockedSource === 'monitor' ? props.lockedSource : ''));
+    const hashBase = computed(() => (lockedSource.value === 'dial' ? '#/dial-alerts' : lockedSource.value === 'monitor' ? '#/monitor-alerts' : '#/incidents'));
+    const pageTitle = computed(() => {
+      if (lockedSource.value === 'dial') return '拨测告警';
+      if (lockedSource.value === 'monitor') return '监测告警';
+      return '告警处置工作台';
+    });
+    const pageDesc = computed(() => {
+      if (lockedSource.value === 'dial') return '拨测 SLO 告警闭环：连续未达标自动产生告警，支持确认、处理、关闭、静默与关闭后验证。';
+      if (lockedSource.value === 'monitor') return '监测事件告警闭环：离线、状态异常与 KV/排队阈值触发告警，支持确认、处理、关闭、静默与验证采样。';
+      return '按来源分开处置：监测告警（离线/状态/阈值）与拨测告警（SLO 看门狗）；确认、处理、关闭、静默与验证都会写入事件时间线。';
+    });
     const loading = ref(true);
     const refreshing = ref(false);
     const listError = ref('');
@@ -270,7 +286,7 @@ export const IncidentsView = {
       status: '',
       target_id: '',
       severity: '',
-      source: 'monitor',
+      source: lockedSource.value === 'dial' ? 'dial' : 'monitor',
       limit: 20,
       offset: 0,
     });
@@ -423,10 +439,10 @@ export const IncidentsView = {
       if (filters.status) qs.set('status', filters.status);
       if (filters.target_id) qs.set('target_id', filters.target_id);
       if (filters.severity) qs.set('severity', filters.severity);
-      if (filters.source !== 'monitor') qs.set('source', filters.source);
+      if (!lockedSource.value && filters.source !== 'monitor') qs.set('source', filters.source);
       if (filters.offset > 0) qs.set('offset', String(filters.offset));
       if (drawerOpen.value && selectedId.value) qs.set('id', selectedId.value);
-      const hash = `#/incidents${qs.toString() ? '?' + qs.toString() : ''}`;
+      const hash = `${hashBase.value}${qs.toString() ? '?' + qs.toString() : ''}`;
       if (window.location.hash !== hash) {
         window.history.replaceState(null, '', hash);
       }
@@ -445,6 +461,7 @@ export const IncidentsView = {
     );
 
     function switchSource(src) {
+      if (lockedSource.value) return;
       const next = src === 'dial' ? 'dial' : 'monitor';
       if (filters.source === next) return;
       filters.source = next;
@@ -935,7 +952,8 @@ export const IncidentsView = {
       if (q.status) filters.status = String(q.status);
       if (q.target_id) filters.target_id = String(q.target_id);
       if (q.severity) filters.severity = String(q.severity);
-      if (q.source === 'dial' || q.source === 'monitor') filters.source = q.source;
+      if (lockedSource.value) filters.source = lockedSource.value;
+      else if (q.source === 'dial' || q.source === 'monitor') filters.source = q.source;
       const offset = Number(q.offset);
       if (Number.isFinite(offset) && offset > 0) filters.offset = Math.floor(offset);
       form.until = defaultSilenceUntil();
@@ -956,14 +974,14 @@ export const IncidentsView = {
       selectedIds, selectableItems, selectedItems, allSelected, toggleOne, toggleAll, clearSelection,
       batch, runBatchAck, runBatchSilence, SILENCE_OPTIONS, silenceLabel, store,
       goVerifyDial, goSampling, sampleNow,
-      hasNum, fmtValue, fmtTime,
+      hasNum, fmtValue, fmtTime, lockedSource, pageTitle, pageDesc,
     };
   },
   template: `
   <div class="fade-in incidents-page">
-    <PageHead title="告警处置工作台" desc="按来源分开处置：监测告警（离线/状态/阈值）与拨测告警（SLO 看门狗）；确认、处理、关闭、静默与验证都会写入事件时间线。">
+    <PageHead :title="pageTitle" :desc="pageDesc">
       <template #actions>
-        <div class="segmented" role="group" aria-label="告警来源切换">
+        <div v-if="!lockedSource" class="segmented" role="group" aria-label="告警来源切换">
           <button type="button" :class="{ active: filters.source === 'monitor' }" :aria-pressed="filters.source === 'monitor' ? 'true' : 'false'"
                   @click="switchSource('monitor')">监测告警</button>
           <button type="button" :class="{ active: filters.source === 'dial' }" :aria-pressed="filters.source === 'dial' ? 'true' : 'false'"
@@ -1218,7 +1236,7 @@ export const IncidentsView = {
               <template v-if="verify.result.healthOk !== false && verify.result.latency !== null && verify.result.latency !== undefined"> · 探活延迟 {{ verify.result.latency }} ms</template>
               <template v-if="verify.result.ts"> · {{ fmtTime(verify.result.ts) }}</template>
             </div>
-            <div class="small muted" v-else>验证拨测将在「拨测管理 · 拨测策略」打开；若未自动选中目标，请手动选择「{{ detailTargetName || '该目标' }}」。验证结论可写入上方处置备注。</div>
+            <div class="small muted" v-else>验证拨测将在「拨测任务 · 拨测策略」打开；若未自动选中目标，请手动选择「{{ detailTargetName || '该目标' }}」。验证结论可写入上方处置备注。</div>
           </div>
 
         </div>

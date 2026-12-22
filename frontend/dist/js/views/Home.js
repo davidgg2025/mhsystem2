@@ -11,8 +11,9 @@ const MODULES = [
     desc: '验证模型连通性、TTFT / TPOT 与缓存命中率；支持手动策略与定时计划，独立留存拨测历史与告警。',
     primary: { label: '进入拨测总览', hash: '#/history' },
     links: [
-      { label: '拨测策略 / 计划', hash: '#/dial-management' },
-      { label: '拨测告警', hash: '#/incidents?source=dial' },
+      { label: '拨测任务 / 计划', hash: '#/dial-management' },
+      { label: '拨测告警', hash: '#/dial-alerts' },
+      { label: '拨测设置', hash: '#/dial-settings' },
     ],
     icon: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   },
@@ -23,7 +24,9 @@ const MODULES = [
     desc: '单任务与参数矩阵容量评估，定位最佳并发与吞吐拐点；压测任务、报告与对比独立成链，不受拨测/监测影响。',
     primary: { label: '进入压测总览', hash: '#/reports' },
     links: [
-      { label: '压测执行（单任务 / 任务组）', hash: '#/stress' },
+      { label: '压测任务', hash: '#/stress' },
+      { label: '压测对比', hash: '#/stress-compare' },
+      { label: '压测设置', hash: '#/stress-settings' },
     ],
     icon: '<path d="M3 17l4-6 3 3 4-7 3 4 4-6M3 21h18" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   },
@@ -34,8 +37,8 @@ const MODULES = [
     desc: '常态健康分、五维评分依据、采样历史与事件时间线；监测告警独立处置，不混入拨测告警。',
     primary: { label: '进入监测总览', hash: '#/monitor' },
     links: [
-      { label: '监测告警处置', hash: '#/incidents?source=monitor' },
-      { label: '告警处置工作台', hash: '#/incidents' },
+      { label: '监测告警', hash: '#/monitor-alerts' },
+      { label: '监测设置', hash: '#/monitor-settings' },
     ],
     icon: '<path d="M3 12h4l2-5 3 10 2-5h7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   },
@@ -46,7 +49,7 @@ const QUICK_LINKS = [
   { label: '模型体验', desc: '多轮对话与图片输入验证', hash: '#/chat' },
   { label: '运营报告', desc: 'SLA、可用性与版本对比', hash: '#/operations' },
   { label: '时间日历', desc: '节假日与工作时段配置', hash: '#/calendar' },
-  { label: '设置', desc: '默认参数、推送与备份', hash: '#/settings' },
+  { label: '系统设置', desc: '平台共性配置：通知、备份与清理', hash: '#/settings' },
 ];
 
 function asList(res) {

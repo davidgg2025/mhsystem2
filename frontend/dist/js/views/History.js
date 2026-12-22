@@ -460,7 +460,8 @@ export const HistoryView = {
     watch(() => trendRange.value, () => loadTrend());
 
     const goDial = () => { window.location.hash = '#/dial'; };
-    const goDialAlerts = () => { window.location.hash = '#/incidents?source=dial'; };
+    const goDialAlerts = () => { window.location.hash = '#/dial-alerts'; };
+    const goDialSettings = () => { window.location.hash = '#/dial-settings'; };
 
     onMounted(async () => {
       const q = props.query || {};
@@ -481,7 +482,7 @@ export const HistoryView = {
       targets, dials, visibleDials, total, page, pageSize, loading, trendLoading, error, trendError,
       trendItems, trendRange, selectedMetrics, keyword, showDetail, filters, detail, delState,
       RANGES, METRICS, METRIC_MAP, selectedTarget, selectedMetricHelp, totalPages, rangeLabel, targetLabel,
-      kpiList, trendOption, goDial, goDialAlerts,
+      kpiList, trendOption, goDial, goDialAlerts, goDialSettings,
       loadDials, loadTrend, refreshAll, exportDials, applyFilters, resetFilters, nextPage, prevPage, toggleMetric,
       openDetail, closeDetail, askDelete, askDeleteFromDrawer, confirmDelete,
       fmtMs, fmtNum, fmtPct, fmtTime, slotBadgeClass, scenarioLabel, triggerLabel, metricHelp,
@@ -494,6 +495,7 @@ export const HistoryView = {
         <button class="btn" @click="refreshAll">刷新</button>
         <button class="btn" @click="exportDials">导出 CSV</button>
         <button class="btn" @click="goDialAlerts">拨测告警</button>
+        <button class="btn" @click="goDialSettings">拨测设置</button>
         <button class="btn btn-primary" @click="goDial">发起拨测</button>
       </template>
     </PageHead>

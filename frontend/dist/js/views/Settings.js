@@ -2,13 +2,12 @@ const { ref, reactive, computed, onMounted, onUnmounted } = window.Vue;
 
 // 设置页分区导航：页面较长（8 组设置），左侧吸顶目录直达对应分区
 const SETTING_SECTIONS = [
-  { id: 'set-default', label: '默认参数' },
-  { id: 'set-templates', label: '任务模板' },
-  { id: 'set-monitor', label: '监测与保留' },
-  { id: 'set-notify', label: '告警推送' },
+  { id: 'set-work', label: '工作时间' },
+  { id: 'set-limits', label: '通用限制' },
+  { id: 'set-notify', label: '告警通知' },
   { id: 'set-backup', label: '备份恢复' },
-  { id: 'set-cleanup', label: '清理' },
-  { id: 'set-audit', label: '最近操作留痕' },
+  { id: 'set-cleanup', label: '数据清理' },
+  { id: 'set-audit', label: '操作留痕' },
   { id: 'set-system', label: '系统信息' },
 ];
 import { api } from '../api.js';
@@ -89,115 +88,50 @@ export const SettingsView = {
     const usage = ref(null);
     const backups = ref([]);
     const timeInfo = ref(null);
-    const templates = ref([]);
     const auditItems = ref([]);
     const restoreFile = ref(null);
     const restoreInput = ref(null);
     const pendingRestore = ref(false);
     const pendingCleanup = ref(false);
-    const pendingTemplate = ref(null);
     const cleanupForm = reactive({ days: 30, scopes: ['dials', 'stress', 'plan_runs', 'chat', 'reports', 'monitor_events'] });
-    const templateForm = reactive({ name: '', kind: 'single', description: '', config: '{\n  "concurrency": 1,\n  "input_tokens": 512,\n  "max_tokens": 32,\n  "duration_sec": 15\n}' });
+    // 系统设置只保留平台共性配置：工作时段、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息
     const form = reactive({
-      default_dial_max_tokens: 32,
-      dial_interval_min_sec: 5,
-      default_dial_concurrency: 1,
-      max_dial_concurrency: 50,
-      default_ignore_eos: true,
-      default_block_size: 16,
-      default_warmup_requests: 1,
-      monitoring_interval_sec: 15,
-      raw_retention_days: 7,
-      rollup_retention_days: 90,
-      min_dial_sample: 30,
-      max_inmemory_samples: 200000,
       max_image_size_mb: 10,
       max_images_per_request: 4,
-      max_stress_concurrency: 200,
-      max_stress_requests: 100000,
-      stress_min_sample: 30,
-      stress_group_max_children: 50,
-      stress_min_group_requests: 100,
-      stress_min_group_sec: 30,
-      stress_default_duration_sec: 30,
-      compare_diff_pct: 5,
-      compare_success_pp: 0.5,
-      compare_hit_pp: 1,
-      monitor_inference_probe_sec: 30,
-      monitor_learning_samples: 10,
-      monitor_auto_start: false,
-      monitor_active_start: '00:00',
-      monitor_active_end: '23:59',
-      dial_retention_days: 180,
-      report_retention_days: 90,
       work_start: '09:00',
       work_end: '18:00',
       workdays: [0, 1, 2, 3, 4],
-      slo: {
-        success_rate_min: 95, ttft_p95_ms: 3000, tpot_p95_ms: 120, e2e_p95_ms: 15000,
-        kv_cache_usage_max: 0.9, queue_max: 10, consecutive_fail_threshold: 3,
-      },
     });
 
     async function load() {
       loading.value = true;
       loadError.value = '';
       try {
-        const [s, sys, bk, tm, tmpl, logs] = await Promise.all([
+        const [s, sys, bk, tm, logs] = await Promise.all([
           api.get('/api/settings'),
           api.get('/api/system/info'),
           api.get('/api/system/backups'),
           api.get('/api/system/time'),
-          api.get('/api/templates'),
           api.get('/api/audit?limit=10').catch(() => null),
         ]);
         info.value = sys;
         usage.value = sys.disk_usage || null;
         backups.value = bk.items || [];
         timeInfo.value = tm;
-        templates.value = tmpl.items || [];
         auditItems.value = (logs && logs.items) || [];
         Object.assign(form, {
-          default_dial_max_tokens: s.default_dial_max_tokens,
-          dial_interval_min_sec: s.dial_interval_min_sec,
-          default_dial_concurrency: s.default_dial_concurrency,
-          max_dial_concurrency: s.max_dial_concurrency,
-          default_ignore_eos: s.default_ignore_eos,
-          default_block_size: s.default_block_size,
-          default_warmup_requests: s.default_warmup_requests,
-          monitoring_interval_sec: s.monitoring_interval_sec,
-          raw_retention_days: s.raw_retention_days,
-          rollup_retention_days: s.rollup_retention_days,
-          min_dial_sample: s.min_dial_sample,
-          max_inmemory_samples: s.max_inmemory_samples,
           max_image_size_mb: s.max_image_size_mb,
           max_images_per_request: s.max_images_per_request,
-          max_stress_concurrency: s.max_stress_concurrency,
-          max_stress_requests: s.max_stress_requests,
-          stress_min_sample: s.stress_min_sample,
-          stress_group_max_children: s.stress_group_max_children,
-          stress_min_group_requests: s.stress_min_group_requests,
-          stress_min_group_sec: s.stress_min_group_sec,
-          stress_default_duration_sec: s.stress_default_duration_sec,
-          compare_diff_pct: s.compare_diff_pct,
-          compare_success_pp: s.compare_success_pp,
-          compare_hit_pp: s.compare_hit_pp,
-          monitor_inference_probe_sec: s.monitor_inference_probe_sec,
-          monitor_learning_samples: s.monitor_learning_samples,
-          monitor_auto_start: s.monitor_auto_start,
-          monitor_active_start: s.monitor_active_start,
-          monitor_active_end: s.monitor_active_end,
-          dial_retention_days: s.dial_retention_days,
-          report_retention_days: s.report_retention_days,
           work_start: s.work_start,
           work_end: s.work_end,
           workdays: [...(s.workdays || [0, 1, 2, 3, 4])],
-          slo: { ...form.slo, ...(s.default_slo || {}) },
         });
       } catch (e) {
         loadError.value = errorText(e);
       } finally {
         loading.value = false;
+        // 内容渲染后再按滚动位置计算当前分区，避免加载前误判为页面底部
+        setTimeout(updateActiveSection, 0);
       }
     }
 
@@ -213,52 +147,14 @@ export const SettingsView = {
       saving.value = true;
       try {
         const payload = {
-          default_dial_max_tokens: Number(form.default_dial_max_tokens),
-          dial_interval_min_sec: Number(form.dial_interval_min_sec),
-          default_dial_concurrency: Number(form.default_dial_concurrency),
-          max_dial_concurrency: Number(form.max_dial_concurrency),
-          default_ignore_eos: !!form.default_ignore_eos,
-          default_block_size: Number(form.default_block_size),
-          default_warmup_requests: Number(form.default_warmup_requests),
-          monitoring_interval_sec: Number(form.monitoring_interval_sec),
-          raw_retention_days: Number(form.raw_retention_days),
-          rollup_retention_days: Number(form.rollup_retention_days),
-          min_dial_sample: Number(form.min_dial_sample),
-          max_inmemory_samples: Number(form.max_inmemory_samples),
           max_image_size_mb: Number(form.max_image_size_mb),
           max_images_per_request: Number(form.max_images_per_request),
-          max_stress_concurrency: Number(form.max_stress_concurrency),
-          max_stress_requests: Number(form.max_stress_requests),
-          stress_min_sample: Number(form.stress_min_sample),
-          stress_group_max_children: Number(form.stress_group_max_children),
-          stress_min_group_requests: Number(form.stress_min_group_requests),
-          stress_min_group_sec: Number(form.stress_min_group_sec),
-          stress_default_duration_sec: Number(form.stress_default_duration_sec),
-          compare_diff_pct: Number(form.compare_diff_pct),
-          compare_success_pp: Number(form.compare_success_pp),
-          compare_hit_pp: Number(form.compare_hit_pp),
-          monitor_inference_probe_sec: Number(form.monitor_inference_probe_sec),
-          monitor_learning_samples: Number(form.monitor_learning_samples),
-          monitor_auto_start: !!form.monitor_auto_start,
-          monitor_active_start: form.monitor_active_start,
-          monitor_active_end: form.monitor_active_end,
-          dial_retention_days: Number(form.dial_retention_days),
-          report_retention_days: Number(form.report_retention_days),
           work_start: form.work_start,
           work_end: form.work_end,
           workdays: [...form.workdays],
-          default_slo: {
-            success_rate_min: Number(form.slo.success_rate_min),
-            ttft_p95_ms: Number(form.slo.ttft_p95_ms),
-            tpot_p95_ms: Number(form.slo.tpot_p95_ms),
-            e2e_p95_ms: Number(form.slo.e2e_p95_ms),
-            kv_cache_usage_max: Number(form.slo.kv_cache_usage_max),
-            queue_max: Number(form.slo.queue_max),
-            consecutive_fail_threshold: Number(form.slo.consecutive_fail_threshold),
-          },
         };
         await api.put('/api/settings', payload);
-        toast('设置已保存并即时生效');
+        toast('系统设置已保存并即时生效');
         await load();
       } catch (e) {
         toast(errorText(e), 'error', 5000);
@@ -333,45 +229,6 @@ export const SettingsView = {
         toast(errorText(e), 'error', 6000);
       } finally {
         cleaning.value = false;
-      }
-    }
-
-    async function saveTemplate() {
-      let config = null;
-      try {
-        config = JSON.parse(templateForm.config);
-      } catch (e) {
-        return toast('模板配置不是合法 JSON', 'error');
-      }
-      if (!templateForm.name.trim()) return toast('请填写模板名称', 'warn');
-      try {
-        await api.post('/api/templates', {
-          name: templateForm.name.trim(),
-          kind: templateForm.kind,
-          description: templateForm.description,
-          config,
-        });
-        toast('模板已保存');
-        templateForm.name = '';
-        templateForm.description = '';
-        const res = await api.get('/api/templates');
-        templates.value = res.items || [];
-      } catch (e) {
-        toast(errorText(e), 'error', 5000);
-      }
-    }
-
-    async function confirmDeleteTemplate() {
-      const item = pendingTemplate.value;
-      if (!item) return;
-      pendingTemplate.value = null;
-      try {
-        await api.del('/api/templates/' + item.id);
-        toast('模板已删除');
-        const res = await api.get('/api/templates');
-        templates.value = res.items || [];
-      } catch (e) {
-        toast(errorText(e), 'error');
       }
     }
 
@@ -619,11 +476,11 @@ export const SettingsView = {
     });
     return {
       SETTING_SECTIONS, activeSection, jumpSection,
-      loading, loadError, saving, backing, exporting, restoring, cleaning, info, usage, backups, timeInfo, templates,
+      loading, loadError, saving, backing, exporting, restoring, cleaning, info, usage, backups, timeInfo,
       auditItems, actionLabel, objectLabel, fmtAuditTime,
-      restoreFile, restoreInput, pendingRestore, pendingCleanup, pendingTemplate, cleanupForm, templateForm, form,
+      restoreFile, restoreInput, pendingRestore, pendingCleanup, cleanupForm, form,
       WEEKDAYS, CLEANUP_SCOPES, sysKpis, latestBackup,
-      load, save, backupNow, exportArchive, pickRestore, confirmRestore, confirmCleanup, saveTemplate, confirmDeleteTemplate,
+      load, save, backupNow, exportArchive, pickRestore, confirmRestore, confirmCleanup,
       toggleWorkday, fmtBytes, fmtDateTime, fmtDuration, slotBadgeClass, metricHelp,
       channels, deliveries, channelDraft, addChannel, removeChannel, toggleChannel, testChannel, loadNotify, channelGuide, lastTest, channelTypeText,
       ESCALATION_SEVERITIES, escalation, savingEscalation, saveEscalation,
@@ -631,11 +488,11 @@ export const SettingsView = {
   },
   template: `
   <div class="fade-in settings-page">
-    <PageHead title="设置" desc="修改下列默认参数后点击保存即时生效（端口仅可在启动前通过配置修改，运行期只读）。危险操作集中在红色区域并需二次确认。">
+    <PageHead title="系统设置" desc="平台共性配置：工作时间、通用限制、告警通知、备份恢复、数据清理、操作留痕与系统信息；拨测/压测/监测专属设置已移至各模块设置。">
       <template #actions>
         <button class="btn" @click="load" :disabled="saving || loading">重新加载</button>
         <button class="btn btn-primary" @click="save" :disabled="saving || loading">
-          <span v-if="saving" class="spinner"></span>{{ saving ? '保存中' : '保存全部设置' }}
+          <span v-if="saving" class="spinner"></span>{{ saving ? '保存中' : '保存系统设置' }}
         </button>
       </template>
     </PageHead>
@@ -664,122 +521,45 @@ export const SettingsView = {
         </aside>
       <div class="settings-body">
 
-      <SectionHead id="set-default" title="默认参数" desc="拨测、压测与时间日历的默认值与上限，保存后即时生效" />
-      <div class="grid g2 mb16" style="align-items:start">
-        <div class="card card-pad">
-          <SectionHead title="拨测默认值" desc="新增拨测表单的初始值" />
-          <div class="form-grid g2">
-            <div class="form-row"><label for="settings-default-max-tokens">默认 max_tokens</label><input id="settings-default-max-tokens" class="input" type="number" min="1" max="8192" aria-label="默认 max_tokens" v-model.number="form.default_dial_max_tokens" /></div>
-            <div class="form-row"><label for="settings-default-concurrency">默认单轮并发 <MetricHelp :text="metricHelp.concurrency" /></label><input id="settings-default-concurrency" class="input" type="number" min="1" max="50" aria-label="默认单轮并发" v-model.number="form.default_dial_concurrency" /></div>
-            <div class="form-row"><label for="settings-max-concurrency">最大单轮并发</label><input id="settings-max-concurrency" class="input" type="number" min="1" max="50" aria-label="最大单轮并发" v-model.number="form.max_dial_concurrency" /></div>
-            <div class="form-row"><label for="settings-dial-interval">周期间隔下限（秒）</label><input id="settings-dial-interval" class="input" type="number" min="5" aria-label="周期间隔下限（秒）" v-model.number="form.dial_interval_min_sec" /></div>
-            <div class="form-row"><label for="settings-default-block-size">默认 block 大小</label><input id="settings-default-block-size" class="input" type="number" min="1" max="256" aria-label="默认 block 大小" v-model.number="form.default_block_size" /></div>
-            <div class="form-row"><label for="settings-default-warmup">默认预热请求数</label><input id="settings-default-warmup" class="input" type="number" min="0" max="20" aria-label="默认预热请求数" v-model.number="form.default_warmup_requests" /></div>
-            <div class="form-row"><label for="settings-min-dial-sample">最小样本量提醒 <MetricHelp :text="'单任务请求数低于该值时标注「样本量不足，分位数仅供参考」；默认 30。'" /></label><input id="settings-min-dial-sample" class="input" type="number" min="1" aria-label="最小样本量提醒" v-model.number="form.min_dial_sample" /></div>
-            <div class="form-row"><label for="settings-max-inmemory-samples">全量样本内存上限</label><input id="settings-max-inmemory-samples" class="input" type="number" min="100" aria-label="全量样本内存上限" v-model.number="form.max_inmemory_samples" /></div>
-            <div class="form-row" style="justify-content:flex-end">
-              <label for="settings-default-ignore-eos">默认 ignore_eos</label>
-              <label class="switch"><input id="settings-default-ignore-eos" type="checkbox" aria-label="默认 ignore_eos" v-model="form.default_ignore_eos" /><span class="switch-track"></span><span class="small muted">{{ form.default_ignore_eos ? '开启' : '关闭' }}</span></label>
-            </div>
-          </div>
-        </div>
-
-        <div class="card card-pad">
-          <SectionHead title="时间日历与工作时段" desc="本地时间判定，优先级：节假日 → 特殊工作日/调休 → 工作日+工作时段 → 非工作时段" />
-          <div class="form-grid g2">
-            <div class="form-row"><label for="settings-work-start">工作时段开始</label><input id="settings-work-start" class="input" type="time" aria-label="工作时段开始" v-model="form.work_start" /></div>
-            <div class="form-row"><label for="settings-work-end">工作时段结束</label><input id="settings-work-end" class="input" type="time" aria-label="工作时段结束" v-model="form.work_end" /></div>
-            <div class="form-row span-2">
-              <label>当前时间标签</label>
-              <div style="min-height:38px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <span v-if="timeInfo" class="badge" :class="slotBadgeClass(timeInfo.time_slot)">{{ timeInfo.time_slot }}</span>
-                <span v-if="timeInfo" class="small muted">下次切换 {{ fmtDuration(timeInfo.next_switch_in_sec) }} 后</span>
-                <span v-else class="muted small">— 未提供</span>
-              </div>
-            </div>
-            <div class="form-row span-2">
-              <label>工作日</label>
-              <div class="flex flex-wrap" style="gap:10px;min-height:38px;align-items:center">
-                <label v-for="d in WEEKDAYS" :key="d.v" class="flex" style="cursor:pointer;gap:5px">
-                  <input type="checkbox" :aria-label="'工作日：' + d.label" :value="d.v" :checked="form.workdays.includes(d.v)" @change="toggleWorkday(d.v)" />{{ d.label }}
-                </label>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card card-pad">
-          <SectionHead title="默认 SLO 与健康阈值" desc="用于新目标默认值、趋势参考线与后续健康评分" />
-          <div class="form-grid g2">
-            <div class="form-row"><label for="settings-slo-success-rate">成功率下限（%）</label><input id="settings-slo-success-rate" class="input" type="number" step="0.1" aria-label="成功率下限（%）" v-model.number="form.slo.success_rate_min" /></div>
-            <div class="form-row"><label for="settings-slo-ttft">TTFT P95 上限（ms）</label><input id="settings-slo-ttft" class="input" type="number" aria-label="TTFT P95 上限（ms）" v-model.number="form.slo.ttft_p95_ms" /></div>
-            <div class="form-row"><label for="settings-slo-tpot">TPOT P95 上限（ms/token）</label><input id="settings-slo-tpot" class="input" type="number" aria-label="TPOT P95 上限（ms/token）" v-model.number="form.slo.tpot_p95_ms" /></div>
-            <div class="form-row"><label for="settings-slo-e2e">E2E P95 上限（ms）</label><input id="settings-slo-e2e" class="input" type="number" aria-label="E2E P95 上限（ms）" v-model.number="form.slo.e2e_p95_ms" /></div>
-            <div class="form-row"><label for="settings-slo-kv-cache">KV Cache 上限（0–1）</label><input id="settings-slo-kv-cache" class="input" type="number" step="0.05" aria-label="KV Cache 上限（0–1）" v-model.number="form.slo.kv_cache_usage_max" /></div>
-            <div class="form-row"><label for="settings-slo-queue">队列长度上限</label><input id="settings-slo-queue" class="input" type="number" aria-label="队列长度上限" v-model.number="form.slo.queue_max" /></div>
-            <div class="form-row"><label for="settings-slo-fail-threshold">连续失败阈值</label><input id="settings-slo-fail-threshold" class="input" type="number" aria-label="连续失败阈值" v-model.number="form.slo.consecutive_fail_threshold" /></div>
-          </div>
-        </div>
-
-        <div class="card card-pad">
-          <SectionHead title="压测与图片上限" desc="压测上限、最小样本量与图片限制即时生效" />
-          <div class="form-grid g2">
-            <div class="form-row"><label for="settings-max-stress-concurrency">压测最大并发</label><input id="settings-max-stress-concurrency" class="input" type="number" min="1" max="200" aria-label="压测最大并发" v-model.number="form.max_stress_concurrency" /></div>
-            <div class="form-row"><label for="settings-max-stress-requests">单任务最大请求数</label><input id="settings-max-stress-requests" class="input" type="number" min="1" max="100000" aria-label="单任务最大请求数" v-model.number="form.max_stress_requests" /></div>
-            <div class="form-row"><label for="settings-stress-min-sample">单任务最小样本量</label><input id="settings-stress-min-sample" class="input" type="number" min="1" aria-label="单任务最小样本量" v-model.number="form.stress_min_sample" /></div>
-            <div class="form-row"><label for="settings-stress-duration">压测默认时长（秒）</label><input id="settings-stress-duration" class="input" type="number" min="1" aria-label="压测默认时长（秒）" v-model.number="form.stress_default_duration_sec" /></div>
-            <div class="form-row"><label for="settings-stress-group-children">任务组最大子任务数</label><input id="settings-stress-group-children" class="input" type="number" min="1" max="200" aria-label="任务组最大子任务数" v-model.number="form.stress_group_max_children" /></div>
-            <div class="form-row"><label for="settings-stress-group-requests">任务组最小请求数</label><input id="settings-stress-group-requests" class="input" type="number" min="1" aria-label="任务组最小请求数" v-model.number="form.stress_min_group_requests" /></div>
-            <div class="form-row"><label for="settings-stress-group-seconds">任务组最小样本秒数</label><input id="settings-stress-group-seconds" class="input" type="number" min="1" aria-label="任务组最小样本秒数" v-model.number="form.stress_min_group_sec" /></div>
-            <div class="form-row"><label for="settings-compare-diff-pct">对比相对差异阈值（%）</label><input id="settings-compare-diff-pct" class="input" type="number" min="0.5" max="100" step="0.5" aria-label="对比相对差异阈值（%）" v-model.number="form.compare_diff_pct" /></div>
-            <div class="form-row"><label for="settings-compare-success-pp">对比成功率差异阈值（百分点）</label><input id="settings-compare-success-pp" class="input" type="number" min="0.1" max="100" step="0.1" aria-label="对比成功率差异阈值（百分点）" v-model.number="form.compare_success_pp" /></div>
-            <div class="form-row"><label for="settings-compare-hit-pp">对比命中率差异阈值（百分点）</label><input id="settings-compare-hit-pp" class="input" type="number" min="0.1" max="100" step="0.1" aria-label="对比命中率差异阈值（百分点）" v-model.number="form.compare_hit_pp" /></div>
-            <div class="form-row"><label for="settings-max-image-size">单张图片上限（MB）</label><input id="settings-max-image-size" class="input" type="number" min="1" max="100" aria-label="单张图片上限（MB）" v-model.number="form.max_image_size_mb" /></div>
-            <div class="form-row"><label for="settings-max-images-request">单请求图片数上限</label><input id="settings-max-images-request" class="input" type="number" min="1" max="4" aria-label="单请求图片数上限" v-model.number="form.max_images_per_request" /></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card card-pad mb16">
-        <SectionHead id="set-templates" title="任务模板" desc="内置快速体检 / 容量评估矩阵 / 缓存命中率验证 / 基线对比；自定义模板可在压测页直接套用" />
-        <div class="flex-col" style="gap:8px" v-if="templates.length">
-          <div v-for="t in templates" :key="t.id" class="flex between" style="gap:10px;border-bottom:1px solid var(--border);padding-bottom:6px">
-            <div style="min-width:0">
-              <div class="small" style="font-weight:600">{{ t.name }} <span class="badge badge-muted">{{ t.kind === 'group' ? '任务组' : '单任务' }}</span> <span v-if="t.builtin" class="badge badge-info">内置</span></div>
-              <div class="small muted">{{ t.description || '无说明' }}</div>
-            </div>
-            <button v-if="!t.builtin" class="btn btn-sm btn-danger" @click="pendingTemplate = t">删除</button>
-          </div>
-        </div>
-        <EmptyState v-else title="暂无模板" desc="可在此创建自定义模板，创建后可在压测页直接套用。" />
-        <div class="form-grid g2 mt16">
-          <div class="form-row"><label for="settings-template-name">模板名称</label><input id="settings-template-name" class="input" aria-label="模板名称" v-model="templateForm.name" placeholder="如：夜间容量基线" /></div>
-          <div class="form-row"><label for="settings-template-kind">类型</label><select id="settings-template-kind" class="select" aria-label="模板类型" v-model="templateForm.kind"><option value="single">单任务</option><option value="group">任务组</option></select></div>
-          <div class="form-row"><label for="settings-template-description">说明</label><input id="settings-template-description" class="input" aria-label="模板说明" v-model="templateForm.description" placeholder="可选" /></div>
-          <div class="form-row span-2"><label for="settings-template-config">配置 JSON</label><textarea id="settings-template-config" class="input" rows="5" aria-label="模板配置 JSON" v-model="templateForm.config" style="font-family:Consolas,monospace"></textarea></div>
-          <div class="form-row span-2" style="flex-direction:row;justify-content:flex-end"><button class="btn btn-primary btn-sm" @click="saveTemplate">保存自定义模板</button></div>
-        </div>
-      </div>
-
-      <SectionHead id="set-monitor" title="监测与保留" desc="监测采样、保留期与活跃时段；原始/降采样保留期由监测中心按配置生效" />
+      <SectionHead id="set-work" title="工作时间与日历" desc="平台统一的工作时段与工作日判定：节假日 → 特殊工作日/调休 → 工作日+工作时段 → 非工作时段" />
       <div class="card card-pad mb16">
         <div class="form-grid g2">
-          <div class="form-row"><label for="settings-monitor-interval">监测采样间隔（秒）</label><input id="settings-monitor-interval" class="input" type="number" min="5" aria-label="监测采样间隔（秒）" v-model.number="form.monitoring_interval_sec" /></div>
-          <div class="form-row"><label for="settings-raw-retention">监测原始样本保留（天）</label><input id="settings-raw-retention" class="input" type="number" min="1" aria-label="监测原始样本保留（天）" v-model.number="form.raw_retention_days" /></div>
-          <div class="form-row"><label for="settings-rollup-retention">1 分钟聚合保留（天）</label><input id="settings-rollup-retention" class="input" type="number" min="1" aria-label="1 分钟聚合保留（天）" v-model.number="form.rollup_retention_days" /></div>
-          <div class="form-row"><label for="settings-monitor-probe">监测推理探活间隔（秒，0=关闭）</label><input id="settings-monitor-probe" class="input" type="number" min="0" aria-label="监测推理探活间隔（秒，0=关闭）" v-model.number="form.monitor_inference_probe_sec" /></div>
-          <div class="form-row"><label for="settings-monitor-learning">监测学习期样本数</label><input id="settings-monitor-learning" class="input" type="number" min="1" max="1000" aria-label="监测学习期样本数" v-model.number="form.monitor_learning_samples" /></div>
-          <div class="form-row"><label>监测活跃时段</label><div class="flex" style="gap:8px;align-items:center"><input class="input" type="time" aria-label="监测活跃时段开始" v-model="form.monitor_active_start" /><span class="muted">至</span><input class="input" type="time" aria-label="监测活跃时段结束" v-model="form.monitor_active_end" /></div></div>
-          <div class="form-row"><label for="settings-dial-retention">拨测记录保留（天）</label><input id="settings-dial-retention" class="input" type="number" min="1" aria-label="拨测记录保留（天）" v-model.number="form.dial_retention_days" /></div>
-          <div class="form-row"><label for="settings-report-retention">报告文件保留（天）</label><input id="settings-report-retention" class="input" type="number" min="1" aria-label="报告文件保留（天）" v-model.number="form.report_retention_days" /></div>
-          <div class="form-row" style="justify-content:flex-end">
-            <label for="settings-monitor-auto-start">监测自动启动</label>
-            <label class="switch"><input id="settings-monitor-auto-start" type="checkbox" aria-label="监测自动启动" v-model="form.monitor_auto_start" /><span class="switch-track"></span><span class="small muted">{{ form.monitor_auto_start ? '开启' : '关闭' }}</span></label>
+          <div class="form-row"><label for="settings-work-start">工作时段开始</label><input id="settings-work-start" class="input" type="time" aria-label="工作时段开始" v-model="form.work_start" /></div>
+          <div class="form-row"><label for="settings-work-end">工作时段结束</label><input id="settings-work-end" class="input" type="time" aria-label="工作时段结束" v-model="form.work_end" /></div>
+          <div class="form-row span-2">
+            <label>当前时间标签</label>
+            <div style="min-height:38px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span v-if="timeInfo" class="badge" :class="slotBadgeClass(timeInfo.time_slot)">{{ timeInfo.time_slot }}</span>
+              <span v-if="timeInfo" class="small muted">下次切换 {{ fmtDuration(timeInfo.next_switch_in_sec) }} 后</span>
+              <span v-else class="muted small">— 未提供</span>
+            </div>
+          </div>
+          <div class="form-row span-2">
+            <label>工作日</label>
+            <div class="flex flex-wrap" style="gap:10px;min-height:38px;align-items:center">
+              <label v-for="d in WEEKDAYS" :key="d.v" class="flex" style="cursor:pointer;gap:5px">
+                <input type="checkbox" :aria-label="'工作日：' + d.label" :value="d.v" :checked="form.workdays.includes(d.v)" @change="toggleWorkday(d.v)" />{{ d.label }}
+              </label>
+            </div>
           </div>
         </div>
+        <Callout class="mt12" tone="info" title="节假日与调休">
+          <div>节假日与特殊工作日请在 <a href="#/calendar">时间日历</a> 页面维护；拨测计划、监测活跃时段与报告时间标签都会引用该工作时间。</div>
+        </Callout>
       </div>
 
-      <SectionHead id="set-notify" title="告警推送" desc="Webhook 渠道（企业微信/钉钉/飞书/通用）；地址含密钥，页面仅显示掩码。异常认领与状态变更时自动推送">
+      <SectionHead id="set-limits" title="通用限制" desc="平台级输入限制：图片输入大小与数量，作用于模型体验与图片附件" />
+      <div class="card card-pad mb16">
+        <div class="form-grid g2">
+          <div class="form-row"><label for="settings-max-image-size">单张图片上限（MB）</label><input id="settings-max-image-size" class="input" type="number" min="1" max="100" aria-label="单张图片上限（MB）" v-model.number="form.max_image_size_mb" /></div>
+          <div class="form-row"><label for="settings-max-images-request">单请求图片数上限</label><input id="settings-max-images-request" class="input" type="number" min="1" max="4" aria-label="单请求图片数上限" v-model.number="form.max_images_per_request" /></div>
+        </div>
+        <Callout class="mt12" tone="info" title="模块专属设置已独立">
+          <div>拨测默认值、SLO 阈值与保留在 <a href="#/dial-settings">拨测设置</a>；压测上限、任务模板与对比阈值在 <a href="#/stress-settings">压测设置</a>；监测采样、健康阈值与保留在 <a href="#/monitor-settings">监测设置</a>。</div>
+        </Callout>
+      </div>
+
+      <SectionHead id="set-notify" title="告警通知" desc="平台共用：拨测告警与监测告警共用 Webhook 渠道（企业微信/钉钉/飞书/通用）；地址含密钥页面仅显示掩码，告警认领与状态变更时自动推送">
         <template #actions>
           <button class="btn btn-sm btn-ghost" @click="loadNotify">刷新投递记录</button>
         </template>
@@ -984,7 +764,7 @@ export const SettingsView = {
 
       </div>
       </div>
-      <div class="save-bar"><div class="small muted">修改后点击保存，参数即时生效</div><div class="save-bar-actions"><button class="btn" @click="load" :disabled="saving || loading">重新加载</button><button class="btn btn-primary" @click="save" :disabled="saving || loading">{{ saving ? '保存中' : '保存全部设置' }}</button></div></div>
+      <div class="save-bar"><div class="small muted">修改后点击保存，参数即时生效</div><div class="save-bar-actions"><button class="btn" @click="load" :disabled="saving || loading">重新加载</button><button class="btn btn-primary" @click="save" :disabled="saving || loading">{{ saving ? '保存中' : '保存系统设置' }}</button></div></div>
     </template>
 
     <ConfirmDialog
@@ -1006,15 +786,6 @@ export const SettingsView = {
       :loading="cleaning"
       @confirm="confirmCleanup"
       @cancel="pendingCleanup = false"
-    />
-    <ConfirmDialog
-      v-if="pendingTemplate"
-      title="删除任务模板"
-      :message="'确定删除模板「' + pendingTemplate.name + '」吗？删除后不可恢复。'"
-      confirm-text="确认删除"
-      danger
-      @confirm="confirmDeleteTemplate"
-      @cancel="pendingTemplate = null"
     />
   </div>`,
 };

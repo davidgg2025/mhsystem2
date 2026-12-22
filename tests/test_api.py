@@ -90,6 +90,17 @@ def test_settings_validation(client, auth):
     # 交叉校验使用合并后的值，默认值不应被破坏
     assert data["default_dial_concurrency"] <= data["max_dial_concurrency"]
 
+    # 模块设置页分区保存 SLO：只提交 ttft 时，其余阈值保持当前值（不被重置为默认）
+    r = client.put("/api/settings", json={"default_slo": {"ttft_p95_ms": 2500, "kv_cache_usage_max": 0.8}}, headers=auth)
+    assert r.status_code == 200
+    slo = r.json()["default_slo"]
+    assert slo["ttft_p95_ms"] == 2500 and slo["kv_cache_usage_max"] == 0.8
+    r = client.put("/api/settings", json={"default_slo": {"queue_max": 6}}, headers=auth)
+    assert r.status_code == 200
+    slo = r.json()["default_slo"]
+    assert slo["queue_max"] == 6
+    assert slo["ttft_p95_ms"] == 2500 and slo["kv_cache_usage_max"] == 0.8
+
 
 def test_target_crud_masking_and_import_export(client, auth):
     payload = base_target_payload()

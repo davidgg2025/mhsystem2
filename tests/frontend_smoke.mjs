@@ -768,16 +768,22 @@ async function connectCDP(port) {
 const ROUTES = [
   { key: 'dashboard', title: '工作台', h1: '工作台' },
   { key: 'targets', title: '模型目标' },
-  { key: 'dial-management', title: '拨测管理' },
-  { key: 'stress', title: '压测执行' },
+  { key: 'dial-management', title: '拨测任务' },
+  { key: 'dial-alerts', title: '拨测告警', h1: '拨测告警' },
+  { key: 'dial-settings', title: '拨测设置', h1: '拨测设置' },
+  { key: 'stress', title: '压测任务' },
   { key: 'reports', title: '压测总览' },
+  { key: 'stress-compare', title: '压测对比', h1: '压测对比' },
+  { key: 'stress-settings', title: '压测设置', h1: '压测设置' },
   { key: 'monitor', title: '监测总览' },
+  { key: 'monitor-alerts', title: '监测告警', h1: '监测告警' },
+  { key: 'monitor-settings', title: '监测设置', h1: '监测设置' },
   { key: 'incidents', title: '告警处置工作台', h1: '告警处置工作台' },
   { key: 'chat', title: '模型体验' },
   { key: 'history', title: '拨测总览' },
   { key: 'operations', title: '运营报告', h1: '运营报告' },
   { key: 'calendar', title: '时间日历', h1: '时间日历' },
-  { key: 'settings', title: '设置' },
+  { key: 'settings', title: '系统设置', h1: '系统设置' },
 ];
 
 async function browserChecks() {
@@ -1366,20 +1372,101 @@ async function browserChecks() {
     if (consoleErrors.length) record('目标深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('目标深链无控制台错误', true);
 
-    // 告警推送配置区（P1-1）
+    // 系统设置仅保留平台共性配置；模块专属设置拆到各模块设置页
     consoleErrors = [];
     await evaluate(`window.location.hash = '#/settings'`);
-    await waitFor(settleExpr({ title: '设置' }));
+    await waitFor(settleExpr({ title: '系统设置' }));
     await sleep(400);
-    const notifyVisible = await evaluate(`document.body.innerText.includes('告警推送') ? 'ok' : 'missing'`);
-    record('设置页显示告警推送配置', notifyVisible === 'ok', notifyVisible === 'ok' ? '' : '未找到告警推送区');
+    const notifyVisible = await evaluate(`document.body.innerText.includes('告警通知') ? 'ok' : 'missing'`);
+    record('系统设置页显示告警通知配置', notifyVisible === 'ok', notifyVisible === 'ok' ? '' : '未找到告警通知区');
+    const sysNoModule = await evaluate(`(() => {
+      const ids = ['settings-default-max-tokens', 'settings-compare-diff-pct', 'settings-monitor-interval'];
+      return ids.every((id) => !document.getElementById(id)) ? 'clean' : 'still-there';
+    })()`);
+    record('系统设置不包含模块专属设置', sysNoModule === 'clean', sysNoModule);
+    const sysLinks = await evaluate(`(() => {
+      return ['dial-settings', 'stress-settings', 'monitor-settings'].every((h) => !!document.querySelector('.settings-body a[href="#/' + h + '"]')) ? 'ok' : 'missing';
+    })()`);
+    record('系统设置提供模块设置快捷入口', sysLinks === 'ok', sysLinks);
+    if (consoleErrors.length) record('系统设置无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('系统设置无控制台错误', true);
+
+    // 压测设置页承载对比阈值与任务模板
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/stress-settings'`);
+    await waitFor(settleExpr({ title: '压测设置' }));
+    await sleep(400);
     const cmpInputs = await evaluate(`(() => {
       const ids = ['settings-compare-diff-pct', 'settings-compare-success-pp', 'settings-compare-hit-pp'];
       return ids.map((id) => { const el = document.getElementById(id); return el ? String(el.value) : 'missing'; }).join(' / ');
     })()`);
-    record('设置页显示对比阈值默认值', cmpInputs === '5 / 0.5 / 1', cmpInputs);
-    if (consoleErrors.length) record('设置页通知配置无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
-    else record('设置页通知配置无控制台错误', true);
+    record('压测设置页显示对比阈值默认值', cmpInputs === '5 / 0.5 / 1', cmpInputs);
+    const stressTpl = await evaluate(`!!document.getElementById('settings-template-config') ? 'ok' : 'missing'`);
+    record('压测设置页包含任务模板', stressTpl === 'ok', stressTpl);
+    if (consoleErrors.length) record('压测设置页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('压测设置页无控制台错误', true);
+
+    // 拨测设置页：SLO / 保留 / 并发
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/dial-settings'`);
+    await waitFor(settleExpr({ title: '拨测设置' }));
+    await sleep(400);
+    const dialSetIds = await evaluate(`(() => {
+      const ids = ['settings-slo-success-rate', 'settings-slo-ttft', 'settings-dial-retention', 'settings-max-concurrency'];
+      return ids.every((id) => !!document.getElementById(id)) ? 'ok' : 'missing';
+    })()`);
+    record('拨测设置页包含并发/SLO/保留项', dialSetIds === 'ok', dialSetIds);
+    if (consoleErrors.length) record('拨测设置页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('拨测设置页无控制台错误', true);
+
+    // 监测设置页：采样 / 阈值 / 保留 / 监测目标
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/monitor-settings'`);
+    await waitFor(settleExpr({ title: '监测设置' }));
+    await sleep(400);
+    const monSetIds = await evaluate(`(() => {
+      const ids = ['settings-monitor-interval', 'settings-slo-kv-cache', 'settings-raw-retention'];
+      return ids.every((id) => !!document.getElementById(id)) ? 'ok' : 'missing';
+    })()`);
+    record('监测设置页包含采样/阈值/保留项', monSetIds === 'ok', monSetIds);
+    const monTargets = await evaluate(`document.querySelectorAll('.monitor-target-option').length > 0 ? 'ok' : 'missing'`);
+    record('监测设置页可选监测目标', monTargets === 'ok', monTargets);
+    if (consoleErrors.length) record('监测设置页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('监测设置页无控制台错误', true);
+
+    // 模块专属告警页：锁定来源，不再展示来源切换
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/dial-alerts'`);
+    await waitFor(settleExpr({ title: '拨测告警' }));
+    await sleep(400);
+    const dialAlertLock = await evaluate(`(() => {
+      const sw = document.querySelector('[aria-label="告警来源切换"]');
+      const h1 = (document.querySelector('h1') || {}).textContent || '';
+      return !sw && h1.includes('拨测告警') ? 'ok' : 'bad';
+    })()`);
+    record('拨测告警页锁定拨测来源', dialAlertLock === 'ok', dialAlertLock);
+    await evaluate(`window.location.hash = '#/monitor-alerts'`);
+    await waitFor(settleExpr({ title: '监测告警' }));
+    await sleep(400);
+    const monAlertLock = await evaluate(`(() => {
+      const sw = document.querySelector('[aria-label="告警来源切换"]');
+      const h1 = (document.querySelector('h1') || {}).textContent || '';
+      return !sw && h1.includes('监测告警') ? 'ok' : 'bad';
+    })()`);
+    record('监测告警页锁定监测来源', monAlertLock === 'ok', monAlertLock);
+    if (consoleErrors.length) record('模块告警页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('模块告警页无控制台错误', true);
+
+    // 压测对比独立页：深链自动加载对比结论与差异归因
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/stress-compare?ids=S1,S2'`);
+    await waitFor(settleExpr({ title: '压测对比' }), 12000);
+    const comparePageReady = await waitFor(`document.body.innerText.includes('对比结论') && document.body.innerText.includes('关键差异与归因')`, 8000);
+    record('压测对比页渲染对比结论与归因', comparePageReady);
+    const compareHash = await evaluate(`window.location.hash`);
+    record('压测对比页保留任务选择深链', String(compareHash).includes('stress-compare') && String(compareHash).includes('S1'), String(compareHash));
+    if (consoleErrors.length) record('压测对比页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('压测对比页无控制台错误', true);
 
     // ---------------- P0 交互校验 ----------------
     const readyExpr = `(document.querySelectorAll('h1').length === 1 && document.querySelectorAll('.skeleton').length === 0)`;

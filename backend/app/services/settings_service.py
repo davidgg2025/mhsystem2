@@ -138,6 +138,7 @@ class SettingsService:
     async def update(self, patch: dict) -> dict:
         if not isinstance(patch, dict):
             raise bad_request("设置应为 JSON 对象", "INVALID_SETTINGS")
+        current = await self.all()
         cleaned: dict = {}
         for key, value in patch.items():
             if key not in DEFAULT_SETTINGS:
@@ -199,8 +200,10 @@ class SettingsService:
                     raise bad_request(f"{key} 应为 YYYY-MM-DD 字符串列表", "INVALID_SETTINGS")
                 cleaned[key] = sorted(set(value))
             elif key == "default_slo":
-                cleaned[key] = validate_slo(value)
-        merged = {**(await self.all()), **cleaned}
+                # 模块设置页按分区保存（拨测改延迟 SLO、监测改 KV/排队阈值），
+                # 未提交的 SLO 字段沿用当前值而不是被重置为默认值
+                cleaned[key] = validate_slo(value, base=current.get("default_slo"))
+        merged = {**current, **cleaned}
         # 交叉校验
         if parse_hhmm(merged["work_start"]) >= parse_hhmm(merged["work_end"]):
             raise bad_request("工作时段开始时间必须早于结束时间", "INVALID_SETTINGS")

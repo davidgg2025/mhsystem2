@@ -1998,3 +1998,57 @@ select.input {
   .provider-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-hero-metrics { gap: 10px; }
 }
+
+/* ============================================================
+   模块化信息架构：压测对比页 / 模块设置页
+   ============================================================ */
+
+/* ---------- 压测对比：流程引导 ---------- */
+.compare-flow {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+}
+.compare-step {
+  display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px;
+  background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+}
+.compare-step-num {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--primary-50); color: var(--primary-600); border: 1px solid var(--primary-soft);
+  font-size: 11.5px; font-weight: 600;
+}
+.compare-step div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.compare-step strong { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.compare-step span { font-size: 11.5px; color: var(--muted-2); line-height: 1.45; }
+
+/* ---------- 压测对比：任务选择 ---------- */
+.compare-search { max-width: 320px; }
+.compare-picker { max-height: 360px; overflow-y: auto; }
+.compare-picker tbody tr.selected { background: var(--primary-50); }
+.compare-picker tbody tr:hover { background: var(--surface-soft); }
+.compare-picker input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
+.compare-headline { font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.5; }
+
+/* ---------- 模块设置：监测目标选择 ---------- */
+.module-settings-page .settings-toc-hint { line-height: 1.5; }
+.monitor-target-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.monitor-target-option {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+  transition: border-color .14s var(--ease), background .14s var(--ease);
+}
+.monitor-target-option:hover { border-color: var(--border-strong); background: var(--surface-soft); }
+.monitor-target-option input { width: 15px; height: 15px; accent-color: var(--primary); }
+.monitor-target-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.monitor-target-option .mono { margin-left: auto; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 设置页右侧内容滚动锚点留白 */
+.settings-body [id^="set-"] { scroll-margin-top: 16px; }
+
+@media (max-width: 980px) {
+  .compare-flow { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .monitor-target-grid { grid-template-columns: minmax(0, 1fr); }
+  .compare-search { max-width: none; width: 100%; }
+}

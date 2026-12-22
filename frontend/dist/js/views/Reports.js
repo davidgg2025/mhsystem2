@@ -578,6 +578,11 @@ export const ReportsView = {
       copyText(compareText.value);
     }
 
+    function goComparePage() {
+      const ids = selected.value.filter(Boolean);
+      window.location.hash = ids.length >= 2 ? `#/stress-compare?ids=${ids.map(encodeURIComponent).join(',')}` : '#/stress-compare';
+    }
+
     const goStress = () => { window.location.hash = '#/stress'; };
 
     onMounted(async () => {
@@ -664,7 +669,7 @@ export const ReportsView = {
       detailSummaryRows, detailGroupRows, detailChartOption, compareText, compareVerdict, compareThresholdDesc, detailDiagnostics, detailSuggestions, diagClass,
       loadList, applyFilters, nextPage, prevPage, openDetail, closeDetail, refreshReportPath, retryDetail, closeCompare,
       toggleSelect, clearSelect, runCompare, compareWithPeer, peerBusy, exportTasks, exportCompareCsv, fmtCell, download, isDownloading, askRerun, confirmRerun, askDelete, confirmDelete,
-      copyText, copyCompare, goStress, fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass,
+      copyText, copyCompare, goComparePage, goStress, fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass,
       badgeStatus, detailConclusion, detailKpis, diffRows, statusLabel,
     };
   },
@@ -674,7 +679,8 @@ export const ReportsView = {
       <template #actions>
         <button class="btn" @click="applyFilters">刷新</button>
         <button class="btn" @click="exportTasks">导出 CSV</button>
-        <button class="btn btn-primary" :disabled="selected.length < 2" @click="runCompare">对比所选（{{ selected.length }}）</button>
+        <button class="btn" @click="goComparePage">对比分析</button>
+        <button class="btn btn-primary" :disabled="selected.length < 2" @click="runCompare">快速对比（{{ selected.length }}）</button>
       </template>
     </PageHead>
 

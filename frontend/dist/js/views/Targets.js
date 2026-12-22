@@ -659,7 +659,7 @@ export const TargetsView = {
   },
   template: `
   <div class="fade-in">
-    <PageHead title="模型目标管理" desc="登记 OpenAI 兼容模型服务（vLLM / Ollama / OpenAI 等），按接入类型探测能力，支持导入导出与诊断包。">
+    <PageHead title="模型目标" desc="登记 OpenAI 兼容模型服务（vLLM / Ollama / OpenAI 等），按接入类型探测能力，支持导入导出与诊断包。">
       <template #actions>
         <button class="btn" @click="openImport">导入 JSON</button>
         <button class="btn" @click="openExport">导出 JSON</button>
