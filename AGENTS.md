@@ -3,7 +3,7 @@
 本文件面向参与开发/维护本仓库的工程师与自动化代理。**开工前先读 `HANDOFF.md`（最高优先级）**；
 详细接口与历史口径见 `docs/CONTRACTS.md`（按需查阅）；功能地图见 `docs/MAP.html`；文档索引见 `docs/README.md`。
 
-**产品定位**：本地单机、离线的大模型服务健康监测平台（vLLM 拨测 / 压测 / 常态监测 / 异常闭环 / 报告）。
+**产品定位**：本地单机、离线的大模型服务健康监测平台（OpenAI 兼容服务，如 vLLM / SGLang / Ollama / OpenAI / DeepSeek 的拨测 / 压测 / 常态监测 / 异常闭环 / 报告）。
 第一用户是模型运维工程师，第二用户是业务负责人。**不做**多用户权限、远程部署、多租户。
 
 **维护原则（2026-12-22 起）**：界面轻量、逻辑简单、优先删减。不新增页面/大弹窗/配置项；新需求先想能否用既有能力复用；
@@ -29,7 +29,7 @@
 | `backend/app/core` | 配置校验、安全中间件、日志脱敏、本地时间、统一错误 `AppError` | 不依赖上层 services |
 | `backend/app/db` | `Database`（单连接 aiosqlite + 可重入锁）、`migrations`（顺序迁移+迁移前备份） | 事务用 `async with db.transaction()` |
 | `backend/app/repositories` | 表读写与 JSON 编解码（targets/dials/stress/monitor/plans/chat/settings/images/incidents/audit/target_changes 等） | 不含业务校验；SQL 参数化 |
-| `backend/app/clients` | OpenAI 兼容客户端、vLLM `/metrics` 全量解析与命中率计算 | 网络异常转结构化错误 |
+| `backend/app/clients` | OpenAI 兼容客户端、接入类型预设 `providers.py`（引擎差异集中声明）、vLLM `/metrics` 全量解析与命中率计算 | 网络异常转结构化错误；业务层不直接硬编码引擎判断 |
 | `backend/app/services` | 目标/拨测/压测/任务组/诊断/报告/WS/监测/异常/建议/基线/审计/计划/体验对话/模板/维护/设置/日历/图片/备份 | 密钥与请求头对外必须脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
 | `backend/app/api/routes.py` / `routes_ops.py` | `/api/*` REST 路由 | JSON 返回；错误统一 `{"error":{"code","message","details"}}` |
 | `backend/app/main.py` | `create_app`、lifespan、异常处理、静态托管与令牌注入 | lifespan 内迁移、启动复位、启动备份 |
@@ -41,7 +41,7 @@
 ## 高频口径速查（完整版见 `docs/CONTRACTS.md`）
 
 - 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`instance_id`、`host`、`port`。
-- 目标：`api_key` 只写不读（返回 `has_api_key`/`api_key_masked`）；`extra_headers` 脱敏；`gpu_count_confirmed` 由显式 `gpu_count` 置真。
+- 目标：`api_key` 只写不读（返回 `has_api_key`/`api_key_masked`）；`extra_headers` 脱敏；`gpu_count_confirmed` 由显式 `gpu_count` 置真；`provider` 取 `auto|vllm|sglang|ollama|openai|deepseek|custom`，存于 `capabilities.provider`（用户选择）与 `capabilities.provider_effective`（探测生效），`GET /api/providers` 返回预设目录。
 - 拨测/压测分位数：nearest-rank（`services/metrics.py`）；实际命中率优先响应口径 `Σcached/Σprompt`，否则 Prometheus 口径并标 `actual_hit_rate_source`；缺失指标返回 `null`，不冒充 0。
 - 拨测与计划：策略不含模型目标；`/api/plans/*` 支持 `interval|daily|weekly|once`、维护窗口、重试、优先级、`cancel` 三种模式；同目标最多一个启用计划。
 - 监测与异常：`/api/monitor/*`、`/api/incidents*`（状态 `open/acknowledged/in_progress/resolved/ignored/false_positive`，关闭需 `close_reason`，已关闭不可再静默）；离线只开 1 条异常；关闭时同步关闭同目标同类型开放事件，复发新建带 `previous_incident_id`；`/api/incidents?source=monitor|dial` 按来源分开（监测告警 / 拨测 SLO 告警）。

@@ -4,7 +4,7 @@
 
 ## 0. 一句话现状
 
-`mhsystem` 是**本地单机的大模型服务健康监测平台**（vLLM 拨测 / 压测 / 监测 / 异常闭环 / 报告）。
+`mhsystem` 是**本地单机的大模型服务健康监测平台**（OpenAI 兼容服务的拨测 / 压测 / 监测 / 异常闭环 / 报告）。
 Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量、可维护、快迭代**为第一原则。
 
 ## 1. 铁律（违反任何一条都算失败）
@@ -55,6 +55,7 @@ Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量�
 - **控制面与测量面共用事件循环**：新增同步阻塞 IO/重计算必须 `asyncio.to_thread`，否则污染 TTFT/TPOT。
 - **三层观测存储未统一**（拨测散列列 / 压测 summary_json / 监测 JSON）；跨链路聚合各自实现，新聚合先看 `services/observation.py`、`operations.py`、`version_compare.py`。
 - **`styles.css` 分层堆叠有重复选择器**：改界面优先复用既有 class，不要继续加覆盖层。
+- **模型解耦约定**：引擎差异只写在 `backend/app/clients/providers.py`（metrics/tokenize/version/health/扩展参数），客户端与服务层按能力开关与降级；业务代码不要再写 `if vllm` 之类的引擎分支，新增引擎只需补一个 provider 预设。
 - 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败仅走通知与托盘（设计取舍待定）。
 
 ## 6. 硬约束（绝对不能破坏）

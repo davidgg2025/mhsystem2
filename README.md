@@ -7,7 +7,7 @@
 
 - **平台后端**：FastAPI + SQLite（WAL），单进程单 worker，仅监听 `127.0.0.1:8765`。
 - **平台前端**：Vue 3 + ECharts 无构建前端（本地 vendor，离线可用），由后端直接托管。
-- **测试目标模型**：平台面向 OpenAI 兼容的 vLLM 服务；**vLLM 运行环境与大模型权重不随本源码包迁移**，需在目标环境单独部署或复用已有 vLLM 服务。
+- **测试目标模型**：平台面向标准 OpenAI 兼容接口（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等均可接入，差异由接入类型预设自动处理）；**推理引擎运行环境与大模型权重不随本源码包迁移**，需在目标环境单独部署或复用已有服务。
 
 > 本地访问令牌由后端启动时生成并注入 `index.html`，页面内写操作自动携带，无需手工登录。
 
@@ -45,9 +45,9 @@ Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/health
 
 首次启动会在项目根目录创建 `data/`（`app.db`、`backups/`、`images/`、`logs/` 等），升级/重启时保留该目录即可；`data/` 不随源码包分发，请勿提交到版本库。
 
-### 连接测试用 vLLM
+### 连接测试用推理服务
 
-vLLM 与大模型不随包迁移。启动平台后，在「模型目标」中把 `base_url` 指向可用的 OpenAI 兼容服务（例如 `http://<vllm-host>:8000/v1`），模型名按实际部署填写；平台已登记目标中的本机地址 `http://127.0.0.1:8000/v1` 仅适用于原 WSL 联调环境。
+推理服务与大模型不随包迁移。启动平台后，在「模型目标」中选择接入类型（vLLM / SGLang / Ollama / OpenAI / DeepSeek / 自定义 / 自动识别），把 `base_url` 指向可用的 OpenAI 兼容服务（例如 `http://<vllm-host>:8000/v1` 或 `http://127.0.0.1:11434/v1`），模型名按实际部署填写；`/metrics`、`/tokenize`、`ignore_eos`、`stream_options` 等引擎差异会按接入类型自动开关或降级。
 
 原 WSL 联调环境的 vLLM 部署参数（仅作参考记录，不随包提供脚本与模型）：
 
@@ -88,6 +88,7 @@ curl http://127.0.0.1:8765/api/health
 
 - **工作台（首页）**：只做模块入口与基础配置快捷入口（拨测 / 压测 / 监测 / 模型目标 / 模型体验 / 运营报告 / 时间日历 / 设置），不再把三类数据混在一起。
 - **三个独立总览**：**拨测总览**（拨测 KPI、趋势与历史查询、拨测告警入口）、**压测总览**（压测任务总览、报告与对比）、**监测总览**（健康分、采样历史、事件时间线）；拨测、压测、监测模块互不读取彼此数据、互不阻塞，历史查询与告警各自独立。
+- **模型解耦**：接入类型预设（`backend/app/clients/providers.py`）统一声明各引擎的 metrics / tokenize / version / health / 扩展请求参数能力；未知参数 400 自动剥离重试，usage 缓存字段兼容 OpenAI / DeepSeek 等口径，无 `/health` 或 `/metrics` 的服务优雅降级不误报。
 - **运营报告**：独立只读汇总页（SLA 达成、可用性、异常趋势、容量摘要、模型版本对比、运营周报/月报导出并自动归档到 reports 目录）。
 - **模型目标**：CRUD、克隆、连通性探测（`/health`、`/version`、`/metrics`、`/tokenize`、`/v1/models`、前缀缓存能力探测）、一键图片测试、诊断包导出（密钥/敏感头脱敏）、JSON 导入导出（模板、预览、跳过/覆盖、单事务原子写入）。
 - **拨测管理 · 拨测策略**：单轮拨测（冷/热/目标命中率场景、流式/非流式、**并发拨测 1–50**、预热剔除、可选图片库多模态请求、理论与实际命中率及偏差、`/metrics` 全量指标快照）并将当前参数保存为可复用**拨测策略**；策略只保存参数（请求模式、缓存场景、输入/输出、block、并发、预热、ignore_eos、图片等），不绑定具体模型；拨测策略库支持套用、编辑名称说明与删除（被计划引用时阻止删除）。
@@ -177,7 +178,7 @@ backend/app/
   db/           SQLite 单连接封装、顺序迁移与迁移前备份
   repositories/ targets / dial_records / stress / monitor / plans / chat / settings / images /
                  incidents / audit / target_changes / usage 仓储
-  clients/      OpenAI 兼容客户端（流式/非流式/多模态/逐块事件）、vLLM Prometheus 解析
+  clients/      OpenAI 兼容客户端（流式/非流式/多模态/逐块事件）、接入类型预设（providers.py）、vLLM Prometheus 解析
   services/     目标、拨测、并发拨测、压测引擎、任务组规划、诊断、报告、监测、异常、
                 建议/基线/审计、计划、日历、体验对话、模板、维护、设置、备份
   api/          /api/* 路由（含 /api/ws 实时通道与 routes_ops.py 的 P0 运维接口）

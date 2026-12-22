@@ -60,7 +60,8 @@
 ## 接口与数据口径约定
 
 - 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`instance_id`、`host`、`port`，用于单实例检测。
-- 目标（target）配置字段含：`base_url`、`model`、`api_key`（只写不读，返回 `has_api_key`/`api_key_masked`）、`extra_headers`（敏感头名脱敏）、`gpu_count`/`gpu_count_confirmed`、`gpu_model`、`vram_per_gpu_gb`、`tensor_parallel`、`quantization`、`max_model_len`/`max_model_len_source`、`metrics_url`/`metrics_enabled`、`tls_verify`/`ca_cert_path`、`vision_supported`、`slo`、`capabilities`。
+- 目标（target）配置字段含：`provider`（`auto|vllm|sglang|ollama|openai|deepseek|custom`，持久化于 `capabilities.provider`，探测后写入 `provider_effective`/`provider_label`/`engine_version`）、`base_url`、`model`、`api_key`（只写不读，返回 `has_api_key`/`api_key_masked`）、`extra_headers`（敏感头名脱敏）、`gpu_count`/`gpu_count_confirmed`、`gpu_model`、`vram_per_gpu_gb`、`tensor_parallel`、`quantization`、`max_model_len`/`max_model_len_source`、`metrics_url`/`metrics_enabled`、`tls_verify`/`ca_cert_path`、`vision_supported`、`slo`、`capabilities`。
+- 接入类型与降级：`GET /api/providers` 返回预设目录（含示例地址/模型与能力摘要）；`provider=auto` 按 Base URL、`/version` 与 `/metrics` 文本推断，高置信线索优先于用户历史生效值。客户端仅对声明支持的引擎发送 `ignore_eos` / `stream_options`，严格服务端返回 400 且提示未知参数时剥离后重试一次；`usage.cached_tokens` 兼容 `prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens` 与顶层 `cached_tokens`；无 `/health` 的接入类型以 `/v1/models` 作为存活探测，`/health` 失败但 `/v1/models` 与对话探测成功时只记 warning 不计 error；`metrics_enabled=false` 或接入类型不支持 `/metrics` 时不发起探测，`/tokenize`、`/version` 不支持时跳过并降级。
 - 导入导出：`format_version=1`；导出默认 `api_key="<REDACTED>"`、敏感请求头掩码；覆盖导入时占位符/掩码值保留已有密钥与请求头；整批导入在单事务内完成，任一校验失败整体取消。
 - 拨测指标：TTFT/TPOT/E2E 使用 nearest-rank P50/P95/P99（仅成功且非空样本）；非流式 TTFT/TPOT 为 `null`；`actual_hit_rate` 优先响应口径 `Σcached_tokens/Σprompt_tokens`（`--enable-prompt-tokens-details` 下缺失字段按 0 处理），Prometheus 口径仅作交叉校验，来源写入 `actual_hit_rate_source`（`response_usage`/`prometheus`/`both`）。
 - 时间标签：`工作时段` / `非工作时段` / `节假日` / `特殊工作日`，由 `services/calendar_service.py` 与设置项计算。
