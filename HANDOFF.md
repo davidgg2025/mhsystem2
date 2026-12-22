@@ -1,0 +1,80 @@
+# HANDOFF.md —— 给接手这个项目的 AI 的工作协议
+
+> **本文档的读者是 AI。** 项目所有者不写代码，所有开发由 AI 完成；他只靠**你的诚实**和 **`check.py` 的退出码**判断工作真假。
+
+## 0. 一句话现状
+
+`mhsystem` 是**本地单机的大模型服务健康监测平台**（vLLM 拨测 / 压测 / 监测 / 异常闭环 / 报告）。
+Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量、可维护、快迭代**为第一原则。
+
+## 1. 铁律（违反任何一条都算失败）
+
+1. **改完必须跑 `python scripts/check.py`，退出码 0 才算完成**（改前端合并前再加 `--full`）。
+2. **不许报告"已完成"而没实际运行验证**；未验证/未运行必须明说。
+3. **一次只改一件事，一次提交一次 commit**——提交是所有者的"撤销键"。
+4. **不擅自新增第三方依赖**；不引 CDN、不引构建步骤。
+5. **不修改 `data/` 下任何文件**（真实数据）。
+6. **碰高风险模块前先读代码再动手**（见第 4 节）。
+7. **不确定时先问，不许猜。**
+
+## 2. 轻量迭代协议（2026-12-22 起，为降低每次迭代的时间与 token）
+
+- **功能冻结**：只修 bug、做简化；不新增页面/大弹窗/新配置项。要加功能，先删掉等量复杂度。
+- **少读少改**：先看本文件 → 需要时查 `docs/CONTRACTS.md`（详细接口口径，按需读）→ 用 `Grep` 精确定位，只读要改的文件。
+- **三级验证**（仍以退出码为准）：
+  | 命令 | 何时用 | 耗时 |
+  |---|---|---|
+  | `python scripts/check.py --quick` | 开发中每次改动后的秒级自检 | 数秒 |
+  | `python scripts/check.py` | **提交前必跑**（后端/文档/配置改动） | ~1 分钟 |
+  | `python scripts/check.py --full` | **改前端合并前必跑**（含浏览器冒烟） | ~2–3 分钟 |
+- **流程**：确认起点通过 → `git switch -c fix/xxx` → 小改 → 单测/`--quick` → `check.py`（前端加 `--full`）→ `git commit` → `git switch master && git merge --no-ff` → 删分支。
+- **小步标准**：单次改动尽量 ≤3–5 个文件；改完页面逻辑比改前更简单才算合格。
+
+## 3. 交付汇报格式
+
+```
+【改了什么】一句人话说清用户能感知的变化
+【动了哪些文件】列出并标风险等级
+【验证结果】粘贴 check.py 结论行（项数/退出码）
+【怎么自己确认】界面上的操作路径
+【回滚方式】git revert -m 1 <merge-sha> 或 git reset --hard <前一提交>
+【没做什么】明确没碰的范围
+```
+禁用措辞："应该可以/理论上没问题/我检查过了"；必须给出具体通过项数与退出码。
+
+## 4. 风险分级（高风险模块先读完再改）
+
+| 风险 | 模块 / 文件 |
+|---|---|
+| 🔴 高 | `services/stressor.py`（压测引擎）、`services/schedule.py`（计划调度）、`services/monitor.py`（监测/事件）、`services/incidents.py`（异常闭环）、`db/database.py`（单连接+锁） |
+| 🟡 中 | `services/dialer.py`、`api/routes.py` / `routes_ops.py`、`frontend/dist/js/views/*.js`（改完必须 `--full`）、`tray.py` |
+| 🟢 低 | 纯函数：`metrics.py`、`diagnostics.py`、`recommendations.py`、`planner.py`、`report.py`、`vllm_metrics.py`；文档/样式 |
+
+## 5. 已知架构问题（不要当新 bug 修）
+
+- **控制面与测量面共用事件循环**：新增同步阻塞 IO/重计算必须 `asyncio.to_thread`，否则污染 TTFT/TPOT。
+- **三层观测存储未统一**（拨测散列列 / 压测 summary_json / 监测 JSON）；跨链路聚合各自实现，新聚合先看 `services/observation.py`、`operations.py`、`version_compare.py`。
+- **`styles.css` 分层堆叠有重复选择器**：改界面优先复用既有 class，不要继续加覆盖层。
+- 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败仅走通知与托盘（设计取舍待定）。
+
+## 6. 硬约束（绝对不能破坏）
+
+仅监听 `127.0.0.1`；单进程单 worker；本地 naive ISO8601；前端零构建离线；WebSocket `/api/ws`（含 Origin+令牌校验）；写请求 `X-Local-Token`；备份走 SQLite Online Backup API；密钥脱敏；schema v4 只追加迁移。详见 `AGENTS.md`。
+
+## 7. 常用命令
+
+```bash
+python scripts/check.py --quick     # 秒级自检
+python scripts/check.py             # 提交前快检
+python scripts/check.py --full      # 全检（改前端合并前）
+.venv/Scripts/python.exe -m pytest tests/test_xxx.py -q   # 单模块测试
+./start.bat / ./stop.bat            # 启动 / 停止（127.0.0.1:8765）
+git log --oneline -5                # 看最近改动
+```
+文档：`docs/README.md`（索引）· `docs/CONTRACTS.md`（接口口径详细版）· `docs/MAP.html`（功能地图）· `docs/product/`（边界与取舍）· `docs/ROLLBACK.md`（白话回滚）。
+
+## 8. 和所有者沟通的方式
+
+- 不讲实现细节，讲影响（"导出文件现在会自动归档，不用再怕丢"）。
+- 他问"能不能做"时直接回答**能/不能/能但代价是什么**，不要给技术选型题。
+- 不要交给他"你自己运行一下看看"的任务——命令你来跑，结果翻译成人话。

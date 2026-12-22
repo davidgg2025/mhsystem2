@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目地图 · mhsystem</title>
+<style>
+:root{
+  --bg:#0d1117; --panel:#161b22; --panel2:#1c2128; --line:#30363d;
+  --tx:#e6edf3; --tx2:#8b949e; --tx3:#6e7681;
+  --accent:#58a6ff; --accent-bg:rgba(88,166,255,.12);
+  --ok:#3fb950; --warn:#d29922; --danger:#f85149; --purple:#bc8cff; --teal:#39c5cf;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--tx);font-family:var(--sans);font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1200px;margin:0 auto;padding:32px 24px 80px}
+
+header{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:24px}
+h1{font-size:22px;font-weight:600;letter-spacing:-.2px}
+h1 span{color:var(--accent)}
+.sub{color:var(--tx2);font-size:13px;margin-top:6px}
+.meta{display:flex;gap:20px;flex-wrap:wrap;margin-top:14px;font-size:12px;color:var(--tx3)}
+.meta b{color:var(--tx2);font-weight:500}
+
+/* 搜索 */
+.search{position:sticky;top:0;z-index:20;background:var(--bg);padding:16px 0;margin-bottom:8px;border-bottom:1px solid transparent;transition:border-color .2s}
+.search.stuck{border-bottom-color:var(--line)}
+#q{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;
+   padding:11px 14px 11px 38px;color:var(--tx);font-size:14px;font-family:var(--sans);outline:none;transition:border-color .15s}
+#q:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+#q::placeholder{color:var(--tx3)}
+.sicon{position:absolute;left:13px;top:26px;color:var(--tx3);pointer-events:none}
+.hint{font-size:12px;color:var(--tx3);margin-top:8px}
+.hint kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:11px}
+
+/* 链路总览 */
+.flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);
+      border-radius:10px;padding:16px 18px;margin-bottom:26px;font-size:13px}
+.step{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;color:var(--tx2);white-space:nowrap}
+.step b{color:var(--tx);font-weight:500}
+.arw{color:var(--tx3);font-size:12px}
+
+/* 卡片 */
+.group{margin-bottom:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.ghead{display:flex;align-items:center;gap:12px;padding:14px 18px;cursor:pointer;user-select:none;transition:background .12s}
+.ghead:hover{background:var(--panel2)}
+.ghead .num{font-family:var(--mono);font-size:12px;color:var(--tx3);min-width:22px}
+.ghead h2{font-size:15px;font-weight:500;flex:1}
+.ghead .tag{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--panel2);color:var(--tx2);border:1px solid var(--line);white-space:nowrap}
+.ghead .chev{color:var(--tx3);transition:transform .18s;font-size:11px}
+.group.open .chev{transform:rotate(90deg)}
+.gbody{display:none;border-top:1px solid var(--line)}
+.group.open .gbody{display:block}
+.group.hit{border-color:var(--accent)}
+.group.dim{opacity:.35}
+
+/* 四层表 */
+.chain{padding:4px 18px 18px}
+.lrow{display:grid;grid-template-columns:88px 1fr;gap:14px;padding:11px 0;border-bottom:1px dashed rgba(48,54,61,.7)}
+.lrow:last-child{border-bottom:none}
+.lkey{font-size:11.5px;color:var(--tx3);text-align:right;padding-top:3px;letter-spacing:.3px}
+.lval{min-width:0}
+.f{font-family:var(--mono);font-size:12.5px;color:var(--tx);background:var(--panel2);border:1px solid var(--line);
+   border-radius:5px;padding:2px 7px;display:inline-block;margin:2px 5px 2px 0;word-break:break-all}
+.f .ln{color:var(--tx3);border-left:1px solid var(--line);margin-left:6px;padding-left:6px;font-size:11px}
+.f.hl{background:var(--accent-bg);border-color:rgba(88,166,255,.4);color:var(--accent)}
+.api{font-family:var(--mono);font-size:12px;color:var(--tx2);background:transparent;border:1px solid var(--line);
+     border-radius:4px;padding:1px 6px;display:inline-block;margin:2px 4px 2px 0}
+.api .m{font-size:10px;font-weight:600;letter-spacing:.4px;margin-right:4px}
+.m.get{color:var(--ok)} .m.post{color:var(--accent)} .m.put{color:var(--warn)} .m.delete{color:var(--danger)}
+.note{font-size:12.5px;color:var(--tx2);margin-top:6px}
+.note b{color:var(--tx);font-weight:500}
+.warnbox{background:rgba(210,153,34,.1);border:1px solid rgba(210,153,34,.3);border-radius:6px;
+         padding:9px 12px;font-size:12.5px;color:#e3b341;margin-top:8px}
+.tests{font-family:var(--mono);font-size:12px;color:var(--teal)}
+
+/* 危险等级 */
+.risk{display:inline-block;font-size:11px;padding:1px 7px;border-radius:4px;margin-left:8px;font-weight:500}
+.r1{background:rgba(63,185,80,.15);color:var(--ok)}
+.r2{background:rgba(210,153,34,.15);color:var(--warn)}
+.r3{background:rgba(248,81,73,.15);color:var(--danger)}
+
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--tx3)}
+footer b{color:var(--tx2);font-weight:500}
+
+.noresult{display:none;text-align:center;padding:60px 20px;color:var(--tx3);font-size:13px}
+.noresult.show{display:block}
+
+@media(max-width:640px){
+  .wrap{padding:20px 14px 60px}
+  .lrow{grid-template-columns:1fr;gap:4px}
+  .lkey{text-align:left}
+  .flow{font-size:12px;gap:6px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>项目地图 <span>/ mhsystem 模型健康管理平台</span></h1>
+  <div class="sub">任何功能都是同一条直线：页面 → 接口 → 服务 → 数据表。找到一行，就知道该看哪几个文件。</div>
+  <div class="meta">
+    <span><b>93</b> 个接口</span>
+    <span><b>23</b> 个服务</span>
+    <span><b>12</b> 张数据表仓储</span>
+    <span><b>15</b> 个页面</span>
+    <span><b>126</b> 项后端测试 · <b>76</b> 项前端检查</span>
+    <span>生成于 2026-12-21</span>
+  </div>
+</header>
+
+<div class="search" id="searchbar">
+  <svg class="sicon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+  </svg>
+  <input id="q" type="text" placeholder="搜索功能、文件名、接口路径…  例如 异常 / incidents / stress" autocomplete="off">
+  <div class="hint">试试：<kbd>异常</kbd> <kbd>拨测</kbd> <kbd>monitor</kbd> <kbd>/plans</kbd> <kbd>健康分</kbd> · 按 <kbd>Esc</kbd> 清空</div>
+</div>
+
+<div class="flow">
+  <span class="step"><b>① 页面</b> frontend/dist/js/views/</span><span class="arw">→</span>
+  <span class="step"><b>② 接口</b> api/routes.py</span><span class="arw">→</span>
+  <span class="step"><b>③ 服务</b> services/（业务逻辑都在这）</span><span class="arw">→</span>
+  <span class="step"><b>④ 数据表</b> repositories/ + db/migrations.py</span>
+</div>
+
+<div id="list">
+
+<!-- 1 模型目标 -->
+<section class="group" data-k="目标 target targets 模型 连通性 探测 导入 导出 密钥 拨测记录 probe diagnostics">
+  <div class="ghead"><span class="num">01</span><h2>模型目标<span class="risk r2">中等风险</span></h2>
+    <span class="tag">最基础 · 一切的起点</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/Targets.js<span class="ln">1070 行</span></span>
+      <div class="note">目标列表、增删改、克隆、连通性探测、导入导出、诊断包。</div></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/targets</span><span class="api"><span class="m post">POST</span>/targets</span>
+      <span class="api"><span class="m put">PUT</span>/targets/{id}</span><span class="api"><span class="m delete">DEL</span>/targets/{id}</span>
+      <span class="api"><span class="m post">POST</span>/targets/{id}/probe</span><span class="api"><span class="m post">POST</span>/targets/import/commit</span>
+      <span class="api"><span class="m get">GET</span>/targets/{id}/baseline</span>
+      <div class="note">在 <b>routes.py</b> 第 220～305 行；导入导出、基线与变更在 <b>routes_ops.py</b> 第 85～99 行。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/target_service.py<span class="ln">800 行</span></span>
+      <span class="f">services/baseline.py<span class="ln">137 行</span></span>
+      <span class="f">services/diagnostics.py<span class="ln">497 行</span></span>
+      <div class="note">目标校验、密钥脱敏（<b>mask_secret</b>）、导入单事务原子性都在这。基线与诊断是<b>纯函数</b>，改它们几乎不会牵连别处。</div>
+      <div class="warnbox">密钥只写不读：接口永远返回 <b>has_api_key</b> 掩码，不返回明文。改这块别破坏这条，否则密钥会出现在前端和日志里。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/targets.py<span class="ln">159 行</span></span>
+      <span class="f">repositories/target_changes.py<span class="ln">73 行</span></span>
+      <span class="f">db/migrations.py<span class="ln">511 行</span></span>
+      <div class="note">表 <b>targets</b>（无 status 字段，健康状态不存这里）、<b>target_changes</b>（配置变更流水）。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_api.py</span> · <span class="tests">tests/test_baseline.py</span> · <span class="tests">tests/test_repositories.py</span>
+      <div class="note">改目标相关先跑这三个，约 15 秒。</div></div></div>
+  </div></div>
+</section>
+
+<!-- 2 拨测 -->
+<section class="group" data-k="拨测 dial 单轮 策略 strategy 命中率 缓存 并发 预热 tokenize prompts">
+  <div class="ghead"><span class="num">02</span><h2>拨测 / 拨测策略<span class="risk r2">中等风险</span></h2>
+    <span class="tag">单轮测量 · 数据源头</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/Dial.js<span class="ln">834 行</span></span>
+      <span class="f">views/DialManagement.js<span class="ln">37 行 · 仅页签容器</span></span>
+      <div class="note">单轮拨测发起 + 可复用策略库。<b>策略只存参数，不绑定模型</b>——这是刻意的设计。</div></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m post">POST</span>/dials</span><span class="api"><span class="m get">GET</span>/dials</span>
+      <span class="api"><span class="m get">GET</span>/dials/{id}</span><span class="api"><span class="m get">GET</span>/dials/trend</span>
+      <span class="api"><span class="m get">GET</span>/strategies</span><span class="api"><span class="m post">POST</span>/strategies</span>
+      <div class="note"><b>routes.py</b> 第 312～375 行（拨测）、第 620～644 行（策略）。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/dialer.py<span class="ln">285 行</span></span>
+      <span class="f">services/prompts.py<span class="ln">211 行</span></span>
+      <span class="f">services/metrics.py<span class="ln">237 行</span></span>
+      <div class="note"><b>dialer</b> 发起一次拨测；<b>prompts</b> 构造请求（block 对齐、理论命中率）；<b>metrics</b> 算 P50/P95/P99。</div>
+      <div class="warnbox">口径铁律：未提供 ≠ 0。<b>metrics.py</b> 的 <b>_num()</b> 遇到缺失一律返回 None，绝不填充 0。改这里请保持这条。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/dials.py<span class="ln">232 行</span></span>
+      <div class="note">表 <b>dial_records</b>（拨测记录，字段扁平：ttft_p50_ms / ttft_p95_ms / ttft_p99_ms）。另有 <b>dial_strategies</b>。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_prompts.py</span> · <span class="tests">tests/test_metrics.py</span>
+      <div class="note">提示词构造和分位数计算是纯函数，改动最安全，适合当第一个练手目标。</div></div></div>
+  </div></div>
+</section>
+
+<!-- 3 压测 -->
+<section class="group" data-k="压测 stress 并发 qps ramp 矩阵 任务组 熔断 报告 拐点 推荐">
+  <div class="ghead"><span class="num">03</span><h2>压测 / 任务组<span class="risk r3">高风险</span></h2>
+    <span class="tag">最复杂 · 1337 行</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/Stress.js<span class="ln">1930 行 · 全项目最大</span></span>
+      <div class="note">压测发起、1 秒桶实时曲线、任务组矩阵、报告与对比。</div></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m post">POST</span>/stress/tasks</span><span class="api"><span class="m post">POST</span>/stress/tasks/{id}/cancel</span>
+      <span class="api"><span class="m post">POST</span>/stress/groups</span><span class="api"><span class="m get">GET</span>/stress/compare</span>
+      <span class="api"><span class="m get">GET</span>/stress/tasks/{id}/report</span>
+      <div class="note"><b>routes.py</b> 第 393～525 行。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/stressor.py<span class="ln">1337 行 · 全项目最大</span></span>
+      <span class="f">services/planner.py<span class="ln">279 行</span></span>
+      <span class="f">services/report.py<span class="ln">529 行</span></span>
+      <div class="note"><b>stress</b> 内含两个类：<b>StressRuntime</b>（单次任务执行）+ <b>StressManager</b>（队列与全局互斥）。<b>planner</b> 是参数矩阵纯函数。</div>
+      <div class="warnbox">最大坑：<b>execute()</b> 里 200 个 worker 是 <b>asyncio.create_task</b> 起在同一事件循环。改并发相关逻辑，务必先读 <b>_worker</b> 和 <b>_flush_bucket</b> 两个函数，不要凭直觉改。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/stress.py<span class="ln">196 行</span></span>
+      <div class="note">表 <b>stress_tasks</b>，指标整块存在 <b>summary_json</b> 里（和拨测的扁平字段不同，这是三套口径之一）。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_stress_api.py</span> · <span class="tests">tests/test_metrics_full.py</span>
+      <div class="note">test_stress_api 覆盖熔断、取消、上下文超限、任务组推荐，约 20 秒。</div></div></div>
+  </div></div>
+</section>
+
+<!-- 4 监测 -->
+<section class="group" data-k="监测 monitor 采样 健康分 阈值 事件 状态机 冷却 采样间隔 rollup 降采样">
+  <div class="ghead"><span class="num">04</span><h2>常态监测<span class="risk r3">高风险</span></h2>
+    <span class="tag">健康分来源 · 状态机</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/Monitor.js<span class="ln">1008 行</span></span>
+      <div class="note">监测启停、健康分五维、事件时间线、服务端指标全览。</div></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/monitor/overview</span><span class="api"><span class="m post">POST</span>/monitor/start</span>
+      <span class="api"><span class="m get">GET</span>/monitor/history</span><span class="api"><span class="m get">GET</span>/monitor/events</span>
+      <span class="api"><span class="m post">POST</span>/monitor/sample/{target_id}</span>
+      <div class="note"><b>routes.py</b> 第 544～617 行。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/monitor.py<span class="ln">893 行</span></span>
+      <div class="note">核心在 <b>_handle_events()</b>（第 577 行起）：一次采样后判断开/关哪些事件。健康分五维权重也在这。</div>
+      <div class="warnbox">已确认缺陷：第 640～668 行，离线时会同时开 <b>offline</b> 和 <b>status</b> 两个事件 → 一次故障产生两条无关联异常。<b>要修就从这里改。</b></div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/monitor.py<span class="ln">304 行</span></span>
+      <div class="note">表 <b>monitor_samples</b>（原始样本，保留 7 天）、<b>monitor_rollups</b>（1 分钟降采样，保留 90 天）、<b>monitor_events</b>（事件）。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_monitor_schedule.py</span> · <span class="tests">tests/test_metrics_full.py</span>
+      <div class="note">test_monitor_schedule 覆盖采样打分、离线事件、启停，约 15 秒。</div></div></div>
+  </div></div>
+</section>
+
+<!-- 5 异常 -->
+<section class="group" data-k="异常 处置 incident 认领 静默 关闭 状态机 建议 recommendation 证据 evidence 审计">
+  <div class="ghead"><span class="num">05</span><h2>异常处置工作台<span class="risk r3">高风险</span></h2>
+    <span class="tag">P0 核心 · 状态机缺陷</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/Incidents.js<span class="ln">899 行</span></span>
+      <div class="note">列表 + 详情抽屉（四页签：处置 / 证据 / 基线 / 时间线）。</div></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/incidents</span><span class="api"><span class="m post">POST</span>/incidents/{id}/ack</span>
+      <span class="api"><span class="m post">POST</span>/incidents/{id}/status</span><span class="api"><span class="m post">POST</span>/incidents/{id}/silence</span>
+      <div class="note">全部在 <b>routes_ops.py</b> 第 19～83 行（不是 routes.py，注意别找错文件）。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/incidents.py<span class="ln">440 行</span></span>
+      <span class="f">services/recommendations.py<span class="ln">220 行 · 纯函数</span></span>
+      <div class="note">状态机在 <b>set_status()</b>（第 368 行），去重在 <b>open_or_merge()</b>（第 124 行）。建议规则六条在 recommendations.py。</div>
+      <div class="warnbox">已确认缺陷：<b>set_status()</b> 只改 incidents 表，<b>不回写 monitor_events</b> → 点了"已解决"，下一轮采样立刻重开。这是"已解决"无法表达的原因。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/incidents.py<span class="ln">267 行</span></span>
+      <div class="note">表 <b>incidents</b>（异常）+ <b>incident_events</b>（每次状态变更留痕，不可编辑）。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_incidents.py</span><span class="ln"> · 12 个用例 · 约 10 秒</span>
+      <div class="note">覆盖状态机、非法状态拒绝、关闭必须填原因、建议结构。改异常必跑这个。</div></div></div>
+  </div></div>
+</section>
+
+<!-- 6 计划 -->
+<section class="group" data-k="计划 调度 plan schedule 策略 定时 维护窗口 重试 优先级 错过 missed 取消">
+  <div class="ghead"><span class="num">06</span><h2>拨测计划与调度<span class="risk r3">高风险</span></h2>
+    <span class="tag">1159 行 · 内存状态</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/CalendarPlans.js<span class="ln">747 行</span></span>
+      <div class="note">计划 CRUD、四种模式、维护窗口、暂停/恢复/立即执行/取消。</div></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/plans</span><span class="api"><span class="m post">POST</span>/plans/{id}/run-now</span>
+      <span class="api"><span class="m post">POST</span>/plans/{id}/cancel</span><span class="api"><span class="m get">GET</span>/plans/{id}/runs</span>
+      <div class="note"><b>routes.py</b> 第 646～693 行。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/schedule.py<span class="ln">1159 行</span></span>
+      <span class="f">services/calendar_service.py<span class="ln">152 行</span></span>
+      <div class="note">调度循环、模式计算、重试退避、取消三种语义都在 schedule.py。calendar_service 判定工作/非工作时段。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/plans.py<span class="ln">310 行</span></span>
+      <div class="note">表 <b>dial_plans</b>（计划）+ <b>plan_runs</b>（每轮每目标一条执行记录）。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_plan_schedule_types.py</span> · <span class="tests">tests/test_monitor_schedule.py</span>
+      <div class="note">覆盖四种模式、维护窗口跳过、重试上限、取消语义。</div></div></div>
+  </div></div>
+</section>
+
+<!-- 7 报告 -->
+<section class="group" data-k="报告 report 对比 compare csv html 导出 复跑 转折点">
+  <div class="ghead"><span class="num">07</span><h2>报告与历史对比<span class="risk r1">低风险</span></h2>
+    <span class="tag">纯渲染 · 适合练手</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Reports.js<span class="ln">865 行</span></span>
+      <span class="f">views/History.js<span class="ln">600 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/stress/tasks/{id}/report</span><span class="api"><span class="m get">GET</span>/stress/compare</span>
+      <div class="note"><b>routes.py</b> 第 479～525 行。注意报告生成<b>已正确放进 to_thread</b>，是好的范例。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/report.py<span class="ln">529 行 · 纯函数</span></span>
+      <div class="note">自包含 HTML（内联 CSS+SVG）、UTF-8 BOM CSV。<b>不碰数据库、不碰网络</b>，改它零风险，是最好的练手起点。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval"><span class="note">不直接写表，只读 <b>stress_tasks</b>。产物落在 <b>data/reports/</b> 目录。</span></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval"><span class="tests">pytest tests/test_stress_api.py</span><span class="ln"> · 其中 report 相关用例</span></div></div>
+  </div></div>
+</section>
+
+<!-- 8 日历 -->
+<section class="group" data-k="日历 calendar 节假日 调休 工作时段 时间标签">
+  <div class="ghead"><span class="num">08</span><h2>时间日历<span class="risk r1">低风险</span></h2>
+    <span class="tag">独立小模块</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Calendar.js<span class="ln">336 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/calendar</span><span class="api"><span class="m post">POST</span>/calendar/day</span>
+      <div class="note"><b>routes.py</b> 第 528～541 行。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/calendar_service.py<span class="ln">152 行</span></span>
+      <div class="note">算出「工作时段 / 非工作时段 / 节假日 / 特殊工作日」四个标签。被监测和计划共用。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval"><span class="note">存于 <b>settings</b> 表的日历配置项，无独立表。</span></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval"><span class="tests">pytest tests/test_time_calendar.py</span><span class="ln"> · 约 8 秒</span></div></div>
+  </div></div>
+</section>
+
+<!-- 9 设置运维 -->
+<section class="group" data-k="设置 settings 备份 backup 恢复 导出 清理 维护 maintenance 模板 templates 磁盘">
+  <div class="ghead"><span class="num">09</span><h2>设置与运维<span class="risk r2">中等风险</span></h2>
+    <span class="tag">含数据安全操作</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Settings.js<span class="ln">691 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/settings</span><span class="api"><span class="m get">GET</span>/system/export</span>
+      <span class="api"><span class="m post">POST</span>/system/restore</span><span class="api"><span class="m post">POST</span>/system/cleanup</span>
+      <div class="note"><b>routes.py</b> 第 41～112 行 + 第 177～190 行。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/maintenance.py<span class="ln">261 行</span></span>
+      <span class="f">services/settings_service.py<span class="ln">195 行</span></span>
+      <span class="f">services/backup.py<span class="ln">119 行</span></span>
+      <div class="note">恢复前自动备份、运行中阻塞检查、按天清理。设置项校验（含 raw ≤ rollup 一致性）在 settings_service。</div>
+      <div class="warnbox">危险区：<b>export_archive()</b> 的 zip 压缩<b>在事件循环里同步执行</b>（未 to_thread），压测中导出会卡顿。这是已知待办。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/settings.py<span class="ln">31 行</span></span>
+      <div class="note">表 <b>settings</b>（键值对）。备份走 SQLite Online Backup API，<b>禁止直接复制 app.db</b>。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">pytest tests/test_chat_maintenance.py</span> · <span class="tests">tests/test_migrations_backup.py</span> · <span class="tests">tests/test_security_config.py</span></div></div>
+  </div></div>
+</section>
+
+<!-- 10 总览 -->
+<section class="group" data-k="总览 dashboard 首页 角色 运维 管理 SLA 可用性 优先级 告警">
+  <div class="ghead"><span class="num">10</span><h2>总览仪表盘<span class="risk r2">中等风险</span></h2>
+    <span class="tag">聚合页 · 无独立表</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
+      <span class="f">views/Dashboard.js<span class="ln">875 行</span></span>
+      <span class="f">js/roles.js<span class="ln">运维/管理视图切换</span></span></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m get">GET</span>/dials/trend</span><span class="api"><span class="m get">GET</span>/monitor/overview</span>
+      <span class="api"><span class="m get">GET</span>/incidents</span><span class="api"><span class="m get">GET</span>/running</span>
+      <div class="note">典型聚合页：<b>不新增接口</b>，并行调 5～6 个已有接口拼装。改它不需要动后端。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="note">无专属服务，全部复用其他模块的接口。<b>这是读懂"页面只是视图"的最佳样本。</b></span></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval"><span class="note">无表。数据全部来自拨测、监测、异常三处。</span></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval">
+      <span class="tests">node tests/frontend_smoke.mjs</span><span class="ln"> · 含角色切换、优先级列表检查</span></div></div>
+  </div></div>
+</section>
+
+<!-- 11 模型体验 -->
+<section class="group" data-k="模型体验 chat 对话 流式 会话 websocket 多模态 图片 image">
+  <div class="ghead"><span class="num">11</span><h2>模型体验（对话）<span class="risk r2">中等风险</span></h2>
+    <span class="tag">WebSocket 流式</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Chat.js<span class="ln">679 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
+      <span class="api"><span class="m post">POST</span>/chat/stream</span><span class="api"><span class="m get">GET</span>/chat/sessions</span>
+      <div class="note"><b>routes.py</b> 第 136～175 行。流式走 WebSocket <b>/api/ws</b>，不用 SSE。</div></div></div>
+    <div class="lrow"><div class="lkey">③ 服务</div><div class="lval">
+      <span class="f hl">services/chat.py<span class="ln">184 行</span></span>
+      <span class="f">services/ws.py<span class="ln">65 行</span></span>
+      <span class="f">services/image_service.py<span class="ln">120 行</span></span>
+      <div class="note">chat 管会话；ws 是统一实时通道（压测推送、监测状态也走它）。</div></div></div>
+    <div class="lrow"><div class="lkey">④ 数据表</div><div class="lval">
+      <span class="f">repositories/chat.py<span class="ln">75 行</span></span><span class="f">repositories/images.py<span class="ln">40 行</span></span>
+      <div class="note">表 <b>chat_sessions</b>、<b>images</b>。图片文件落 <b>data/images/</b>。</div></div></div>
+    <div class="lrow"><div class="lkey">⑤ 测试</div><div class="lval"><span class="tests">pytest tests/test_chat_maintenance.py</span><span class="ln"> · 含 Mock 服务行为验证</span></div></div>
+  </div></div>
+</section>
+
+<!-- 12 基础设施 -->
+<section class="group" data-k="基础设施 core db config 安全 令牌 token host 配置 时间 日志 错误 迁移 migrations">
+  <div class="ghead"><span class="num">12</span><h2>地基：配置 / 安全 / 数据库<span class="risk r3">改动需谨慎</span></h2>
+    <span class="tag">所有功能都依赖它</span><span class="chev">▶</span></div>
+  <div class="gbody"><div class="chain">
+    <div class="lrow"><div class="lkey">核心文件</div><div class="lval">
+      <span class="f hl">db/database.py<span class="ln">98 行</span></span>
+      <span class="f">db/migrations.py<span class="ln">511 行</span></span>
+      <span class="f">core/config.py</span><span class="f">core/security.py</span>
+      <span class="f">core/timeutil.py</span><span class="f">core/errors.py</span>
+      <div class="note"><b>database.py 只有 98 行，但整个项目都压在它上面。</b>单连接 + 可重入锁 + BEGIN IMMEDIATE，支持嵌套事务。</div></div></div>
+    <div class="lrow"><div class="lkey">关键约束</div><div class="lval">
+      <div class="note">
+        ① 只监听 <b>127.0.0.1</b>，config 里校验，其他地址直接启动失败<br>
+        ② 单进程单 worker，因为压测互斥和计划调度状态全在内存<br>
+        ③ 时间统一用 <b>本地 naive ISO8601</b>，不用 UTC、不带时区<br>
+        ④ 改表结构必须写进 <b>migrations.py</b>，且会先自动备份再迁移，失败回滚
+      </div></div></div>
+    <div class="lrow"><div class="lkey">测试</div><div class="lval">
+      <span class="tests">pytest tests/test_security_config.py</span> · <span class="tests">tests/test_migrations_backup.py</span>
+      <div class="note">改配置校验或迁移逻辑，这两个必跑。</div></div></div>
+  </div></div>
+</section>
+
+</div>
+
+<div class="noresult" id="none">没有匹配的功能。试试更短的关键词，比如「拨测」「报告」「异常」。</div>
+
+<footer>
+  <b>怎么用这张地图：</b>改一个功能前，先在这里找到对应行，确认要动哪 3～4 个文件，先跑那一行的测试。<br>
+  <b>风险标记：</b><span class="risk r1">低风险</span> 纯函数、无副作用，随便改 ·
+  <span class="risk r2">中等风险</span> 会碰数据库或外部请求，先跑测试 ·
+  <span class="risk r3">高风险</span> 涉及并发、状态机或全局约束，改前先读懂再动手。<br>
+  <b>三个已经确认的缺陷</b>（都已标在对应行里）：监测重复开事件（04）、异常不回写底层事件（05）、导出阻塞事件循环（09）。
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var groups = [].slice.call(document.querySelectorAll('.group'));
+  var q = document.getElementById('q');
+  var none = document.getElementById('none');
+  var bar = document.getElementById('searchbar');
+
+  groups.forEach(function(g){
+    g.querySelector('.ghead').addEventListener('click', function(){
+      g.classList.toggle('open');
+    });
+  });
+
+  function run(){
+    var kw = (q.value || '').trim().toLowerCase();
+    if (!kw){
+      groups.forEach(function(g){ g.classList.remove('hit','dim'); });
+      none.classList.remove('show');
+      return;
+    }
+    var hits = 0;
+    groups.forEach(function(g){
+      var hay = (g.getAttribute('data-k') || '') + ' ' + g.textContent.toLowerCase();
+      var ok = hay.indexOf(kw) >= 0;
+      g.classList.toggle('hit', ok);
+      g.classList.toggle('dim', !ok);
+      if (ok){ g.classList.add('open'); hits++; }
+      else { g.classList.remove('open'); }
+    });
+    none.classList.toggle('show', hits === 0);
+  }
+
+  q.addEventListener('input', run);
+  q.addEventListener('keydown', function(e){
+    if (e.key === 'Escape'){ q.value = ''; run(); }
+  });
+  document.addEventListener('keydown', function(e){
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k'){ e.preventDefault(); q.focus(); q.select(); }
+  });
+  window.addEventListener('scroll', function(){
+    bar.classList.toggle('stuck', window.scrollY > 10);
+  });
+
+  // 默认展开前两个，方便上手
+  groups.slice(0, 2).forEach(function(g){ g.classList.add('open'); });
+})();
+</script>
+</body>
+</html>

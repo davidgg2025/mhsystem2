@@ -1,0 +1,30 @@
+# 运行时数据
+data/
+
+# 打包产物（仅仓库根目录的 dist/，不要写成 dist/ 否则会连带忽略 frontend/dist 源码）
+/dist/
+
+# Python 环境与缓存
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# IDE / AI 工具缓存（非项目源码）
+.trae/
+.workbuddy/
+
+# 本地设计/分析临时产物（不随云端同步）
+/.design-qa/
+/spark-output/
+/.screenshots/
+
+# 用户上传的原始附件（不入库）
+.uploads/
