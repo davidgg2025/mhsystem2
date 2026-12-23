@@ -481,7 +481,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .actions-row { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px dashed var(--border); }
 
 /* ---------- dial ---------- */
-.dial-layout { display: grid; grid-template-columns: minmax(420px, 480px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.dial-layout { display: grid; grid-template-columns: clamp(400px, 34vw, 480px) minmax(0, 1fr); gap: 18px; align-items: start; }
 .dial-form { position: sticky; top: 86px; max-height: calc(100vh - 106px); overflow-y: auto; }
 .dial-form .segmented { width: 100%; }
 .dial-form .segmented button { flex: 1; padding-left: 8px; padding-right: 8px; }
@@ -727,10 +727,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1180px) {
-  .dial-layout { grid-template-columns: 360px minmax(0, 1fr); }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dial-layout { grid-template-columns: minmax(0, 1fr); }
+  .dial-form { position: static; max-height: none; }
 }
 @media (max-width: 1120px) {
   .dash-split, .monitor-split, .cal-split { grid-template-columns: minmax(0, 1fr); }
@@ -1450,7 +1451,8 @@ details.adv { border-color: var(--border); border-radius: 8px; background: var(-
   background: var(--surface); box-shadow: -8px 0 12px -12px rgba(16,17,19,.35);
 }
 .plans-table { min-width: 0; }
-.plans-table th, .plans-table td { padding-left: 8px; padding-right: 8px; }
+.plans-table th, .plans-table td { padding-left: 6px; padding-right: 6px; }
+.plans-table td:first-child .truncate { max-width: 130px; }
 .table tbody tr:hover .actions-col { background: var(--surface-soft); }
 
 /* 长文本与元信息：统一截断，详情通过 Tooltip / Drawer 查看 */
@@ -1499,14 +1501,20 @@ details.adv.target-more .adv-body {
 }
 details.adv.target-more .adv-body .btn { width: 100%; justify-content: flex-start; }
 .plan-more .adv-body { min-width: 150px; }
-.plans-table .actions-col { min-width: 190px; }
+.plans-table .actions-col { min-width: 164px; }
 .plans-table .actions-col .btn,
 .plans-table .actions-col summary { white-space: nowrap; flex-shrink: 0; }
+.plans-table .actions-col .btn, .plans-table .actions-col summary { padding-left: 5px; padding-right: 5px; }
 .summary-list { grid-template-columns: 1fr !important; gap: 10px !important; }
 .plan-more .adv-body .btn { width: 100%; }
 .chat-quick-prompts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
 
 
+
+/* 拨测结果：1181~1280 双栏下结果列较窄，KPI 改 2×2 避免数字与标签折行 */
+@media (min-width: 1181px) and (max-width: 1280px) {
+  .dial-result .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* 顶栏降噪：窄屏隐藏时段胶囊，主操作在页面标题条承担 */
 @media (max-width: 1280px) {
