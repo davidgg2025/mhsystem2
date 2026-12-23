@@ -4,7 +4,8 @@ data/
 # 打包产物（仅仓库根目录的 dist/，不要写成 dist/ 否则会连带忽略 frontend/dist 源码）
 /dist/
 
-# Python 环境与缓存
+# Python 环境与缓存（runtime/ 为本地内置便携 Python，体积大不入库）
+/runtime/
 .venv/
 venv/
 __pycache__/

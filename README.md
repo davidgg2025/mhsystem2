@@ -146,6 +146,8 @@ python -m pip download -r backend\requirements.lock --dest D:\wheels --only-bina
 .\scripts\build_package.ps1 -PortablePython D:\python-embed -WheelsDir D:\wheels
 ```
 
+> 仓库根目录已内置 `runtime\python\`（Windows 便携 Python 3.12 + 离线依赖），`start.bat` 会自动优先使用；直接执行 `.\scripts\build_package.ps1` 即可复用其组装绿色包。
+
 绿色包结构：`start.bat`、`stop.bat`、`backend/`、`frontend/dist/`、`runtime/python/`（便携 Python + `Lib\site-packages` 离线依赖）、`README.md`、`AGENTS.md`、`data/`（首次启动自动创建）。目标机解压后双击 `start.bat` 启动、双击 `stop.bat` 停止，无需安装 Python/pip/Node，运行期无外网请求。
 
 > 便携 Python 使用官方 embeddable 发行版；脚本会补写 `python*._pth` 的 `Lib\site-packages` 与 `import site`。若打包机与目标机 Python 小版本不一致，wheel ABI 可能不匹配。

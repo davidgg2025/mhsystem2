@@ -76,6 +76,12 @@ foreach ($rel in @("start.bat", "stop.bat", "README.md", "AGENTS.md", "backend\r
 New-Item -ItemType Directory -Path (Join-Path $pkg "data") -Force | Out-Null
 Set-Content -Path (Join-Path $pkg "data\.keep") -Value "运行时数据目录：app.db / backups / images / reports / certs / logs" -Encoding UTF8
 
+# 未指定便携 Python 时，若仓库根目录已内置 runtime\python 则直接复用
+if (-not $PortablePython) {
+  $localRuntime = Join-Path $root "runtime\python"
+  if (Test-Path (Join-Path $localRuntime "python.exe")) { $PortablePython = $localRuntime }
+}
+
 if (-not $PortablePython) {
   Write-Warning "未指定 -PortablePython：本次只产出源码包。请解压 embeddable Python 到 $pkg\runtime\python 后重新运行，或按 README 手工安装依赖。"
 } else {
@@ -91,6 +97,8 @@ if (-not $PortablePython) {
   if ($pthFile) {
     $lines = Get-Content $pthFile.FullName
     if ($lines -notcontains "Lib\site-packages") { Add-Content $pthFile.FullName "Lib\site-packages" }
+    # 存在 ._pth 时 Python 处于隔离模式、忽略 PYTHONPATH，需把 backend 写进 sys.path
+    if ($lines -notcontains "..\..\backend") { Add-Content $pthFile.FullName "..\..\backend" }
     if ($lines -notcontains "import site") { Add-Content $pthFile.FullName "import site" }
   } else {
     Write-Warning "未找到 python*._pth，若使用官方 embeddable 包请手工确认已启用 site-packages。"

@@ -32,11 +32,14 @@ BAR = "=" * 62
 
 def find_python() -> str:
     """优先用项目自带虚拟环境，与 start.bat 的选择顺序一致。"""
-    for cand in (
-        ROOT / "runtime" / "python" / "python.exe",
-        ROOT / ".venv" / "Scripts" / "python.exe",
-        ROOT / ".venv" / "bin" / "python",
-    ):
+    cands = []
+    if os.name == "nt":
+        # runtime/python 为 Windows 便携版，非 Windows 环境不可执行
+        cands.append(ROOT / "runtime" / "python" / "python.exe")
+        cands.append(ROOT / ".venv" / "Scripts" / "python.exe")
+    else:
+        cands.append(ROOT / ".venv" / "bin" / "python")
+    for cand in cands:
         if cand.exists():
             return str(cand)
     return sys.executable
