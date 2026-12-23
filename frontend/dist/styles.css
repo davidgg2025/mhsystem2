@@ -591,7 +591,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .diag-item.warn { background: #fffaef; border-color: #f5e0aa; color: #92400e; }
 .diag-item .diag-ico { flex-shrink: 0; margin-top: 1px; }
 
-.result-placeholder { padding: 48px 28px; text-align: center; }
+.result-placeholder { padding: 32px 24px; text-align: center; }
 .result-placeholder .ph-icon {
   width: 58px; height: 58px; border-radius: 16px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(140deg, #eaf1ff, #e3f6f3); color: var(--primary);
@@ -599,7 +599,23 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 }
 .result-placeholder .ph-icon svg { width: 27px; height: 27px; }
 .result-placeholder h3 { margin: 0 0 6px; font-size: 16px; color: var(--ink); }
-.result-placeholder p { margin: 0 auto; max-width: 460px; color: var(--muted); font-size: 13px; }
+.result-placeholder p { margin: 0 auto; max-width: 520px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.dial-steps { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: left; }
+.dial-steps li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; background: var(--surface-soft); font-size: 12px; color: var(--muted); line-height: 1.5; }
+.dial-steps b { display: block; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 1px; }
+.dial-step-no { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--primary-50); color: var(--primary); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
+.result-placeholder .dial-placeholder-note { margin-top: 14px; text-align: left; }
+.result-placeholder .dial-placeholder-note summary { font-size: 12px; }
+.result-placeholder .dial-placeholder-note .adv-body { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.dial-summary { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); text-align: left; }
+.dial-summary-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.dial-summary-title { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.dial-summary-head > span:last-child { font-size: 12px; color: var(--muted-2); }
+.dial-summary-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 12px; }
+.dial-summary-grid .kv { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dial-summary-grid .kv-k { font-size: 11.5px; color: var(--muted-2); flex-shrink: 0; }
+.dial-summary-grid .kv-v { font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dial-strategy-library { scroll-margin-top: 84px; }
 
 .image-thumb {
   width: 66px; height: 66px; border-radius: 12px; border: 2px solid transparent; overflow: hidden;
@@ -2559,4 +2575,13 @@ select.input {
   background: var(--surface-soft);
   border-color: var(--border);
   color: var(--muted-2);
+}
+
+/* ---------- 拨测空状态窄屏收敛 ---------- */
+@media (max-width: 900px) {
+  .result-placeholder { padding: 18px 14px; }
+  .result-placeholder .ph-icon { width: 46px; height: 46px; margin-bottom: 10px; }
+  .result-placeholder .ph-icon svg { width: 22px; height: 22px; }
+  .dial-steps { display: none; }
+  .dial-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -442,6 +442,13 @@ export const DialView = {
     function applyHitPreset(v) { form.hit_rate = v; }
     function clearStrategyKeyword() { strategyKeyword.value = ''; }
 
+    const strategyLibrary = ref(null);
+    function scrollToStrategies() {
+      if (strategyLibrary.value && strategyLibrary.value.scrollIntoView) {
+        strategyLibrary.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
     async function onPickImage(ev) {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
@@ -477,7 +484,7 @@ export const DialView = {
       verdict, resultKpis, metricRows, diagnosticRows,
       loadAll, loadStrategies, setScenario, applyPreset, startDial, onPickImage, applyStrategy, onSelectStrategy,
       openSaveStrategy, openEditStrategy, closeStrategyModal, submitStrategy, askDeleteStrategy, confirmDeleteStrategy,
-      strategySummary, goPlans, applyHitPreset, clearStrategyKeyword,
+      strategySummary, goPlans, applyHitPreset, clearStrategyKeyword, strategyLibrary, scrollToStrategies,
       metricHelp, fmtLocal, fmtMs, fmtNum, fmtPct, hasNum,
     };
   },
@@ -533,8 +540,14 @@ export const DialView = {
               </select>
               <button type="button" class="btn btn-sm" @click="openSaveStrategy" title="将当前配置保存为拨测策略">保存为策略</button>
             </div>
-            <span v-if="appliedStrategy" class="form-hint">已套用「{{ appliedStrategy.name }}」：{{ strategySummary(appliedStrategy) }}</span>
-            <span v-else class="form-hint">选择策略可一键填充下方参数；修改后可另存为新策略</span>
+            <span v-if="appliedStrategy" class="form-hint">
+              已套用「{{ appliedStrategy.name }}」：{{ strategySummary(appliedStrategy) }}
+              · <a href="javascript:void(0)" @click="scrollToStrategies">查看策略库</a>
+            </span>
+            <span v-else class="form-hint">
+              选择策略可一键填充下方参数；修改后可另存为新策略
+              · <a href="javascript:void(0)" @click="scrollToStrategies">查看策略库</a>
+            </span>
           </div>
 
           <SectionHead title="场景" desc="目标与请求模式" />
@@ -653,15 +666,6 @@ export const DialView = {
           </Callout>
 
           <Callout v-if="formError" tone="bad" title="无法开始拨测">{{ formError }}</Callout>
-
-          <button class="btn btn-primary btn-lg w100" @click="startDial" :disabled="running || !form.target_id">
-            <span v-if="running" class="spinner"></span>{{ running ? '拨测执行中…' : '开始拨测' }}
-          </button>
-          <div class="flex" style="gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-sm" style="flex:1" @click="openSaveStrategy">保存当前配置为策略</button>
-            <button type="button" class="btn btn-sm btn-ghost" @click="goPlans">前往拨测计划 →</button>
-          </div>
-          <span class="form-hint">保存策略只记录上方拨测参数（不含模型目标）；在「拨测计划」中选择策略并关联多个模型，按生效时段自动调度。</span>
         </div>
       </div>
 
@@ -722,60 +726,52 @@ export const DialView = {
           </details>
         </template>
 
-        <div v-else class="card result-placeholder">
-          <div class="ph-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>
-          </div>
-          <h3>准备开始第一轮拨测</h3>
-          <p>在左侧选择目标与场景。建议先用「保守」预设测基线，再用「推荐」预设验证前缀缓存命中率与 TTFT 改善；拨测完成后可一键保存为拨测策略。</p>
-          <div class="section-steps mt20">
-            <div class="step">
-              <div class="step-num">1</div>
-              <div class="step-title">选择目标</div>
-              <div class="step-desc">确认模型名、最大上下文与 GPU 卡数快照正确</div>
+        <template v-else>
+          <div class="card result-placeholder">
+            <div class="ph-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>
             </div>
-            <div class="step">
-              <div class="step-num">2</div>
-              <div class="step-title">设置场景</div>
-              <div class="step-desc">输入长度 512、block 16、预热 1 次，可验证理论/实际命中率</div>
-            </div>
-            <div class="step">
-              <div class="step-num">3</div>
-              <div class="step-title">保存策略</div>
-              <div class="step-desc">将参数组合保存为策略，在拨测计划中关联多个模型定时执行</div>
-            </div>
-          </div>
-          <Callout tone="info" title="口径说明">TTFT/TPOT 仅流式可测；非流式仅统计 E2E 与输出吞吐。实际命中率主口径为响应 usage.cached_tokens，Prometheus 指标仅作交叉参考。</Callout>
-          <div class="card card-pad mt16">
-            <SectionHead title="当前配置摘要" desc="随左侧表单实时更新，便于启动前复核" />
-            <div class="kv-list summary-list">
-              <div class="kv"><span class="kv-k">目标</span><span class="kv-v truncate" :title="selectedTarget ? selectedTarget.name : ''">{{ selectedTarget ? selectedTarget.name : '未选择' }}</span></div>
-              <div class="kv"><span class="kv-k">输出模式</span><span class="kv-v">{{ form.stream ? '流式' : '非流式' }}</span></div>
-              <div class="kv"><span class="kv-k">输入 / 输出</span><span class="kv-v mono">{{ form.input_tokens }} / {{ form.max_tokens }} tokens</span></div>
-              <div class="kv"><span class="kv-k">缓存场景</span><span class="kv-v">{{ form.cache_scenario === 'cold' ? '冷缓存' : (form.cache_scenario === 'hot' ? '热缓存' : ('指定 ' + form.hit_rate + '%')) }}</span></div>
-              <div class="kv"><span class="kv-k">并发 / 预热</span><span class="kv-v mono">{{ form.concurrency }} / {{ form.warmup_count }}</span></div>
+            <h3>准备开始第一轮拨测</h3>
+            <p>在上方配置目标与场景后点击「开始拨测」。建议先用「保守」预设测基线，再用「推荐」预设验证前缀缓存命中率与 TTFT 改善；拨测完成后可保存为拨测策略。</p>
+            <ol class="dial-steps">
+              <li><span class="dial-step-no">1</span><span><b>选择目标</b>确认模型名、最大上下文与 GPU 卡数快照</span></li>
+              <li><span class="dial-step-no">2</span><span><b>设置场景</b>输入长度 512、block 16、预热 1 次，可对比理论/实际命中率</span></li>
+              <li><span class="dial-step-no">3</span><span><b>保存策略</b>保存参数并在拨测计划中关联多个模型定时执行</span></li>
+            </ol>
+            <details class="adv dial-placeholder-note">
+              <summary>指标口径说明</summary>
+              <div class="adv-body">TTFT/TPOT 仅流式可测；非流式仅统计 E2E 与输出吞吐。实际命中率主口径为响应 usage.cached_tokens，Prometheus 指标仅作交叉参考。</div>
+            </details>
+            <div class="dial-summary">
+              <div class="dial-summary-head"><span class="dial-summary-title">当前配置摘要</span><span>随表单实时更新</span></div>
+              <div class="dial-summary-grid">
+                <div class="kv"><span class="kv-k">目标</span><span class="kv-v" :title="selectedTarget ? selectedTarget.name : ''">{{ selectedTarget ? selectedTarget.name : '未选择' }}</span></div>
+                <div class="kv"><span class="kv-k">输出模式</span><span class="kv-v">{{ form.stream ? '流式' : '非流式' }}</span></div>
+                <div class="kv"><span class="kv-k">输入 / 输出</span><span class="kv-v mono">{{ form.input_tokens }} / {{ form.max_tokens }} tokens</span></div>
+                <div class="kv"><span class="kv-k">缓存场景</span><span class="kv-v">{{ form.cache_scenario === 'cold' ? '冷缓存' : (form.cache_scenario === 'hot' ? '热缓存' : ('指定 ' + form.hit_rate + '%')) }}</span></div>
+                <div class="kv"><span class="kv-k">并发 / 预热</span><span class="kv-v mono">{{ form.concurrency }} / {{ form.warmup_count }}</span></div>
+              </div>
             </div>
           </div>
-        </div>
+        </template>
       </div>
     </div>
 
-    <div class="card card-pad mt16">
+    <div ref="strategyLibrary" class="card card-pad mt16 dial-strategy-library">
       <SectionHead title="拨测策略库" desc="策略只保存拨测参数，不绑定具体模型；在「拨测计划」中选择策略并关联多个模型，即可统一按固定间隔与生效时段调度">
         <template #actions>
           <button class="btn btn-sm" @click="loadStrategies">刷新</button>
-          <button class="btn btn-sm btn-primary" @click="openSaveStrategy">保存当前配置为策略</button>
         </template>
       </SectionHead>
 
-      <FilterBar>
+      <FilterBar class="filter-embed">
         <span class="filter-label">搜索</span>
         <input class="input filter-grow" v-model="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" />
         <button class="btn btn-sm btn-ghost" @click="clearStrategyKeyword" :disabled="!strategyKeyword">清空</button>
         <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
       </FilterBar>
 
-      <EmptyState v-if="!strategies.length" title="还没有拨测策略" desc="完成一次拨测后点击「保存为策略」，或直接保存左侧当前配置；策略可在「拨测计划」中关联多个模型复用。" />
+      <EmptyState v-if="!strategies.length" title="还没有拨测策略" desc="完成参数配置后点击上方「保存为策略」，策略即可在「拨测计划」中关联多个模型复用。" />
       <EmptyState v-else-if="!filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
         <button class="btn" @click="clearStrategyKeyword">清空搜索</button>
       </EmptyState>
