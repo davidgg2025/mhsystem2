@@ -33,7 +33,7 @@ const RING_INNER = {
   width: '76px',
   height: '76px',
   borderRadius: '50%',
-  background: '#fff',
+  background: 'var(--surface)',
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
@@ -522,7 +522,7 @@ export const MonitorView = {
         height: '92px',
         borderRadius: '50%',
         flexShrink: 0,
-        background: 'conic-gradient(' + color + ' ' + (score * 3.6) + 'deg, #eef2f7 0deg)',
+        background: 'conic-gradient(' + color + ' ' + (score * 3.6) + 'deg, var(--border-soft) 0deg)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -1000,7 +1000,7 @@ export const MonitorView = {
           <details class="adv monitor-dimensions">
             <summary>查看五维评分依据</summary>
             <div class="flex-col" style="gap:5px;margin-top:8px">
-              <div v-for="d in c.dims" :key="d.key" class="small" style="border-top:1px dashed #eef2f7;padding-top:5px">
+              <div v-for="d in c.dims" :key="d.key" class="small" style="border-top:1px dashed var(--border-soft);padding-top:5px">
                 <div class="flex between" style="gap:8px">
                   <span class="muted">{{ d.label }}（权重 {{ d.weight }}）</span>
                   <span class="mono" :class="d.missing ? 'muted' : ''">{{ d.missing ? '— 未提供' : (fmtNum(d.score, 1) + ' / ' + d.weight) }}</span>
