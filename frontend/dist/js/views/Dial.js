@@ -1,4 +1,4 @@
-const { ref, reactive, computed, onMounted, onBeforeUnmount, watch } = window.Vue;
+const { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } = window.Vue;
 import { api } from '../api.js';
 import { store, toast } from '../store.js';
 import { MetricHelp, Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../components.js';
@@ -59,6 +59,8 @@ export const DialView = {
     const imageInput = ref(null);
     const strategyError = ref('');
     const strategyKeyword = ref('');
+    const libraryOpen = ref(false);
+    const resultEl = ref(null);
     const activePreset = ref('');
     let pollTimer = null;
 
@@ -233,6 +235,14 @@ export const DialView = {
         result.value = record;
         store.lastDialResult = record;
         store.dialRefresh++;
+        await nextTick();
+        // 长表单底部触发时自动把结果滚进视野，避免运行后看不到右侧/下方结果
+        if (resultEl.value && typeof resultEl.value.scrollIntoView === 'function') {
+          const rect = resultEl.value.getBoundingClientRect();
+          if (rect.top < 0 || rect.top > window.innerHeight - 160) {
+            resultEl.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
         if (record.status === 'success') toast(`拨测完成：成功率 ${record.success_rate}%${record.ttft_p95_ms != null ? '，TTFT P95 ' + Number(record.ttft_p95_ms).toFixed(1) + ' ms' : ''}`);
         else if (record.status === 'partial') toast('拨测部分成功，请查看诊断信息', 'warn', 5000);
         else toast('拨测失败，请查看诊断信息', 'error', 5000);
@@ -472,7 +482,7 @@ export const DialView = {
       loading, loadError, targets, settings, images, timeInfo, strategies, filteredStrategies, strategyKeyword,
       embedded: props.embedded,
       appliedStrategyId, appliedStrategy, running, result, formError, uploading, imageInput,
-      strategyModal, delStrategy, strategyError, strategyModalPreview, PRESETS, activePreset,
+      strategyModal, delStrategy, strategyError, strategyModalPreview, PRESETS, activePreset, libraryOpen, resultEl,
       form, selectedTarget, maxModelLen, inputMaxAllowed, contextExceeded, selectedImage,
       verdict, resultKpis, metricRows, diagnosticRows,
       loadAll, loadStrategies, setScenario, applyPreset, startDial, onPickImage, applyStrategy, onSelectStrategy,
@@ -483,13 +493,7 @@ export const DialView = {
   },
   template: `
   <div class="fade-in">
-    <div v-if="embedded" class="embedded-toolbar">
-      <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
-      <button class="btn btn-primary" @click="startDial" :disabled="running || !form.target_id">
-        <span v-if="running" class="spinner"></span>{{ running ? '拨测执行中…' : '开始拨测' }}
-      </button>
-    </div>
-    <PageHead v-else title="拨测策略" desc="单轮拨测并沉淀为可复用策略；策略只保存拨测参数，不绑定具体模型。">
+    <PageHead v-if="!embedded" title="拨测策略" desc="单轮拨测并沉淀为可复用策略；策略只保存拨测参数，不绑定具体模型。">
       <template #actions>
         <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
         <button class="btn" @click="goPlans">前往拨测计划 →</button>
@@ -511,9 +515,59 @@ export const DialView = {
 
     <div v-if="loading" class="card card-pad mb16"><LoadingBlock :rows="4" /></div>
 
-    <div v-else class="dial-layout">
+    <template v-else>
+      <div class="card card-pad mb16">
+        <SectionHead title="拨测策略库" desc="策略只保存拨测参数，不绑定具体模型；套用后可继续微调，再开始拨测或用于拨测计划">
+          <template #actions>
+            <span class="badge badge-muted">{{ strategies.length }} 个策略</span>
+            <button type="button" class="btn btn-sm" @click="libraryOpen = !libraryOpen" :aria-expanded="libraryOpen">{{ libraryOpen ? '收起策略库' : '展开管理' }}</button>
+          </template>
+        </SectionHead>
+        <div v-show="libraryOpen">
+          <FilterBar>
+            <span class="filter-label">搜索</span>
+            <input class="input filter-grow" v-model="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" />
+            <button class="btn btn-sm btn-ghost" @click="clearStrategyKeyword" :disabled="!strategyKeyword">清空</button>
+            <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
+          </FilterBar>
+          <EmptyState v-if="!strategies.length" title="还没有拨测策略" desc="完成一次拨测后点击「保存为策略」，或在左侧「拨测策略」处保存当前配置；策略可在「拨测计划」中关联多个模型复用。" />
+          <EmptyState v-else-if="!filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
+            <button class="btn" @click="clearStrategyKeyword">清空搜索</button>
+          </EmptyState>
+          <div v-else class="table-wrap">
+            <table class="table dense">
+              <thead>
+                <tr><th>策略名称</th><th>参数摘要</th><th class="num">更新时间</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in filteredStrategies" :key="s.id" :class="{ selected: s.id === appliedStrategyId }">
+                  <td>
+                    <div class="cell-strong">{{ s.name }}</div>
+                    <div class="small muted" v-if="s.description">{{ s.description }}</div>
+                  </td>
+                  <td class="small">{{ strategySummary(s) }}</td>
+                  <td class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
+                  <td>
+                    <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
+                      <button class="btn btn-sm btn-ghost" @click="applyStrategy(s); libraryOpen = false">套用</button>
+                      <button class="btn btn-sm btn-ghost" @click="openEditStrategy(s)">编辑</button>
+                      <button class="btn btn-sm btn-ghost" @click="askDeleteStrategy(s)">删除</button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="dial-layout">
       <div class="card card-pad dial-form">
-        <SectionHead title="拨测配置" desc="按场景、请求、缓存、并发分组；可一键套用预设或已有策略" />
+        <SectionHead title="拨测配置" desc="按场景、请求、缓存、并发分组；可一键套用预设或已有策略">
+          <template #actions>
+            <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
+          </template>
+        </SectionHead>
 
         <div class="flex-col" style="gap:14px">
           <div class="form-row">
@@ -585,7 +639,7 @@ export const DialView = {
                   <span v-if="form.image_id === img.id" class="thumb-x" @click.stop="form.image_id = ''">×</span>
                 </div>
               </div>
-              <div class="flex" style="gap:8px">
+              <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:center">
                 <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" style="display:none" @change="onPickImage" aria-label="上传拨测图片" />
                 <button type="button" class="btn btn-sm" @click="imageInput && imageInput.click()" :disabled="uploading">
                   <span v-if="uploading" class="spinner"></span>{{ uploading ? '上传中' : '上传图片' }}
@@ -658,14 +712,13 @@ export const DialView = {
             <span v-if="running" class="spinner"></span>{{ running ? '拨测执行中…' : '开始拨测' }}
           </button>
           <div class="flex" style="gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-sm" style="flex:1" @click="openSaveStrategy">保存当前配置为策略</button>
-            <button type="button" class="btn btn-sm btn-ghost" @click="goPlans">前往拨测计划 →</button>
+            <button type="button" class="btn btn-sm btn-ghost" style="flex:1" @click="goPlans">前往拨测计划 →</button>
           </div>
-          <span class="form-hint">保存策略只记录上方拨测参数（不含模型目标）；在「拨测计划」中选择策略并关联多个模型，按生效时段自动调度。</span>
+          <span class="form-hint">保存策略请用上方「拨测策略」旁的「保存为策略」；策略只记录拨测参数（不含模型目标），在「拨测计划」中关联多个模型并按时段自动调度。</span>
         </div>
       </div>
 
-      <div class="dial-result">
+      <div class="dial-result" ref="resultEl">
         <template v-if="result">
           <div class="card card-pad">
             <SectionHead title="本轮结论" :desc="result.target_name + ' · ' + result.model_name + ' · ' + fmtLocal(result.created_at, true)">
@@ -759,51 +812,7 @@ export const DialView = {
         </div>
       </div>
     </div>
-
-    <div class="card card-pad mt16">
-      <SectionHead title="拨测策略库" desc="策略只保存拨测参数，不绑定具体模型；在「拨测计划」中选择策略并关联多个模型，即可统一按固定间隔与生效时段调度">
-        <template #actions>
-          <button class="btn btn-sm" @click="loadStrategies">刷新</button>
-          <button class="btn btn-sm btn-primary" @click="openSaveStrategy">保存当前配置为策略</button>
-        </template>
-      </SectionHead>
-
-      <FilterBar>
-        <span class="filter-label">搜索</span>
-        <input class="input filter-grow" v-model="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" />
-        <button class="btn btn-sm btn-ghost" @click="clearStrategyKeyword" :disabled="!strategyKeyword">清空</button>
-        <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
-      </FilterBar>
-
-      <EmptyState v-if="!strategies.length" title="还没有拨测策略" desc="完成一次拨测后点击「保存为策略」，或直接保存左侧当前配置；策略可在「拨测计划」中关联多个模型复用。" />
-      <EmptyState v-else-if="!filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
-        <button class="btn" @click="clearStrategyKeyword">清空搜索</button>
-      </EmptyState>
-      <div v-else class="table-wrap">
-        <table class="table dense">
-          <thead>
-            <tr><th>策略名称</th><th>参数摘要</th><th class="num">更新时间</th><th></th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="s in filteredStrategies" :key="s.id" :class="{ selected: s.id === appliedStrategyId }">
-              <td>
-                <div class="cell-strong">{{ s.name }}</div>
-                <div class="small muted" v-if="s.description">{{ s.description }}</div>
-              </td>
-              <td class="small">{{ strategySummary(s) }}</td>
-              <td class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
-              <td>
-                <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
-                  <button class="btn btn-sm btn-ghost" @click="applyStrategy(s)">套用</button>
-                  <button class="btn btn-sm btn-ghost" @click="openEditStrategy(s)">编辑</button>
-                  <button class="btn btn-sm btn-ghost" @click="askDeleteStrategy(s)">删除</button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    </template>
 
     <Modal v-if="strategyModal.open" :title="strategyModal.id ? '编辑拨测策略' : '保存为拨测策略'"
       :subtitle="strategyModal.id ? '更新策略名称与说明，参数保持不变' : '保存当前拨测参数；策略不绑定具体模型'" @close="closeStrategyModal">

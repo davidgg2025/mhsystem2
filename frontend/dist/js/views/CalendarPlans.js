@@ -560,7 +560,7 @@ export const CalendarPlansView = {
                   <td>
                     <div class="small" style="font-weight:600">{{ p.targetCount }} 个模型</div>
                     <div class="chips">
-                      <span v-for="t in p.targetsPreview" :key="t.id" class="badge badge-muted truncate" :title="t.name" style="font-weight:500;max-width:100%">{{ t.name }}</span>
+                      <span v-for="t in p.targetsPreview" :key="t.id" class="badge badge-muted truncate" :title="t.name" style="font-weight:500;max-width:130px">{{ t.name }}</span>
                       <span v-if="p.moreCount" class="badge badge-info" :title="p.allTargetNames">+{{ p.moreCount }}</span>
                     </div>
                     <div class="small" v-if="p.missingTargets.length" style="color:var(--st-bad)">已删除目标：{{ p.missingTargets.join('、') }}</div>
@@ -570,7 +570,7 @@ export const CalendarPlansView = {
                     <div class="chips" v-if="p.slots.length">
                       <span v-for="s in p.slots" :key="s" class="badge badge-teal" style="font-weight:500">{{ s }}</span>
                     </div>
-                    <span v-else class="small muted">全部时段</span>
+                    <span v-else class="small muted nowrap">全部时段</span>
                     <div class="small" v-if="p.enabled && p.outOfSlot" style="color:var(--st-warn)">当前「{{ p.currentSlot }}」不在生效时段，本轮将跳过</div>
                   </td>
                   <td>
