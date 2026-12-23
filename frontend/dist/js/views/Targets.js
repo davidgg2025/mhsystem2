@@ -133,7 +133,7 @@ export const TargetsView = {
 
     const exportModal = reactive({ open: false, includeKey: false, loading: false });
     const importModal = reactive({
-      open: false, step: 'input', fileName: '', payload: null, preview: null, strategy: 'skip',
+      open: false, step: 'input', fileName: '', file: null, payload: null, preview: null, strategy: 'skip',
       loading: false, result: null, error: '',
     });
 
@@ -526,8 +526,8 @@ export const TargetsView = {
       try {
         const name = await api.download('/api/targets/export', {
           method: 'POST',
-          body: { include_api_key: exportModal.includeKey },
-          fallbackName: 'targets.json',
+          body: { include_api_key: exportModal.includeKey, format: 'xlsx' },
+          fallbackName: 'targets.xlsx',
         });
         toast(`已导出：${name}`);
         exportModal.open = false;
@@ -539,7 +539,7 @@ export const TargetsView = {
     }
     async function downloadTemplate() {
       try {
-        const name = await api.download('/api/targets/import/template', { fallbackName: 'targets-template.json' });
+        const name = await api.download('/api/targets/import/template?format=xlsx', { fallbackName: 'targets-template.xlsx' });
         toast(`模板已下载：${name}`);
       } catch (e) {
         toast(errorText(e), 'error');
@@ -550,32 +550,52 @@ export const TargetsView = {
       importModal.open = true;
       importModal.step = 'input';
       importModal.fileName = '';
+      importModal.file = null;
       importModal.payload = null;
       importModal.preview = null;
       importModal.strategy = 'skip';
       importModal.result = null;
       importModal.error = '';
     }
+    function tableForm(extra = {}) {
+      const fd = new FormData();
+      fd.append('file', importModal.file, importModal.file.name || 'targets.xlsx');
+      Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
+      return fd;
+    }
     async function onImportFile(ev) {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
       importModal.error = '';
-      try {
-        const text = await file.text();
-        const payload = JSON.parse(text);
-        importModal.payload = payload;
-        importModal.fileName = file.name;
-      } catch (e) {
-        importModal.payload = null;
-        importModal.error = '文件不是合法的 JSON，请检查后重试。';
+      importModal.payload = null;
+      importModal.file = null;
+      importModal.fileName = file.name || '';
+      const lower = importModal.fileName.toLowerCase();
+      if (lower.endsWith('.xlsx') || lower.endsWith('.csv')) {
+        importModal.file = file;
+        return;
       }
+      if (lower.endsWith('.json')) {
+        try {
+          const text = await file.text();
+          importModal.payload = JSON.parse(text);
+        } catch (e) {
+          importModal.error = '文件不是合法的 JSON，请检查后重试，或改用 .xlsx / .csv 表格。';
+        }
+        return;
+      }
+      importModal.error = '仅支持 .xlsx / .csv 表格文件，或旧版 .json 文件。';
     }
     async function previewImport() {
-      if (!importModal.payload) return toast('请先选择导入文件', 'warn');
+      if (!importModal.file && !importModal.payload) return toast('请先选择导入文件', 'warn');
       importModal.loading = true;
       importModal.error = '';
       try {
-        importModal.preview = await api.post('/api/targets/import/preview', importModal.payload);
+        if (importModal.file) {
+          importModal.preview = await api.postForm('/api/targets/import/table/preview', tableForm());
+        } else {
+          importModal.preview = await api.post('/api/targets/import/preview', importModal.payload);
+        }
         importModal.step = 'preview';
       } catch (e) {
         importModal.error = errorText(e);
@@ -587,8 +607,12 @@ export const TargetsView = {
       importModal.loading = true;
       importModal.error = '';
       try {
-        const body = { ...importModal.payload, conflict_strategy: importModal.strategy };
-        importModal.result = await api.post('/api/targets/import/commit', body);
+        if (importModal.file) {
+          importModal.result = await api.postForm('/api/targets/import/table/commit', tableForm({ conflict_strategy: importModal.strategy }));
+        } else {
+          const body = { ...importModal.payload, conflict_strategy: importModal.strategy };
+          importModal.result = await api.post('/api/targets/import/commit', body);
+        }
         importModal.step = 'done';
         toast(`导入完成：新增 ${importModal.result.created}，更新 ${importModal.result.updated}，跳过 ${importModal.result.skipped}`);
         await load();
@@ -662,8 +686,8 @@ export const TargetsView = {
   <div class="fade-in">
     <PageHead title="模型目标" desc="登记 OpenAI 兼容模型服务（vLLM / Ollama / OpenAI 等），按接入类型探测能力，支持导入导出与诊断包。">
       <template #actions>
-        <button class="btn" @click="openImport">导入 JSON</button>
-        <button class="btn" @click="openExport">导出 JSON</button>
+        <button class="btn" @click="openImport">导入表格</button>
+        <button class="btn" @click="openExport">导出表格</button>
         <button class="btn btn-ghost" @click="downloadTemplate">下载模板</button>
         <button class="btn btn-primary" @click="openCreate(false)">＋ 新增目标</button>
       </template>
@@ -1060,7 +1084,7 @@ export const TargetsView = {
       @cancel="delState.open = false" @confirm="confirmDelete" />
 
     <!-- 导出 -->
-    <Modal v-if="exportModal.open" title="导出目标配置" subtitle="生成 JSON 文件，可用于备份或在其他电脑导入" @close="exportModal.open = false">
+    <Modal v-if="exportModal.open" title="导出目标配置" subtitle="生成 Excel 表格（.xlsx），可用于备份、批量编辑或在其他电脑导入" @close="exportModal.open = false">
       <Callout tone="info">默认导出不含 API Key 与敏感请求头值；勾选后会以明文包含，请妥善保管导出文件。</Callout>
       <label class="switch mt12">
         <input type="checkbox" v-model="exportModal.includeKey" /><span class="switch-track"></span>
@@ -1076,14 +1100,14 @@ export const TargetsView = {
     </Modal>
 
     <!-- 导入 -->
-    <Modal v-if="importModal.open" title="导入目标配置" :subtitle="'格式版本 format_version=1；导入为单事务原子写入，任一项校验失败则整体取消'"
+    <Modal v-if="importModal.open" title="导入目标配置" :subtitle="'支持 Excel 表格（.xlsx）与 CSV；导入为单事务原子写入，任一项校验失败则整体取消'"
       size="modal-wide" @close="importModal.open = false">
       <div v-if="importModal.step === 'input'">
         <div class="form-row mb12">
-          <label>选择 JSON 文件</label>
-          <input type="file" accept="application/json,.json" @change="onImportFile" />
+          <label>选择表格文件</label>
+          <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" @change="onImportFile" />
           <span class="form-hint" v-if="importModal.fileName">已选择：{{ importModal.fileName }}</span>
-          <span class="form-hint" v-else>还没有文件？<a href="javascript:void(0)" @click="downloadTemplate">下载模板</a> 对照格式填写。</span>
+          <span class="form-hint" v-else>支持 Excel（.xlsx）与 CSV；还没有文件？<a href="javascript:void(0)" @click="downloadTemplate">下载示例模板</a> 对照填写。</span>
         </div>
         <Callout v-if="importModal.error" tone="bad" title="导入文件无法解析">{{ importModal.error }}</Callout>
       </div>
@@ -1125,7 +1149,7 @@ export const TargetsView = {
       <template #footer>
         <template v-if="importModal.step === 'input'">
           <button class="btn" @click="importModal.open = false">取消</button>
-          <button class="btn btn-primary" @click="previewImport" :disabled="importModal.loading || !importModal.payload">
+          <button class="btn btn-primary" @click="previewImport" :disabled="importModal.loading || (!importModal.file && !importModal.payload)">
             <span v-if="importModal.loading" class="spinner"></span>校验并预览
           </button>
         </template>

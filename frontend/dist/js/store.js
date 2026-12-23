@@ -3,6 +3,7 @@ const { reactive, watch } = window.Vue;
 const LS_KEYS = {
   favorites: 'mh.favorites',
   collapsed: 'mh.sidebarCollapsed',
+  navCollapsed: 'mh.navCollapsedGroups',
   taskbar: 'mh.taskbarCollapsed',
   read: 'mh.notifRead',
   alertsOff: 'mh.alertsOff',
@@ -37,6 +38,7 @@ export const store = reactive({
   // 全局外壳状态
   favorites: readLS(LS_KEYS.favorites, []),
   sidebarCollapsed: readLS(LS_KEYS.collapsed, false),
+  navCollapsedGroups: readLS(LS_KEYS.navCollapsed, {}),
   taskbarCollapsed: readLS(LS_KEYS.taskbar, false),
   cmdkOpen: false,
   notifOpen: false,
@@ -60,6 +62,15 @@ export const store = reactive({
 
 // 旧收藏迁移：原「拨测」已并入拨测管理；「时间日历」现为独立页面，保留原键
 store.favorites = [...new Set(store.favorites.map((key) => (key === 'dial' ? 'dial-management' : key)))];
+// 侧栏分类折叠状态：只保留显式为 true 的布尔项，历史/损坏数据直接丢弃
+const rawNavCollapsed = store.navCollapsedGroups;
+const cleanNavCollapsed = {};
+if (rawNavCollapsed && typeof rawNavCollapsed === 'object' && !Array.isArray(rawNavCollapsed)) {
+  Object.entries(rawNavCollapsed).forEach(([title, collapsed]) => {
+    if (collapsed === true) cleanNavCollapsed[title] = true;
+  });
+}
+store.navCollapsedGroups = cleanNavCollapsed;
 // 静默时长只允许三档，历史值损坏时回落到 1 小时
 store.silenceMinutes = [15, 60, 240].includes(Number(store.silenceMinutes)) ? Number(store.silenceMinutes) : 60;
 // 主题仅允许三档，历史值损坏时回落到跟随系统
@@ -73,6 +84,7 @@ store.recent = (Array.isArray(store.recent) ? store.recent : [])
 
 watch(() => store.favorites, (v) => writeLS(LS_KEYS.favorites, v), { deep: true });
 watch(() => store.sidebarCollapsed, (v) => writeLS(LS_KEYS.collapsed, v));
+watch(() => store.navCollapsedGroups, (v) => writeLS(LS_KEYS.navCollapsed, v), { deep: true });
 watch(() => store.taskbarCollapsed, (v) => writeLS(LS_KEYS.taskbar, v));
 watch(() => store.readKeys, (v) => writeLS(LS_KEYS.read, v), { deep: true });
 watch(() => store.alertsOff, (v) => writeLS(LS_KEYS.alertsOff, v));

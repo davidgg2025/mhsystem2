@@ -234,6 +234,7 @@ def build_workbook(targets: list[dict], *, include_instructions: bool = True) ->
         '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
         '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
         '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
         "</styleSheet>"
     )
 
@@ -341,7 +342,7 @@ def _rows_to_payload(table_rows: list[list], row_numbers: list[int]) -> dict:
     for cells, row_no in zip(data_rows, data_numbers):
         item: dict = {}
         errors: list[str] = []
-        for col_idx, key in sorted(mapping.items(), key=lambda kv: kv[1]):
+        for key, col_idx in sorted(mapping.items(), key=lambda kv: kv[1]):
             raw = cells[col_idx] if col_idx < len(cells) else None
             label = COLUMN_BY_KEY[key][1]
             if key in BOOL_KEYS:

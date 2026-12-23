@@ -247,6 +247,20 @@ const App = {
       items: g.keys.map((key) => NAV.find((n) => n.key === key)).filter(Boolean),
     })));
     const favItems = computed(() => store.favorites.map((key) => NAV.find((n) => n.key === key)).filter(Boolean));
+    function isNavGroupCollapsed(title) {
+      return !!store.navCollapsedGroups[title];
+    }
+    function toggleNavGroup(title) {
+      if (store.navCollapsedGroups[title]) delete store.navCollapsedGroups[title];
+      else store.navCollapsedGroups[title] = true;
+    }
+    const GROUP_BY_ROUTE = {};
+    NAV_GROUPS.forEach((g) => g.keys.forEach((key) => { GROUP_BY_ROUTE[key] = g.title; }));
+    // 路由跳到被折叠分组里的页面时自动展开，避免当前页面在侧栏里“消失”
+    watch(() => route.name, (key) => {
+      const title = GROUP_BY_ROUTE[key];
+      if (title && store.navCollapsedGroups[title]) delete store.navCollapsedGroups[title];
+    }, { immediate: true });
     const stressRunning = computed(() => !!(running.value && running.value.stress && running.value.stress.active));
     const planRunningCount = computed(() => {
       const plans = (running.value && running.value.plans) || {};
@@ -515,6 +529,7 @@ const App = {
       navGroups, favItems, route, timeInfo, health, healthy, clock, refreshing, currentView, meta, currentGroup,
       slotChipClass, nextSwitchText, running, runningCount, monitorCount, runningHash, isNavRunning, go, refreshView, themeTitle, cycleTheme,
       store, isFavorite, toggleFavorite, openPalette, paletteItems, searchRecords, runPaletteItem, skipToContent,
+      isNavGroupCollapsed, toggleNavGroup,
     };
   },
   template: `
@@ -549,17 +564,27 @@ const App = {
       </template>
 
       <template v-for="(g, gi) in navGroups" :key="g.title">
-        <div class="nav-group-title" :class="{ 'nav-group-title-gap': gi > 0 || favItems.length }">{{ g.title }}</div>
-        <nav class="nav">
-          <div v-for="n in g.items" :key="n.key" class="nav-item" :class="{ active: route.name === n.key, running: isNavRunning(n), fav: isFavorite(n.key) }"
-               :title="n.label" role="button" tabindex="0" :aria-current="route.name === n.key ? 'page' : null"
-               @click="go(n.key)" @keydown.enter="go(n.key)" @keydown.space.prevent="go(n.key)">
-            <span v-html="n.icon"></span>
-            <span class="nav-label">{{ n.label }}</span>
-            <span class="nav-star" :title="isFavorite(n.key) ? '取消收藏' : '收藏到顶部'" @click.stop="toggleFavorite(n.key)">{{ isFavorite(n.key) ? '★' : '☆' }}</span>
-            <span class="nav-dot"></span>
-          </div>
-        </nav>
+        <button type="button" class="nav-group-title"
+          :class="{ 'nav-group-title-gap': gi > 0 || favItems.length, 'is-collapsed': isNavGroupCollapsed(g.title), 'has-active': g.items.some((n) => route.name === n.key) }"
+          :aria-expanded="!isNavGroupCollapsed(g.title)"
+          :title="isNavGroupCollapsed(g.title) ? '展开' + g.title + '分组' : '收起' + g.title + '分组'"
+          @click="toggleNavGroup(g.title)">
+          <span class="nav-group-caret" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+          <span class="nav-group-name">{{ g.title }}</span>
+          <span v-if="isNavGroupCollapsed(g.title)" class="nav-group-count">{{ g.items.length }}</span>
+        </button>
+        <div class="nav-group-body" :class="{ 'is-collapsed': isNavGroupCollapsed(g.title) }">
+          <nav class="nav">
+            <div v-for="n in g.items" :key="n.key" class="nav-item" :class="{ active: route.name === n.key, running: isNavRunning(n), fav: isFavorite(n.key) }"
+                 :title="n.label" role="button" tabindex="0" :aria-current="route.name === n.key ? 'page' : null"
+                 @click="go(n.key)" @keydown.enter="go(n.key)" @keydown.space.prevent="go(n.key)">
+              <span v-html="n.icon"></span>
+              <span class="nav-label">{{ n.label }}</span>
+              <span class="nav-star" :title="isFavorite(n.key) ? '取消收藏' : '收藏到顶部'" @click.stop="toggleFavorite(n.key)">{{ isFavorite(n.key) ? '★' : '☆' }}</span>
+              <span class="nav-dot"></span>
+            </div>
+          </nav>
+        </div>
       </template>
       <div class="sidebar-footer">
         <div class="sidebar-pill" role="button" tabindex="0" title="查看健康监测中心"

@@ -715,6 +715,8 @@ class TargetService:
         for idx, item in enumerate(items):
             name = str(item.get("name", "") if isinstance(item, dict) else "")
             try:
+                if isinstance(item, dict) and item.get("_table_error"):
+                    raise bad_request(str(item["_table_error"]), "INVALID_TARGET")
                 normalized = await self._normalize(item, None, check_name=False)
                 identity = (normalized["base_url"], normalized["model"])
                 duplicate_in_file = normalized["name"] in seen_names or identity in seen_identities
@@ -774,6 +776,8 @@ class TargetService:
         seen_identities: set[tuple] = set()
         for idx, item in enumerate(items):
             try:
+                if isinstance(item, dict) and item.get("_table_error"):
+                    raise bad_request(str(item["_table_error"]), "INVALID_TARGET")
                 normalized = await self._normalize(item, None, check_name=False)
                 if normalized["name"] in seen_names or (normalized["base_url"], normalized["model"]) in seen_identities:
                     raise bad_request("导入文件内存在重复目标（名称或 Base URL+模型名重复）", "DUPLICATE_IN_FILE")

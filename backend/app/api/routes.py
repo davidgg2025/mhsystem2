@@ -9,13 +9,14 @@ import time
 import uuid
 from datetime import timedelta
 
-from fastapi import APIRouter, Body, File, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, File, Form, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from ..core.config import APP_ID
 from ..core.errors import AppError, bad_request, not_found
 from ..core.security import origin_allowed
 from ..core.timeutil import now_iso, now_local
+from ..services import target_table
 from ..services.backup import list_backups, manual_backup
 from ..services.report import build_comparison, compare_diagnostic_points, write_stress_report
 from ..db.migrations import current_schema_version
@@ -309,9 +310,20 @@ async def create_target(request: Request, payload: dict = Body(...)):
 async def export_targets(request: Request, payload: dict = Body(default={})):
     st = _st(request)
     include_key = bool(payload.get("include_api_key"))
+    fmt = str(payload.get("format") or "json").strip().lower()
+    if fmt not in ("json", "xlsx"):
+        raise bad_request("导出格式仅支持 xlsx 或 json", "INVALID_EXPORT_FORMAT")
     data = await st.target_service.export_targets(include_key)
     stamp = now_local().strftime("%Y%m%d-%H%M%S")
-    filename = f"targets-{stamp}{'-with-keys' if include_key else ''}.json"
+    suffix = "-with-keys" if include_key else ""
+    if fmt == "xlsx":
+        blob = await asyncio.to_thread(target_table.export_xlsx, data)
+        return Response(
+            content=blob,
+            media_type=target_table.XLSX_MEDIA_TYPE,
+            headers={"Content-Disposition": f'attachment; filename="targets-{stamp}{suffix}.xlsx"'},
+        )
+    filename = f"targets-{stamp}{suffix}.json"
     return JSONResponse(
         content=data,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -319,8 +331,18 @@ async def export_targets(request: Request, payload: dict = Body(default={})):
 
 
 @router.get("/targets/import/template")
-async def import_template(request: Request):
+async def import_template(request: Request, fmt: str = Query("json", alias="format")):
     data = _st(request).target_service.template()
+    fmt = str(fmt or "json").strip().lower()
+    if fmt == "xlsx":
+        blob = await asyncio.to_thread(target_table.template_xlsx, data)
+        return Response(
+            content=blob,
+            media_type=target_table.XLSX_MEDIA_TYPE,
+            headers={"Content-Disposition": 'attachment; filename="targets-template.xlsx"'},
+        )
+    if fmt != "json":
+        raise bad_request("模板格式仅支持 xlsx 或 json", "INVALID_EXPORT_FORMAT")
     return JSONResponse(
         content=data,
         headers={"Content-Disposition": 'attachment; filename="targets-template.json"'},
@@ -336,6 +358,24 @@ async def import_preview(request: Request, payload: dict = Body(...)):
 async def import_commit(request: Request, payload: dict = Body(...)):
     strategy = str(payload.get("conflict_strategy") or "skip")
     return await _st(request).target_service.commit_import(payload, strategy)
+
+
+@router.post("/targets/import/table/preview")
+async def import_table_preview(request: Request, file: UploadFile = File(...)):
+    raw = await file.read(target_table.MAX_BYTES + 1)
+    payload = await asyncio.to_thread(target_table.parse_table, raw, file.filename or "")
+    return await _st(request).target_service.preview_import(payload)
+
+
+@router.post("/targets/import/table/commit")
+async def import_table_commit(
+    request: Request,
+    file: UploadFile = File(...),
+    conflict_strategy: str = Form("skip"),
+):
+    raw = await file.read(target_table.MAX_BYTES + 1)
+    payload = await asyncio.to_thread(target_table.parse_table, raw, file.filename or "")
+    return await _st(request).target_service.commit_import(payload, str(conflict_strategy or "skip"))
 
 
 @router.get("/targets/{target_id}")
