@@ -53,7 +53,7 @@
 | `frontend/dist` | Vue 3（全局构建）+ ESM 模块页面，无构建步骤；主题与布局集中在 `styles.css`（Midnight Instrument 设计变量见 `:root`，末尾追加「设计系统 v2」与 P0 增量层）；P0 页面包括 `views/Incidents.js`、`views/Onboarding.js`、`views/Telemetry.js` 与角色化 `views/Dashboard.js`；`views/Calendar.js` 为独立时间日历页（`#/calendar`），`views/CalendarPlans.js` 只负责拨测计划 | 所有写请求通过 `js/api.js` 自动附带令牌头；静态资源（JS/CSS）由 `FreshScriptMiddleware` 返回 `Cache-Control: no-store` 并丢弃 `If-None-Match`/`If-Modified-Since`（保证每次都是完整体，页面刷新即用新代码；本机文件小，代价可忽略），`/vendor/` 下的第三方库为例外（约 1.2MB 且不随业务变更，仍 `no-cache` + ETag 校验可回 304），其余静态资源仍 `no-cache`（按 ETag 校验），`index.html` 为 `no-store`；视图状态（筛选、时间范围、页码、正在查看的异常）用 `history.replaceState` 同步到 hash 查询串（如 `#/incidents?deteriorating=1&severity=critical&offset=20&id=<异常编号>`、`#/monitor?days=30`），刷新/收藏可还原，且不使用 `location.hash` 赋值以避免路由重挂载；新增模板请复用既有 class 或补充对应响应式样式 |
 | `frontend/dist/js/ui.js` | 设计系统 v2 组件：`statusTone` / `StBadge` / `Kpi` / `PageHead` / `SectionHead` / `FilterBar` / `Callout` / `Drawer` / `GlossaryDrawer` | 状态语义色全站统一（健康/亚健康/异常/离线/运行中/未知），与托盘、通知共用同一套词 |
 | `frontend/dist/js/shell.js` | `CommandPalette` / `NotificationCenter` / `TaskBar` / `deriveNotifications` / `refreshNotifications` | 通知与托盘告警同源；`deriveNotifications` 为纯函数，只读接口失败时静默降级 |
-| `frontend/dist/js/store.js` | 全局状态：toast、收藏、通知已读、外壳开关（localStorage 持久化） | localStorage 不可用时仅影响持久化，不影响功能 |
+| `frontend/dist/js/store.js` | 全局状态：toast、收藏、通知已读、外壳开关、外观主题（localStorage 持久化，主题键 `mh.theme`） | localStorage 不可用时仅影响持久化，不影响功能 |
 | `backend/app/tray.py` | Windows 系统托盘：状态映射、告警判定与去重、图标绘制、菜单规格、轮询与动作分发、降级判定 | 托盘线程只做 HTTP 调用与菜单动作，**不得直接操作 asyncio 对象**；写请求令牌仅从进程内 provider 读取，不落盘、不打印；非 Windows / 无桌面 / 依赖缺失 / `PLATFORM_NO_TRAY=1` 时整体降级 |
 | `tests/` | pytest（`asyncio_mode=auto`），使用 `TestClient` 与临时数据目录；`frontend_smoke.mjs` 使用本地静态服务、API 桩与系统 Chromium CDP；`test_frontend_routes.py` 做前端契约静态检查（前端调用路径必须命中后端路由；禁止控件同时挂 `v-model` 与 `@change`——Vue 3 里 `@change` 先于 `v-model` 写回执行，会让处理函数读到旧值） | 测试不依赖真实 vLLM；真实服务联调用本机部署；前端冒烟不得引入第三方 npm 依赖；筛选控件只用 `v-model` + `watch` 触发查询 |
 
@@ -158,9 +158,9 @@ curl -s http://127.0.0.1:8765/api/health
 
 - **唯一依据**：项目根目录 `DESIGN.md`（Linear 品牌设计系统，英文原版）。新增/修改界面必须先读它，颜色、字阶、圆角、间距、深度一律取自该文件，**不得自造 token**。
 - **落地位置**：`frontend/dist/styles.css` 末尾的「Linear 基线层」覆盖 `:root` 令牌与关键表面；页面只允许使用令牌与既有 class，不要写行内色值。
-- **硬规则**：浅色主题（`--bg: #f7f8f8`）；单一强调色 `#5e6ad2` 仅用于主操作与激活态；字重只有 400/500/600（不用 700）；标题负字距；圆角 2/4/6/8/12；深度靠 1px 细线与背景亮度阶梯，**不用渐变、内发光、装饰性阴影**；所有数字 `tabular-nums`。
+- **硬规则**：浅色主题（`--bg: #f7f8f8`）为默认；支持浅色/深色/跟随系统三档外观（默认跟随系统，`mh.theme` 本地持久化，首屏前内联脚本避免闪白，顶栏按钮循环切换）；深色令牌见 `:root[data-theme="dark"]`；单一强调色 `#5e6ad2` 仅用于主操作与激活态；字重只有 400/500/600（不用 700）；标题负字距；圆角 2/4/6/8/12；深度靠 1px 细线与背景亮度阶梯，**不用渐变、内发光、装饰性阴影**；所有数字 `tabular-nums`。
 - **布局契约**：每页固定五段（顶栏 → 一行标题条含主操作 → 4 张 KPI 结论区 → 12 栏主 8 副 4 → 明细折叠）；顶栏不重复页面标题（`app.js` 已移除 `.topbar-title`）；导航五组：总览（工作台/模型目标/模型体验）/ 拨测（拨测总览/拨测任务/拨测告警/拨测设置）/ 压测（压测总览/压测任务/压测对比/压测设置）/ 监测（监测总览/监测告警/监测设置）/ 系统（运营报告/时间日历/系统设置）；2026-12-23 起按模块解耦重构，旧 `#/incidents` 保留为兼容的全局告警中心（侧栏不展示）。
-- **已知缺口**：Inter Variable 字体未随包分发（离线），当前用系统字体栈近似；深色主题未做（令牌结构已预留）。
+- **已知缺口**：Inter Variable 字体未随包分发（离线），当前用系统字体栈近似。
 
 ## 运营工作台改版 + 系统托盘（2026-12-20）
 

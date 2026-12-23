@@ -15,23 +15,67 @@ function chartFont() {
   }
 }
 
+// 图表 Canvas 无法解析 CSS 变量：在渲染前按当前主题映射硬编码色值
+const CHART_DARK_COLORS = {
+  '#eef2f7': 'rgba(255,255,255,.09)',
+  '#efeff0': 'rgba(255,255,255,.09)',
+  '#e3e4e6': 'rgba(255,255,255,.15)',
+  '#e2e8f0': 'rgba(255,255,255,.16)',
+  '#94a3b8': '#9fb0c6',
+  '#64748b': '#a9b6c8',
+  '#6e737c': '#a9b6c8',
+  '#5d6f87': '#b3bece',
+  '#cbd5e1': 'rgba(255,255,255,.22)',
+  '#2563eb': '#60a5fa',
+  '#0d9488': '#2dd4bf',
+  '#15803d': '#4ade80',
+  '#b45309': '#fbbf24',
+  '#f59e0b': '#fbbf24',
+  '#7c3aed': '#a78bfa',
+  '#0ea5e9': '#38bdf8',
+  '#5e6ad2': '#818cf8',
+  '#dc2626': '#f87171',
+  '#d97706': '#fbbf24',
+  '#16a34a': '#4ade80',
+};
+function isDarkTheme() {
+  return document.documentElement.dataset.theme === 'dark';
+}
+function tintForTheme(value) {
+  if (typeof value === 'string') {
+    let out = value;
+    Object.keys(CHART_DARK_COLORS).forEach((k) => { if (out.includes(k)) out = out.split(k).join(CHART_DARK_COLORS[k]); });
+    return out;
+  }
+  if (Array.isArray(value)) return value.map(tintForTheme);
+  if (value && typeof value === 'object') {
+    const out = {};
+    Object.keys(value).forEach((k) => { out[k] = tintForTheme(value[k]); });
+    return out;
+  }
+  return value;
+}
+
 function withChartDefaults(opt) {
   if (!opt) return opt;
   const font = chartFont();
+  const dark = isDarkTheme();
   const baseTooltip = {
-    backgroundColor: 'rgba(11, 24, 43, .96)',
-    borderColor: 'rgba(148, 197, 255, .18)',
+    backgroundColor: dark ? 'rgba(17, 20, 27, .97)' : 'rgba(11, 24, 43, .96)',
+    borderColor: dark ? 'rgba(255, 255, 255, .14)' : 'rgba(148, 197, 255, .18)',
     borderWidth: 1,
     padding: [9, 12],
     confine: true,
     textStyle: { color: '#eef4fb', fontSize: 12 },
     extraCssText: 'border-radius:10px;box-shadow:0 16px 36px -12px rgba(0,0,0,.5);',
   };
-  const merged = { textStyle: { fontFamily: font, color: '#5d6f87' }, animationDuration: 420, animationDurationUpdate: 280, ...opt };
-  merged.textStyle = { fontFamily: font, color: '#5d6f87', ...(opt.textStyle || {}) };
-  merged.tooltip = Array.isArray(opt.tooltip)
-    ? opt.tooltip
-    : { ...baseTooltip, ...(opt.tooltip || {}), textStyle: { ...baseTooltip.textStyle, ...((opt.tooltip && opt.tooltip.textStyle) || {}) } };
+  const input = dark ? tintForTheme(opt) : opt;
+  const textColor = dark ? '#b3bece' : '#5d6f87';
+  const merged = { textStyle: { fontFamily: font, color: textColor }, animationDuration: 420, animationDurationUpdate: 280, ...input };
+  merged.textStyle = { fontFamily: font, color: textColor, ...(input.textStyle || {}) };
+  merged.tooltip = Array.isArray(input.tooltip)
+    ? input.tooltip
+    : { ...baseTooltip, ...(input.tooltip || {}), textStyle: { ...baseTooltip.textStyle, ...((input.tooltip && input.tooltip.textStyle) || {}) } };
   return merged;
 }
 
@@ -174,6 +218,7 @@ export const ChartBox = {
       }
     });
     watch(() => props.option, () => nextTick(render), { deep: true });
+    watch(() => store.themeEffective, () => nextTick(render));
     onBeforeUnmount(() => {
       window.removeEventListener('resize', resize);
       if (ro) ro.disconnect();
