@@ -316,7 +316,7 @@ export const OperationsView = {
             <button class="btn btn-sm btn-ghost" @click="exportReport(30, 'html')" title="导出近 30 天运营月报 HTML，并自动归档到数据目录 reports">导出月报</button>
           </template>
         </SectionHead>
-        <div class="kpi-grid mb12">
+        <div class="kpi-grid kpi-grid-embed mb12">
           <Kpi label="可用性" :value="opsSummary.availability === null ? null : fmtNum(opsSummary.availability, 2)" unit="%"
             :tone="opsSummary.availability === null ? '' : (opsSummary.availability >= 99 ? 'ok' : (opsSummary.availability >= 90 ? 'warn' : 'bad'))"
             tip="监测样本口径：健康/亚健康计为可用；异常/离线计为不可用；学习中样本不计入。"

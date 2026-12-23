@@ -1029,8 +1029,6 @@ export const StressView = {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    function go(hash) { window.location.hash = hash; }
-
     function toggleImage(id) {
       const idx = form.image_ids.indexOf(id);
       if (idx >= 0) form.image_ids.splice(idx, 1);
@@ -1242,15 +1240,13 @@ export const StressView = {
       errorText,
       detailLoading, detailError, reloadDetail, badgeStatus, errorRows, errorTotal, liveKpis, detailKpis, groupKpis,
       matrixRows, conclusionText, errorTypeLabel, loadError, loadAll,
-      runPreview, removeSpec, restoreSpecs, go,
+      runPreview, removeSpec, restoreSpecs,
     };
   },
   template: `
   <div class="fade-in">
     <PageHead title="压测任务" desc="先给结论与关键指标，再给依据与明细。单任务用于验证连通性与单点性能；参数矩阵（任务组）用于容量评估并给出推荐并发。">
       <template #actions>
-        <button class="btn btn-sm btn-ghost" @click="go('#/stress-compare')">对比分析</button>
-        <button class="btn btn-sm btn-ghost" @click="go('#/stress-settings')">压测设置</button>
         <StBadge :status="timeInfo ? 'ok' : 'unknown'" :label="timeInfo ? ('时段：' + timeInfo.time_slot) : '时段：未提供'" />
         <StBadge :status="phase === 'running' ? 'running' : 'idle'" :label="phase === 'running' ? '任务运行中' : '空闲'" />
         <StBadge :status="wsReady ? 'ok' : 'warn'" :label="wsReady ? '实时通道已连接' : '轮询降级（2 秒）'" />

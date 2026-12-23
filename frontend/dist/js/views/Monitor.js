@@ -869,8 +869,6 @@ export const MonitorView = {
       <template #actions>
         <StBadge :status="status && status.running ? 'running' : 'offline'" :label="status && status.running ? '监测运行中' : '监测已停止'" />
         <StBadge :status="status && status.in_active_window ? 'ok' : 'unknown'" :label="status && status.in_active_window ? '活跃时段内' : '活跃时段外'" />
-        <button class="btn btn-sm btn-ghost" @click="go('#/monitor-alerts')">监测告警</button>
-        <button class="btn btn-sm btn-ghost" @click="go('#/monitor-settings')">监测设置</button>
         <button class="btn btn-sm" @click="saveConfig" :disabled="savingCfg">
           <span v-if="savingCfg" class="spinner"></span>保存配置
         </button>

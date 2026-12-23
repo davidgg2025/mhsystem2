@@ -688,7 +688,6 @@ export const TargetsView = {
       <template #actions>
         <button class="btn" @click="openImport">导入表格</button>
         <button class="btn" @click="openExport">导出表格</button>
-        <button class="btn btn-ghost" @click="downloadTemplate">下载模板</button>
         <button class="btn btn-primary" @click="openCreate(false)">＋ 新增目标</button>
       </template>
     </PageHead>
@@ -727,7 +726,7 @@ export const TargetsView = {
         </template>
       </SectionHead>
 
-      <FilterBar>
+      <FilterBar class="filter-embed">
         <span class="filter-label">筛选</span>
         <input class="input filter-grow" v-model="keyword" placeholder="搜索目标名称、模型名或地址" />
         <select class="input" v-model="statusFilter" aria-label="按拨测状态筛选目标">
@@ -1110,9 +1109,12 @@ export const TargetsView = {
       <div v-if="importModal.step === 'input'">
         <div class="form-row mb12">
           <label>选择表格文件</label>
-          <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" @change="onImportFile" />
-          <span class="form-hint" v-if="importModal.fileName">已选择：{{ importModal.fileName }}</span>
-          <span class="form-hint" v-else>支持 Excel（.xlsx）与 CSV；还没有文件？<a href="javascript:void(0)" @click="downloadTemplate">下载示例模板</a> 对照填写。</span>
+          <label class="file-picker">
+            <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" @change="onImportFile" aria-label="选择要导入的 Excel 或 CSV 文件" />
+            <span class="btn btn-sm file-picker-btn" aria-hidden="true">选择文件</span>
+            <span class="file-picker-name" :class="{ 'is-empty': !importModal.fileName }">{{ importModal.fileName || '未选择文件（支持 .xlsx / .csv）' }}</span>
+          </label>
+          <span class="form-hint">还没有文件？<a href="javascript:void(0)" @click="downloadTemplate">下载示例模板</a> 对照填写。</span>
         </div>
         <Callout v-if="importModal.error" tone="bad" title="导入文件无法解析">{{ importModal.error }}</Callout>
       </div>

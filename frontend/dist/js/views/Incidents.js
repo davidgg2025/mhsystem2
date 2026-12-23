@@ -998,15 +998,13 @@ export const IncidentsView = {
       </template>
     </PageHead>
 
-    <div class="kpi-grid mb16">
+    <div class="kpi-grid kpi-grid-3 mb16">
       <Kpi label="待处理" :value="loading ? null : statusCounts.open" unit="个" :tone="statusCounts.open > 0 ? 'bad' : 'ok'"
         tip="最近 200 条异常中状态为「待处理」的数量。" :sub="'样本 ' + statusCounts.total + ' 条'" />
       <Kpi label="处理中" :value="loading ? null : statusCounts.in_progress" unit="个" tone=""
         tip="已被认领并处于处理中的异常数量。" sub="含已确认后进入处理流程的异常" />
       <Kpi label="已静默" :value="loading ? null : statusCounts.silenced" unit="个" tone=""
         tip="处于静默期内、暂不告警的异常数量。" sub="静默到期后自动恢复告警" />
-      <Kpi label="当前页结果" :value="loading ? null : visibleItems.length" unit="条" tone=""
-        tip="当前筛选条件下本页返回的异常条数；分页由服务端 limit/offset 控制。" :sub="'共 ' + total + ' 条 · 每页 ' + filters.limit" />
     </div>
 
     <div class="card card-pad">
@@ -1016,7 +1014,7 @@ export const IncidentsView = {
         </template>
       </SectionHead>
 
-      <FilterBar>
+      <FilterBar class="filter-embed">
         <span class="filter-label">筛选</span>
         <select class="input" v-model="filters.status" aria-label="按状态筛选异常">
           <option v-for="o in STATUS_OPTIONS" :key="'s-' + o.v" :value="o.v">{{ o.label }}</option>

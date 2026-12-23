@@ -285,8 +285,6 @@ export const StressCompareView = {
   <div class="fade-in stress-compare-page">
     <PageHead title="压测对比" desc="勾选 2–4 个压测任务，自动对齐配置差异、对比关键指标并给出结论；支持复制结论与导出 CSV。">
       <template #actions>
-        <button class="btn btn-ghost" @click="go('#/stress')">发起压测</button>
-        <button class="btn btn-ghost" @click="go('#/stress-settings')">对比阈值</button>
         <button class="btn" @click="loadTasks" :disabled="loading">刷新任务</button>
         <button class="btn" @click="copyCompare" :disabled="!compare.data">复制结论</button>
         <button class="btn btn-primary" @click="exportCompareCsv" :disabled="!compare.data">导出 CSV</button>

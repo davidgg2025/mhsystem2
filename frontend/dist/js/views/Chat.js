@@ -584,7 +584,7 @@ export const ChatView = {
         <aside class="card chat-ledger" v-if="showSessions" aria-label="会话历史">
           <div class="chat-panel-head">
             <div>
-              <div class="chat-eyebrow">TRANSCRIPT LOG</div>
+              <div class="chat-eyebrow">会话记录</div>
               <div class="chat-panel-title">会话历史</div>
             </div>
             <span class="chat-count">{{ sessions.length }} 个会话</span>
@@ -651,22 +651,18 @@ export const ChatView = {
               <div class="chat-empty-emblem" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M9 11h6M9 14h4"/></svg>
               </div>
-              <div class="chat-empty-kicker">READY WHEN YOU ARE</div>
               <div class="chat-empty-title">开始与模型对话</div>
-              <div class="chat-empty-desc">输入文本，或附加一张图片（jpg / png / webp / bmp）一起提问；支持流式输出与逐轮指标。</div>
+              <div class="chat-empty-desc">输入文本或附加一张图片（jpg / png / webp / bmp），支持流式输出与逐轮指标。</div>
               <div class="chat-quick-prompts">
                 <button type="button" class="chat-prompt" @click="usePrompt('用三句话解释 KV Cache 对推理延迟的影响')">
-                  <span class="chat-prompt-tag">缓存 · 延迟</span>
                   <span class="chat-prompt-text">用三句话解释 KV Cache 对推理延迟的影响</span>
                   <span class="chat-prompt-arrow" aria-hidden="true">↗</span>
                 </button>
                 <button type="button" class="chat-prompt" @click="usePrompt('如何判断一次压测已经达到模型的稳定吞吐？')">
-                  <span class="chat-prompt-tag">压测 · 吞吐</span>
                   <span class="chat-prompt-text">如何判断一次压测已经达到模型的稳定吞吐？</span>
                   <span class="chat-prompt-arrow" aria-hidden="true">↗</span>
                 </button>
                 <button type="button" class="chat-prompt" @click="usePrompt('请给出一份推理服务上线前的健康检查清单')">
-                  <span class="chat-prompt-tag">上线 · 检查</span>
                   <span class="chat-prompt-text">请给出一份推理服务上线前的健康检查清单</span>
                   <span class="chat-prompt-arrow" aria-hidden="true">↗</span>
                 </button>
@@ -743,7 +739,7 @@ export const ChatView = {
         <aside class="card chat-telemetry" v-if="showMetrics" aria-label="逐轮指标">
           <div class="chat-panel-head">
             <div>
-              <div class="chat-eyebrow">LIVE TELEMETRY</div>
+              <div class="chat-eyebrow">实时遥测</div>
               <div class="chat-panel-title">逐轮指标</div>
             </div>
             <span class="chat-live-pill" :class="{ 'is-live': sending }">{{ sending ? '采样中' : turnRows.length + ' 轮' }}</span>

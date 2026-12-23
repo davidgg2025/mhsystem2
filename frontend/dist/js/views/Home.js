@@ -141,16 +141,11 @@ export const HomeView = {
   },
   template: `
   <div class="fade-in home-page">
-    <PageHead title="工作台" desc="模型健康管理系统：拨测、压测、监测三条链路相互独立，各自拥有总览、告警与历史查询。">
-      <template #actions>
-        <button class="btn" @click="go('#/targets')">管理模型目标</button>
-        <button class="btn btn-primary" @click="go('#/dial-management')">发起拨测</button>
-      </template>
-    </PageHead>
+    <PageHead title="工作台" desc="模型健康管理系统：拨测、压测、监测三条链路相互独立，各自拥有总览、告警与历史查询。" />
 
     <section class="home-hero">
       <div class="home-hero-main">
-        <div class="home-hero-kicker">LLM OPS WORKBENCH</div>
+        <div class="home-hero-kicker">本地模型健康工作台</div>
         <div class="home-hero-title">让每一次模型调用，都有据可查</div>
         <p class="home-hero-desc">统一登记 vLLM、SGLang、Ollama、OpenAI、DeepSeek 等 OpenAI 兼容推理服务，在一个本地工作台完成连通性拨测、容量压测与常态健康监测。</p>
         <div class="home-hero-actions">

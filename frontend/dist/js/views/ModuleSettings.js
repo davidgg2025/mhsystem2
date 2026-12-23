@@ -302,22 +302,18 @@ function createModuleSettings(moduleKey) {
         if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
 
-      function go(hash) { window.location.hash = hash; }
-
       const targetOptions = computed(() => targets.value.map((t) => ({ id: t.id, name: t.name || t.id, model: t.model || '' })));
 
       return {
         meta, WEEKDAYS, loading, loadError, saving, form, templates, templateForm, pendingTemplate,
         targets, targetOptions, activeSection, load, save, saveTemplate, confirmDeleteTemplate,
-        jumpSection, toggleMonitorTarget, toggleWorkday, go, metricHelp,
+        jumpSection, toggleMonitorTarget, toggleWorkday, metricHelp,
       };
     },
     template: `
   <div class="fade-in settings-page module-settings-page" :class="'module-settings-' + meta.title">
     <PageHead :title="meta.title" :desc="meta.desc">
       <template #actions>
-        <button class="btn btn-ghost" @click="go(meta.overviewHash)">{{ meta.overviewLabel }}</button>
-        <button class="btn btn-ghost" @click="go(meta.alertHash)">{{ meta.alertLabel }}</button>
         <button class="btn" @click="load" :disabled="saving || loading">重新加载</button>
         <button class="btn btn-primary" @click="save" :disabled="saving || loading">
           <span v-if="saving" class="spinner"></span>{{ saving ? '保存中' : meta.saveLabel }}

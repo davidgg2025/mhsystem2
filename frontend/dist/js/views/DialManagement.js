@@ -18,18 +18,11 @@ export const DialManagementView = {
       window.history.replaceState(null, '', '#/dial-management?' + params.toString());
     }
 
-    function go(hash) { window.location.hash = hash; }
-
-    return { activeTab, setTab, go };
+    return { activeTab, setTab };
   },
   template: `
   <div class="fade-in dial-management">
-    <PageHead title="拨测任务" desc="管理拨测策略与定时计划，按生效时段自动执行；拨测设置与告警同属拨测模块。">
-      <template #actions>
-        <button class="btn btn-sm btn-ghost" @click="go('#/dial-alerts')">拨测告警</button>
-        <button class="btn btn-sm btn-ghost" @click="go('#/dial-settings')">拨测设置</button>
-      </template>
-    </PageHead>
+    <PageHead title="拨测任务" desc="管理拨测策略与定时计划，按生效时段自动执行；拨测设置与告警同属拨测模块。" />
     <div class="page-tabs-bar">
       <div class="segmented page-tabs" role="tablist" aria-label="拨测任务页签">
         <button type="button" role="tab" :aria-selected="activeTab === 'strategies'" :class="{ active: activeTab === 'strategies' }" @click="setTab('strategies')">拨测策略</button>
