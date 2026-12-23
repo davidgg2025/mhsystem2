@@ -8,8 +8,21 @@ import threading
 import time
 import webbrowser
 
-import httpx
-import uvicorn
+try:
+    import httpx
+    import uvicorn
+except ModuleNotFoundError as exc:
+    missing = exc.name or str(exc)
+    print(
+        f"[启动失败] 当前 Python 环境缺少运行依赖：{missing}\n"
+        "请优先在项目根目录双击 start.bat（会自动创建 .venv 并安装依赖）；\n"
+        "或手动执行：\n"
+        "  python -m venv .venv\n"
+        "  .venv\\Scripts\\python.exe -m pip install -r backend\\requirements.txt\n"
+        "  .venv\\Scripts\\python.exe -m app.launch",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 
 from .core.config import APP_ID, AppConfig, StartupError, load_config
 

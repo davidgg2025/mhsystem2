@@ -29,7 +29,9 @@ $env:PYTHONPATH = "$PWD\backend"
 # $env:PLATFORM_NO_BROWSER = "1"
 .\.venv\Scripts\python.exe -m app.launch
 
-# 或直接双击 / 运行启动脚本（自动选择 runtime\python、.venv 或本机 Python）
+# 或直接双击 / 运行启动脚本（自动选择 runtime\python 或 .venv；首次会自动创建 .venv
+# 并安装 backend\requirements.txt，之后直接启动；若不用脚本而直接执行 python -m app.launch，
+# 请确认当前 Python 已安装上述依赖）
 .\start.bat
 
 # 停止平台（按端口与 python -m app.launch 进程结束，避免误杀其他程序；也可前台 Ctrl+C）
