@@ -66,8 +66,6 @@ export const HomeView = {
       targets: [],
       monitor: [],
       incidentsTotal: 0,
-      dialsTotal: 0,
-      lastDial: null,
       stressTotal: 0,
       lastStress: null,
       openEvents: 0,
@@ -76,24 +74,20 @@ export const HomeView = {
     async function load() {
       loading.value = true;
       // 各模块接口互不依赖：任一失败只降级对应数字，不影响整页
-      const [t, mo, inc, dials, stress] = await Promise.allSettled([
+      const [t, mo, inc, stress] = await Promise.allSettled([
         api.get('/api/targets'),
         api.get('/api/monitor/overview'),
         api.get('/api/incidents?status=open&limit=1'),
-        api.get('/api/dials?limit=1&view=summary'),
         api.get('/api/stress/tasks?limit=1'),
       ]);
       const targets = t.status === 'fulfilled' ? asList(t.value) : [];
       const monitor = mo.status === 'fulfilled' ? asList(mo.value) : [];
       const incRes = inc.status === 'fulfilled' ? inc.value : null;
-      const dialRes = dials.status === 'fulfilled' ? dials.value : null;
       const stressRes = stress.status === 'fulfilled' ? stress.value : null;
       data.value = {
         targets,
         monitor,
         incidentsTotal: (incRes && typeof incRes.total === 'number') ? incRes.total : asList(incRes).length,
-        dialsTotal: (dialRes && typeof dialRes.total === 'number') ? dialRes.total : asList(dialRes).length,
-        lastDial: dialRes ? asList(dialRes)[0] || null : null,
         stressTotal: (stressRes && typeof stressRes.total === 'number') ? stressRes.total : asList(stressRes).length,
         lastStress: stressRes ? asList(stressRes)[0] || null : null,
         openEvents: monitor.reduce((acc, item) => acc + ((item.open_events || []).length), 0),
@@ -120,16 +114,8 @@ export const HomeView = {
         degraded,
         openEvents: d.openEvents,
         openIncidents: d.incidentsTotal,
-        dialsTotal: d.dialsTotal,
         stressTotal: d.stressTotal,
       };
-    });
-
-    const dialSub = computed(() => {
-      const last = data.value.lastDial;
-      if (!last) return '暂无拨测记录';
-      const when = fmtTime(last.created_at || '');
-      return `${last.target_name || '目标'}${when ? ' · ' + when : ''}`;
     });
 
     const stressSub = computed(() => {
@@ -145,33 +131,12 @@ export const HomeView = {
       return `健康 ${o.healthy} · 待关注 ${o.degraded} · 未监测 ${Math.max(0, o.targets - o.monitored)}`;
     });
 
-    const incidentSub = computed(() => {
-      const o = overview.value;
-      return o.openIncidents ? `监测未闭环事件 ${o.openEvents} 条` : `监测未闭环事件 ${o.openEvents} 条`;
-    });
-
-    const moduleMeta = computed(() => ({
-      dial: {
-        stat: data.value.dialsTotal,
-        unit: '条拨测记录',
-        hint: dialSub.value,
-      },
-      stress: {
-        stat: data.value.stressTotal,
-        unit: '个压测任务',
-        hint: stressSub.value,
-      },
-      monitor: {
-        stat: overview.value.monitored,
-        unit: '个目标监测中',
-        hint: monitorSub.value,
-      },
-    }));
+    const incidentSub = computed(() => `监测未闭环事件 ${overview.value.openEvents} 条`);
 
     const go = (hash) => { window.location.hash = hash; };
 
     return {
-      MODULES, QUICK_LINKS, loading, data, overview, dialSub, stressSub, monitorSub, incidentSub, moduleMeta, go,
+      MODULES, QUICK_LINKS, loading, overview, stressSub, monitorSub, incidentSub, go,
     };
   },
   template: `
@@ -196,20 +161,6 @@ export const HomeView = {
       </div>
       <div class="home-hero-side">
         <div class="home-hero-chip"><span class="pulse-dot"></span>数据仅保存在本机</div>
-        <div class="home-hero-metrics">
-          <div class="home-hero-metric">
-            <span class="home-hero-metric-label">模型目标</span>
-            <span class="home-hero-metric-value">{{ loading ? '—' : overview.targets }}</span>
-          </div>
-          <div class="home-hero-metric">
-            <span class="home-hero-metric-label">监测中</span>
-            <span class="home-hero-metric-value">{{ loading ? '—' : overview.monitored }}</span>
-          </div>
-          <div class="home-hero-metric">
-            <span class="home-hero-metric-label">待处理告警</span>
-            <span class="home-hero-metric-value" :class="{ 'is-bad': overview.openIncidents > 0 }">{{ loading ? '—' : overview.openIncidents }}</span>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -272,11 +223,6 @@ export const HomeView = {
             <div class="home-module-title">{{ m.title }}</div>
             <div class="home-module-tagline">{{ m.tagline }}</div>
           </div>
-        </div>
-        <div class="home-module-stat">
-          <span class="home-module-stat-value">{{ loading ? '—' : moduleMeta[m.key].stat }}</span>
-          <span class="home-module-stat-unit">{{ moduleMeta[m.key].unit }}</span>
-          <span class="home-module-stat-hint" :title="moduleMeta[m.key].hint">{{ moduleMeta[m.key].hint }}</span>
         </div>
         <p class="home-module-desc">{{ m.desc }}</p>
         <div class="home-module-actions">

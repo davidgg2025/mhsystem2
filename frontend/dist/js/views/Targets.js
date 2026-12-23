@@ -846,6 +846,11 @@ export const TargetsView = {
           </details>
           </div>
         </div>
+        <button v-if="filtered.length" type="button" class="target-add-tile" @click="openCreate(false)">
+          <span class="target-add-plus" aria-hidden="true">＋</span>
+          <span class="target-add-title">新增目标</span>
+          <span class="target-add-desc">登记另一个 OpenAI 兼容服务，或从表格导入</span>
+        </button>
       </div>
 
       <!-- 列表视图 -->

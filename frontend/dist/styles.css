@@ -10,7 +10,7 @@
   color-scheme: light;
 
   /* 画布与表面：唯一亮度阶梯 */
-  --bg: #f7f8f8;
+  --bg: #f2f3f5;
   --surface: #ffffff;
   --surface-soft: #f3f4f5;
   --surface-2: #ececee;
@@ -205,14 +205,14 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
 
 .nav-group-title {
   display: flex; align-items: center; gap: 7px; width: 100%; margin: 0;
-  font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: 1.6px; color: #6b87a8;
+  font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: 1.6px; color: var(--muted-2);
   padding: 10px 12px 6px; text-transform: uppercase; text-align: left;
   background: none; border: none; cursor: default;
   transition: color .16s var(--ease);
 }
 button.nav-group-title { cursor: pointer; border-radius: 8px; }
-button.nav-group-title:hover { color: #a9c2e0; }
-button.nav-group-title:focus-visible { outline: none; color: #dbeafe; box-shadow: var(--ring); }
+button.nav-group-title:hover { color: var(--ink); }
+button.nav-group-title:focus-visible { outline: none; color: var(--ink); box-shadow: var(--ring); }
 .nav-group-title::after {
   content: ""; flex: 1; height: 1px;
   background: linear-gradient(90deg, rgba(148, 196, 255, .22), rgba(148, 196, 255, 0));
@@ -225,11 +225,11 @@ button.nav-group-title:hover .nav-group-caret { opacity: 1; }
 .nav-group-name { white-space: nowrap; }
 .nav-group-count {
   font-family: var(--mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0;
-  padding: 1px 5px; border-radius: 999px; border: 1px solid rgba(148, 196, 255, .2);
-  background: rgba(148, 196, 255, .07); color: #93aecb; flex-shrink: 0;
+  padding: 1px 5px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-soft); color: var(--muted); flex-shrink: 0;
 }
-.nav-group-title.has-active { color: #9fc8ff; }
-.nav-group-title.has-active .nav-group-caret { opacity: 1; color: #7dd3fc; }
+.nav-group-title.has-active { color: var(--primary); }
+.nav-group-title.has-active .nav-group-caret { opacity: 1; color: var(--primary); }
 .nav-group-title.is-collapsed { padding-bottom: 9px; }
 .sidebar:not(.collapsed) .nav-group-body.is-collapsed { display: none; }
 .nav { display: flex; flex-direction: column; gap: 3px; position: relative; z-index: 1; }
@@ -1882,7 +1882,7 @@ select.input {
 .home-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .home-hero-side {
   display: flex; flex-direction: column; align-items: flex-end; gap: 12px;
-  padding-left: 24px; border-left: 1px solid var(--border-soft); min-width: 236px;
+  padding-left: 24px; border-left: 1px solid var(--border-soft);
 }
 .home-hero-chip {
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px;
@@ -1890,14 +1890,6 @@ select.input {
   color: var(--text-2); font-size: 11.5px; white-space: nowrap;
 }
 .home-hero-chip .pulse-dot { width: 6px; height: 6px; }
-.home-hero-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; }
-.home-hero-metric { display: flex; flex-direction: column; gap: 2px; text-align: right; }
-.home-hero-metric-label { font-size: 11px; color: var(--muted-2); white-space: nowrap; }
-.home-hero-metric-value {
-  font-size: 22px; font-weight: 600; color: var(--ink); line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-.home-hero-metric-value.is-bad { color: var(--danger); }
 
 /* ---------- 工作台 KPI 链接 ---------- */
 .home-kpi-link {
@@ -1937,17 +1929,6 @@ select.input {
 .home-module-icon svg { width: 19px; height: 19px; }
 .home-module-title { font-size: 15px; font-weight: 600; color: var(--ink); letter-spacing: -.01em; }
 .home-module-tagline { font-size: 11.5px; color: var(--muted-2); margin-top: 1px; }
-.home-module-stat {
-  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
-  padding: 10px 12px; border-radius: var(--radius-sm);
-  background: var(--surface-soft); border: 1px solid var(--border-soft);
-}
-.home-module-stat-value { font-size: 20px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.home-module-stat-unit { font-size: 12px; color: var(--muted); }
-.home-module-stat-hint {
-  margin-left: auto; max-width: 60%; font-size: 11.5px; color: var(--muted-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 .home-module-desc { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); flex: 1; }
 .home-module-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
@@ -2005,7 +1986,6 @@ select.input {
 @media (max-width: 980px) {
   .home-hero { grid-template-columns: minmax(0, 1fr); }
   .home-hero-side { align-items: flex-start; padding-left: 0; border-left: 0; border-top: 1px solid var(--border-soft); padding-top: 14px; }
-  .home-hero-metric { text-align: left; }
   .home-module-grid { grid-template-columns: minmax(0, 1fr); }
   .home-steps { grid-template-columns: minmax(0, 1fr); }
 }
@@ -2014,7 +1994,6 @@ select.input {
   .home-hero-title { font-size: 19px; }
   .home-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .provider-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-hero-metrics { gap: 10px; }
 }
 
 /* ============================================================
@@ -2494,3 +2473,53 @@ select.input {
   .chat-empty-emblem::before, .chat-caret, .chat-row, .chat-stream-dot, .chat-live-pill.is-live::before { animation: none; }
   .chat-prompt, .chat-session, .chat-action { transition: none; }
 }
+
+/* ==========================================================================
+   界面细节修正：三列 KPI / 目标网格占位卡 / 监测卡网格 / 对话断线提示条
+   ========================================================================== */
+.kpi-grid.kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1180px) {
+  .kpi-grid.kpi-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .kpi-grid.kpi-grid-3 { grid-template-columns: 1fr; }
+}
+
+.target-add-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 180px; padding: 20px; text-align: center; cursor: pointer;
+  font-family: inherit; color: var(--muted);
+  background: transparent; border: 1px dashed var(--border-strong); border-radius: var(--radius);
+  transition: border-color .16s var(--ease), background .16s var(--ease), color .16s var(--ease);
+}
+.target-add-tile:hover { border-color: var(--primary); background: var(--surface-soft); }
+.target-add-tile:focus-visible { outline: none; border-color: var(--primary); box-shadow: var(--ring); }
+.target-add-plus {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid var(--border-strong); color: var(--muted-2);
+  font-size: 18px; line-height: 1; transition: border-color .16s var(--ease), color .16s var(--ease);
+}
+.target-add-tile:hover .target-add-plus { border-color: var(--primary); color: var(--primary); }
+.target-add-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.target-add-tile:hover .target-add-title { color: var(--primary); }
+.target-add-desc { font-size: 11.5px; color: var(--muted-2); line-height: 1.5; }
+
+.monitor-target-grid { gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
+@media (min-width: 1240px) {
+  .monitor-target-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+}
+
+.chat-offline-bar {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding: 7px 14px; font-size: 12px; line-height: 1.4;
+  color: var(--st-warn); background: var(--st-warn-bg);
+  border-bottom: 1px solid var(--st-warn-line);
+}
+.chat-offline-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.chat-offline-text { flex: 1; min-width: 0; }
+.chat-offline-bar .btn {
+  height: 26px; padding: 0 9px; font-size: 12px; flex-shrink: 0;
+  color: inherit; background: transparent; border-color: currentColor;
+}
+.chat-offline-bar .btn:hover { color: inherit; background: transparent; border-color: currentColor; opacity: .78; }

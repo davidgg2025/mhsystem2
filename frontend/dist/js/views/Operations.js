@@ -299,7 +299,7 @@ export const OperationsView = {
     <div v-if="loading" class="card card-pad"><LoadingBlock :rows="5" /></div>
 
     <template v-else>
-      <div class="kpi-grid mb16">
+      <div class="kpi-grid kpi-grid-3 mb16">
         <Kpi label="可用性" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
           :tone="availability.pct === null ? '' : (availability.pct >= 99 ? 'ok' : (availability.pct >= 90 ? 'warn' : 'bad'))"
           tip="未离线目标数 ÷ 评估目标数。" :sub="availability.total ? (availability.online + ' / ' + availability.total + ' 个目标在线 · 监测中 ' + availability.monitoring) : '暂无评估目标'" />

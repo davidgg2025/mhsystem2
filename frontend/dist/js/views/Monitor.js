@@ -953,7 +953,7 @@ export const MonitorView = {
         </EmptyState>
       </div>
 
-      <div v-else class="grid mb16" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px">
+      <div v-else class="grid monitor-target-grid mb16">
         <div v-for="c in cards" :key="c.id" class="card lift" :style="cardStyle(c)" @click="selectTarget(c.id)">
           <div class="target-card-head">
             <div style="min-width:0">

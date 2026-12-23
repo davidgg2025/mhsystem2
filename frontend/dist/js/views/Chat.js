@@ -580,11 +580,6 @@ export const ChatView = {
       <button class="btn btn-sm mt8" @click="load">重试</button>
     </Callout>
     <template v-else>
-      <Callout v-if="wsState !== 'open'" tone="warn" title="实时通道未连接" class="mb16">
-        <div>流式输出依赖 WebSocket 通道，当前状态：{{ wsStateLabel }}。连接恢复前无法发送消息。</div>
-        <button class="btn btn-sm mt8" @click="reconnectWs">重新连接</button>
-      </Callout>
-
       <div class="grid chat-layout" :class="{ 'with-sessions': showSessions }" :style="{ gridTemplateColumns: layoutColumns }">
         <aside class="card chat-ledger" v-if="showSessions" aria-label="会话历史">
           <div class="chat-panel-head">
@@ -618,6 +613,11 @@ export const ChatView = {
         </aside>
 
         <section class="card chat-main" aria-label="对话区">
+          <div v-if="wsState !== 'open'" class="chat-offline-bar" role="status">
+            <span class="chat-offline-dot" aria-hidden="true"></span>
+            <span class="chat-offline-text">实时通道{{ wsStateLabel }}，连接恢复前无法发送消息</span>
+            <button type="button" class="btn chat-offline-retry" @click="reconnectWs">重新连接</button>
+          </div>
           <header class="chat-console-bar">
             <div class="chat-console-target">
               <label class="chat-field-label" for="chat-target-select">当前目标</label>
