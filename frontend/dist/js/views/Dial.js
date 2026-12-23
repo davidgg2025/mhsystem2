@@ -5,7 +5,7 @@ import { MetricHelp, Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../c
 import { DialResultPanel } from '../components-result.js';
 import { Kpi, PageHead, SectionHead, FilterBar, StBadge, Callout } from '../ui.js';
 import {
-  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtTime, fmtDateTime, hitSourceLabel, metricHelp,
+  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtTime, fmtDateTime, hitSourceLabel, metricHelp, slotBadgeClass,
 } from '../utils.js';
 
 const PRESETS = [
@@ -60,6 +60,8 @@ export const DialView = {
     const strategyError = ref('');
     const strategyKeyword = ref('');
     const activePreset = ref('');
+    const presetSnapshot = ref(null);
+    const advancedOpen = ref(false);
     let pollTimer = null;
 
     const strategyModal = reactive({ open: false, id: '', name: '', description: '', saving: false });
@@ -86,6 +88,63 @@ export const DialView = {
     const inputMaxAllowed = computed(() => (maxModelLen.value ? Math.max(0, maxModelLen.value - Number(form.max_tokens || 0)) : null));
     const contextExceeded = computed(() => inputMaxAllowed.value !== null && Number(form.input_tokens) + Number(form.max_tokens) > maxModelLen.value);
     const selectedImage = computed(() => images.value.find((i) => i.id === form.image_id) || null);
+    const contextUsed = computed(() => Number(form.input_tokens || 0) + Number(form.max_tokens || 0));
+    const contextPctRaw = computed(() => (maxModelLen.value ? (contextUsed.value / maxModelLen.value) * 100 : 0));
+    const contextPctText = computed(() => contextPctRaw.value.toFixed(1));
+    const contextBarWidth = computed(() => Math.min(100, Math.max(0, contextPctRaw.value)).toFixed(1) + '%');
+    const contextTone = computed(() => (contextExceeded.value ? 'bad' : (contextPctRaw.value >= 80 ? 'warn' : 'normal')));
+
+    const timeSlotInfo = computed(() => {
+      const slot = timeInfo.value && timeInfo.value.time_slot;
+      if (!slot) return { text: '时段未知', cls: 'badge-muted', tip: '尚未获取当前时段；手动拨测不受时段限制' };
+      const nonWork = slot === '非工作时段';
+      return {
+        text: nonWork ? '非工作时段 · 仍可执行' : slot,
+        cls: slotBadgeClass(slot),
+        tip: nonWork ? '当前为非工作时段；手动拨测不受生效时段限制，可直接执行' : '当前时段：' + slot,
+      };
+    });
+
+    const PARAM_KEYS = ['stream', 'cache_scenario', 'hit_rate', 'input_tokens', 'block_size', 'warmup_count', 'max_tokens', 'temperature', 'concurrency', 'ignore_eos'];
+
+    function normParams(p) {
+      const src = p || {};
+      const cache = src.cache_scenario || 'cold';
+      return {
+        stream: src.stream !== false,
+        cache_scenario: cache,
+        hit_rate: cache === 'target' ? Number(src.hit_rate ?? 50) : 0,
+        input_tokens: Number(src.input_tokens ?? 512),
+        block_size: Number(src.block_size ?? 16),
+        warmup_count: Number(src.warmup_count ?? 0),
+        max_tokens: Number(src.max_tokens ?? 32),
+        temperature: Number(src.temperature ?? 0),
+        concurrency: Number(src.concurrency ?? 1),
+        ignore_eos: src.ignore_eos !== false,
+      };
+    }
+
+    function paramsDiffer(a, b) {
+      return PARAM_KEYS.some((key) => {
+        if (key === 'hit_rate') return a.cache_scenario === 'target' && Number(a.hit_rate) !== Number(b.hit_rate);
+        if (key === 'cache_scenario') return a[key] !== b[key];
+        if (key === 'stream' || key === 'ignore_eos') return !!a[key] !== !!b[key];
+        return Number(a[key]) !== Number(b[key]);
+      });
+    }
+
+    const currentParamsNorm = computed(() => normParams(form));
+    const activePresetObj = computed(() => PRESETS.find((p) => p.key === activePreset.value) || null);
+    const presetDirty = computed(() => !!(activePreset.value && presetSnapshot.value && paramsDiffer(currentParamsNorm.value, presetSnapshot.value)));
+    const strategyDirty = computed(() => {
+      if (!appliedStrategy.value) return false;
+      const p = appliedStrategy.value.params || {};
+      if (paramsDiffer(currentParamsNorm.value, normParams(p))) return true;
+      const wantImg = (p.image_ids || [])[0] || '';
+      const normImg = images.value.some((i) => i.id === wantImg) ? wantImg : '';
+      return normImg !== (form.image_id || '');
+    });
+    const advancedSummary = computed(() => `block ${form.block_size} · 预热 ${form.warmup_count} · 并发 ${form.concurrency}`);
 
     function scenarioLabel(p) {
       if (p.cache_scenario === 'target') return '指定命中 ' + (p.hit_rate ?? 0) + '%';
@@ -161,8 +220,11 @@ export const DialView = {
       formError.value = '';
     });
     watch(() => form.max_tokens, () => {
-      if (contextExceeded.value) formError.value = `输入长度 + max_tokens 超过最大上下文 ${maxModelLen.value}`;
+      if (contextExceeded.value) formError.value = `输入长度 + 最大输出超过最大上下文 ${maxModelLen.value}`;
     });
+    function onAdvancedToggle(ev) {
+      advancedOpen.value = !!(ev && ev.target && ev.target.open);
+    }
 
     function setScenario(value) {
       form.cache_scenario = value;
@@ -179,8 +241,14 @@ export const DialView = {
       Object.assign(form, next);
       appliedStrategyId.value = '';
       activePreset.value = preset.key;
+      presetSnapshot.value = normParams(next);
       formError.value = '';
       toast(`已套用「${preset.label}」预设：${preset.desc}`, 'success', 2800);
+    }
+
+    function reapplyActivePreset() {
+      const preset = activePresetObj.value;
+      if (preset) applyPreset(preset);
     }
 
     function buildParams() {
@@ -202,20 +270,20 @@ export const DialView = {
 
     function validateParams() {
       if (Number(form.input_tokens) < 1) return '输入长度必须为正整数';
-      if (Number(form.max_tokens) < 1) return 'max_tokens 必须为正整数';
-      if (Number(form.max_tokens) > 8192) return 'max_tokens 应在 1–8192 之间';
-      if (!(Number(form.block_size) >= 1 && Number(form.block_size) <= 256)) return 'block 大小应在 1–256 之间';
+      if (Number(form.max_tokens) < 1) return '最大输出（max_tokens）必须为正整数';
+      if (Number(form.max_tokens) > 8192) return '最大输出（max_tokens）应在 1–8192 之间';
+      if (!(Number(form.block_size) >= 1 && Number(form.block_size) <= 256)) return '缓存块大小（block_size）应在 1–256 之间';
       if (form.cache_scenario !== 'cold' && Number(form.input_tokens) < Number(form.block_size)) {
-        return `命中率场景要求输入长度不小于 block 大小 ${form.block_size}`;
+        return `命中率场景要求输入长度不小于缓存块大小 ${form.block_size}`;
       }
       if (form.cache_scenario === 'target' && !(Number(form.hit_rate) >= 0 && Number(form.hit_rate) <= 100)) {
         return '理论命中率应在 0–100 之间';
       }
       if (!(Number(form.warmup_count) >= 0 && Number(form.warmup_count) <= 20)) return '预热请求数应在 0–20 之间';
-      if (!(Number(form.temperature) >= 0 && Number(form.temperature) <= 2)) return 'temperature 应在 0–2 之间';
+      if (!(Number(form.temperature) >= 0 && Number(form.temperature) <= 2)) return '采样温度（temperature）应在 0–2 之间';
       const maxC = Number(settings.value.max_dial_concurrency || 50);
       if (Number(form.concurrency) < 1 || Number(form.concurrency) > maxC) return `单轮并发应在 1–${maxC} 之间`;
-      if (contextExceeded.value) return `输入长度 ${form.input_tokens} + max_tokens ${form.max_tokens} 超过最大上下文 ${maxModelLen.value}`;
+      if (contextExceeded.value) return `输入长度 ${form.input_tokens} + 最大输出 ${form.max_tokens} 超过最大上下文 ${maxModelLen.value}`;
       return '';
     }
 
@@ -226,7 +294,10 @@ export const DialView = {
 
     async function startDial() {
       formError.value = validate();
-      if (formError.value) return;
+      if (formError.value) {
+        if (/block|预热|并发/.test(formError.value)) advancedOpen.value = true;
+        return;
+      }
       running.value = true;
       try {
         const record = await api.post('/api/dials', { target_id: form.target_id, ...buildParams() });
@@ -351,8 +422,13 @@ export const DialView = {
       form.image_id = images.value.some((i) => i.id === img) ? img : '';
       appliedStrategyId.value = s.id;
       activePreset.value = '';
+      presetSnapshot.value = null;
       formError.value = '';
       if (!silent) toast(`已套用拨测策略「${s.name}」`, 'success', 3000);
+    }
+
+    function reapplyAppliedStrategy() {
+      if (appliedStrategy.value) applyStrategy(appliedStrategy.value);
     }
 
     function onSelectStrategy(id) {
@@ -404,7 +480,11 @@ export const DialView = {
         if (strategyModal.id) saved = await api.put('/api/strategies/' + strategyModal.id, payload);
         else saved = await api.post('/api/strategies', payload);
         await loadStrategies();
-        if (!strategyModal.id && saved && saved.id) appliedStrategyId.value = saved.id;
+        if (!strategyModal.id && saved && saved.id) {
+          appliedStrategyId.value = saved.id;
+          activePreset.value = '';
+          presetSnapshot.value = null;
+        }
         toast(strategyModal.id ? '拨测策略已更新' : '拨测策略已保存，可在「拨测计划」中关联多个模型复用');
         strategyModal.open = false;
       } catch (e) {
@@ -479,7 +559,9 @@ export const DialView = {
       loading, loadError, targets, settings, images, timeInfo, strategies, filteredStrategies, strategyKeyword,
       embedded: props.embedded,
       appliedStrategyId, appliedStrategy, running, result, formError, uploading, imageInput,
-      strategyModal, delStrategy, strategyError, strategyModalPreview, PRESETS, activePreset,
+      strategyModal, delStrategy, strategyError, strategyModalPreview, PRESETS, activePreset, activePresetObj,
+      presetDirty, strategyDirty, reapplyActivePreset, reapplyAppliedStrategy, advancedOpen, advancedSummary, onAdvancedToggle, timeSlotInfo,
+      contextUsed, contextPctRaw, contextPctText, contextBarWidth, contextTone,
       form, selectedTarget, maxModelLen, inputMaxAllowed, contextExceeded, selectedImage,
       verdict, resultKpis, metricRows, diagnosticRows,
       loadAll, loadStrategies, setScenario, applyPreset, startDial, onPickImage, applyStrategy, onSelectStrategy,
@@ -490,15 +572,23 @@ export const DialView = {
   },
   template: `
   <div class="fade-in">
-    <div v-if="embedded" class="embedded-toolbar">
-      <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
-      <button class="btn btn-primary" @click="startDial" :disabled="running || !form.target_id">
-        <span v-if="running" class="spinner"></span>{{ running ? '拨测执行中…' : '开始拨测' }}
-      </button>
+    <div v-if="embedded" class="page-tabs-bar dial-command-bar">
+      <slot name="tabs"></slot>
+      <div class="dial-command-actions">
+        <div class="embedded-toolbar">
+          <span v-if="selectedTarget" class="dial-context-line" :title="selectedTarget.name + ' · ' + selectedTarget.model">
+            <span class="mono">{{ selectedTarget.name }}</span><span aria-hidden="true">·</span><span>{{ form.stream ? '流式' : '非流式' }}</span>
+          </span>
+          <span class="badge" :class="timeSlotInfo.cls" :title="timeSlotInfo.tip">{{ timeSlotInfo.text }}</span>
+          <button class="btn btn-primary" @click="startDial" :disabled="running || !form.target_id">
+            <span v-if="running" class="spinner"></span>{{ running ? '拨测执行中…' : '开始拨测' }}
+          </button>
+        </div>
+      </div>
     </div>
     <PageHead v-else title="拨测策略" desc="单轮拨测并沉淀为可复用策略；策略只保存拨测参数，不绑定具体模型。">
       <template #actions>
-        <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
+        <span class="badge" :class="timeSlotInfo.cls" :title="timeSlotInfo.tip">{{ timeSlotInfo.text }}</span>
         <button class="btn" @click="goPlans">前往拨测计划 →</button>
         <button class="btn btn-primary" @click="startDial" :disabled="running || !form.target_id">
           <span v-if="running" class="spinner"></span>{{ running ? '拨测执行中…' : '开始拨测' }}
@@ -526,9 +616,13 @@ export const DialView = {
           <div class="form-row">
             <label>参数预设</label>
             <div class="segmented" style="width:100%">
-              <button type="button" v-for="p in PRESETS" :key="p.key" :class="{ active: activePreset === p.key }" @click="applyPreset(p)">{{ p.label }}</button>
+              <button type="button" v-for="p in PRESETS" :key="p.key" :class="{ active: activePreset === p.key && !presetDirty }" :title="activePreset === p.key && presetDirty ? '当前参数已不同于该预设' : ''" @click="applyPreset(p)">{{ p.label }}</button>
             </div>
-            <span class="form-hint">{{ (PRESETS.find(p => p.key === activePreset) || { desc: '保守：低并发短输入；推荐：默认基线；激进：长输入高并发' }).desc }}</span>
+            <span v-if="activePresetObj && presetDirty" class="form-hint">
+              <span class="dial-dirty-tag">已修改</span>当前参数已偏离「{{ activePresetObj.label }}」预设（{{ activePresetObj.desc }}）
+              · <a href="javascript:void(0)" @click="reapplyActivePreset">恢复预设</a>
+            </span>
+            <span v-else class="form-hint">{{ activePresetObj ? activePresetObj.desc : '保守：低并发短输入；推荐：默认基线；激进：长输入高并发' }}</span>
           </div>
 
           <div class="form-row">
@@ -541,7 +635,8 @@ export const DialView = {
               <button type="button" class="btn btn-sm" @click="openSaveStrategy" title="将当前配置保存为拨测策略">保存为策略</button>
             </div>
             <span v-if="appliedStrategy" class="form-hint">
-              已套用「{{ appliedStrategy.name }}」：{{ strategySummary(appliedStrategy) }}
+              已套用「{{ appliedStrategy.name }}」<template v-if="strategyDirty"> <span class="dial-dirty-tag">已修改</span></template>：{{ strategySummary(appliedStrategy) }}
+              <template v-if="strategyDirty"> · <a href="javascript:void(0)" @click="reapplyAppliedStrategy">恢复策略值</a></template>
               · <a href="javascript:void(0)" @click="scrollToStrategies">查看策略库</a>
             </span>
             <span v-else class="form-hint">
@@ -576,21 +671,27 @@ export const DialView = {
           <div class="form-grid">
             <div class="form-row">
               <label>输入长度（tokens） <MetricHelp :text="'目标输入 Token 数（含共享前缀与唯一后缀）；实际 prompt_tokens 以响应 usage 为准。'" left /></label>
-              <input class="input" type="number" min="1" v-model.number="form.input_tokens" :max="inputMaxAllowed || undefined" aria-label="输入长度 tokens" />
-              <div class="flex" style="gap:4px;margin-top:2px">
-                <button type="button" v-for="v in [256,512,1024,2048]" :key="v" class="btn btn-sm btn-ghost" @click="form.input_tokens = v" style="height:24px;padding:0 6px;font-size:11px">{{ v }}</button>
+              <div class="input-affix">
+                <input class="input" type="number" min="1" v-model.number="form.input_tokens" :max="inputMaxAllowed || undefined" aria-label="输入长度 tokens" />
+                <span class="input-affix-unit">tokens</span>
+              </div>
+              <div class="dial-chips" role="group" aria-label="快捷输入长度">
+                <button type="button" v-for="v in [256,512,1024,2048]" :key="v" class="dial-chip" :class="{ active: Number(form.input_tokens) === v }" :aria-pressed="Number(form.input_tokens) === v" @click="form.input_tokens = v">{{ v }}</button>
               </div>
             </div>
             <div class="form-row">
-              <label>max_tokens</label>
-              <input class="input" type="number" min="1" max="8192" v-model.number="form.max_tokens" aria-label="最大输出 tokens" />
+              <label>最大输出（max_tokens）</label>
+              <div class="input-affix">
+                <input class="input" type="number" min="1" max="8192" v-model.number="form.max_tokens" aria-label="最大输出 tokens" />
+                <span class="input-affix-unit">tokens</span>
+              </div>
             </div>
             <div class="form-row">
-              <label>temperature</label>
+              <label>采样温度（temperature）</label>
               <input class="input" type="number" min="0" max="2" step="0.1" v-model.number="form.temperature" aria-label="采样温度" />
             </div>
             <div class="form-row">
-              <label>附带图片（可选，多模态拨测）</label>
+              <label>附带图片（可选）</label>
               <div class="flex" style="gap:6px;flex-wrap:wrap" v-if="images.length">
                 <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: form.image_id === img.id }"
                   @click="form.image_id = (form.image_id === img.id ? '' : img.id)" :title="img.filename">
@@ -609,7 +710,7 @@ export const DialView = {
             </div>
           </div>
 
-          <SectionHead title="缓存" desc="前缀缓存场景与 block 对齐" />
+          <SectionHead title="缓存" desc="前缀缓存场景与理论命中率基线" />
           <div class="form-row">
             <label>缓存命中率场景 <MetricHelp :text="metricHelp.hitTheory" /></label>
             <div class="segmented" style="width:100%">
@@ -625,45 +726,74 @@ export const DialView = {
                   <span class="small muted" style="align-self:center">%</span>
                 </div>
               </div>
-              <div class="flex flex-wrap" style="gap:5px">
-                <button type="button" v-for="v in [0,25,50,80,95]" :key="v" class="btn btn-sm btn-ghost" @click="applyHitPreset(v)" style="height:26px;padding:0 8px">{{ v }}%</button>
+              <div class="dial-chips" role="group" aria-label="快捷命中率">
+                <button type="button" v-for="v in [0,25,50,80,95]" :key="v" class="dial-chip" :class="{ active: Number(form.hit_rate) === v }" :aria-pressed="Number(form.hit_rate) === v" @click="applyHitPreset(v)">{{ v }}%</button>
               </div>
             </template>
             <span class="form-hint">共享前缀按 block 对齐 + 唯一后缀；实际理论值以响应 prompt_tokens 复核</span>
           </div>
 
-          <div class="form-grid">
-            <div class="form-row">
-              <label>Block 大小 <MetricHelp :text="'前缀缓存 block 对齐大小（默认 16），理论命中率 = floor(P/B)*B/T'" left /></label>
-              <input class="input" type="number" min="1" max="256" v-model.number="form.block_size" aria-label="缓存 block 大小" />
-              <span class="form-hint">默认 {{ settings.default_block_size || 16 }}</span>
+          <details class="adv dial-advanced" :open="advancedOpen" @toggle="onAdvancedToggle">
+            <summary>
+              <span class="dial-adv-title">高级参数 · 缓存与并发</span>
+              <span class="dial-adv-summary">{{ advancedSummary }}</span>
+            </summary>
+            <div class="adv-body">
+              <div class="dial-adv-group">
+                <div class="dial-adv-label">缓存对齐</div>
+                <div class="form-grid">
+                  <div class="form-row">
+                    <label>块大小（block_size） <MetricHelp :text="'前缀缓存 block 对齐大小（默认 16），理论命中率 = floor(P/B)*B/T'" left /></label>
+                    <div class="input-affix">
+                      <input class="input" type="number" min="1" max="256" v-model.number="form.block_size" aria-label="缓存 block 大小" />
+                      <span class="input-affix-unit">tokens</span>
+                    </div>
+                    <span class="form-hint">默认 {{ settings.default_block_size || 16 }}</span>
+                  </div>
+                  <div class="form-row">
+                    <label>预热请求数 <MetricHelp :text="metricHelp.warmup" left /></label>
+                    <div class="input-affix">
+                      <input class="input" type="number" min="0" max="20" v-model.number="form.warmup_count" aria-label="预热请求数" />
+                      <span class="input-affix-unit">次</span>
+                    </div>
+                    <span class="form-hint">冷缓存场景默认 0</span>
+                  </div>
+                </div>
+              </div>
+              <div class="dial-adv-group">
+                <div class="dial-adv-label">并发与输出</div>
+                <div class="form-grid">
+                  <div class="form-row">
+                    <label>单轮并发 <MetricHelp :text="metricHelp.concurrency" left /></label>
+                    <input class="input" type="number" min="1" :max="settings.max_dial_concurrency || 50" v-model.number="form.concurrency" aria-label="单轮并发数" />
+                    <span class="form-hint">1–{{ settings.max_dial_concurrency || 50 }}，默认 1</span>
+                  </div>
+                  <div class="form-row">
+                    <label>输出控制</label>
+                    <label class="switch">
+                      <input type="checkbox" v-model="form.ignore_eos" /><span class="switch-track"></span>
+                      忽略 EOS（按最大输出长度完整输出）
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="form-row">
-              <label>预热请求数 <MetricHelp :text="metricHelp.warmup" left /></label>
-              <input class="input" type="number" min="0" max="20" v-model.number="form.warmup_count" aria-label="预热请求数" />
-              <span class="form-hint">冷缓存场景默认 0</span>
+          </details>
+
+          <div v-if="maxModelLen" class="ctx-meter" :class="'tone-' + contextTone">
+            <div class="ctx-meter-head">
+              <span class="ctx-meter-title">上下文占用</span>
+              <span class="ctx-meter-val mono">{{ contextUsed }} / {{ maxModelLen }} tokens · {{ contextPctText }}%</span>
+            </div>
+            <div class="ctx-meter-track" role="progressbar" :aria-valuenow="Math.min(100, Math.round(contextPctRaw))" aria-valuemin="0" aria-valuemax="100" :aria-label="'上下文占用 ' + contextPctText + '%'">
+              <div class="ctx-meter-fill" :style="{ width: contextBarWidth }"></div>
+            </div>
+            <div class="ctx-meter-foot">
+              <span>输入 {{ form.input_tokens }} + 输出 {{ form.max_tokens }} = {{ contextUsed }}</span>
+              <span v-if="contextExceeded" class="ctx-meter-bad">超出 {{ contextUsed - maxModelLen }} tokens</span>
+              <span v-else>允许输入上限 {{ inputMaxAllowed }}</span>
             </div>
           </div>
-
-          <SectionHead title="并发" desc="单轮并发与输出控制" />
-          <div class="form-grid">
-            <div class="form-row">
-              <label>单轮并发 <MetricHelp :text="metricHelp.concurrency" left /></label>
-              <input class="input" type="number" min="1" :max="settings.max_dial_concurrency || 50" v-model.number="form.concurrency" aria-label="单轮并发数" />
-              <span class="form-hint">1–{{ settings.max_dial_concurrency || 50 }}，默认 1</span>
-            </div>
-            <div class="form-row">
-              <label>输出控制</label>
-              <label class="switch">
-                <input type="checkbox" v-model="form.ignore_eos" /><span class="switch-track"></span>
-                忽略 EOS（按 max_tokens 完整输出）
-              </label>
-            </div>
-          </div>
-
-          <Callout v-if="maxModelLen" :tone="contextExceeded ? 'bad' : 'info'" :title="contextExceeded ? '超出最大上下文' : '上下文占用'">
-            最大上下文 {{ maxModelLen }}；当前输入 {{ form.input_tokens }} + max_tokens {{ form.max_tokens }} = {{ Number(form.input_tokens) + Number(form.max_tokens) }}。允许输入上限 {{ inputMaxAllowed }}。
-          </Callout>
 
           <Callout v-if="formError" tone="bad" title="无法开始拨测">{{ formError }}</Callout>
         </div>
@@ -765,8 +895,7 @@ export const DialView = {
       </SectionHead>
 
       <FilterBar class="filter-embed">
-        <span class="filter-label">搜索</span>
-        <input class="input filter-grow" v-model="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" />
+        <input class="input filter-grow" v-model="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" aria-label="搜索拨测策略" />
         <button class="btn btn-sm btn-ghost" @click="clearStrategyKeyword" :disabled="!strategyKeyword">清空</button>
         <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
       </FilterBar>

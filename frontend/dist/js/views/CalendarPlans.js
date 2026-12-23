@@ -506,9 +506,14 @@ export const CalendarPlansView = {
   },
   template: `
   <div class="fade-in">
-    <div v-if="embedded" class="embedded-toolbar">
-      <button class="btn" @click="refreshAll" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
-      <button class="btn btn-primary" @click="openCreate">新建计划</button>
+    <div v-if="embedded" class="page-tabs-bar dial-command-bar">
+      <slot name="tabs"></slot>
+      <div class="dial-command-actions">
+        <div class="embedded-toolbar">
+          <button class="btn" @click="refreshAll" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
+          <button class="btn btn-primary" @click="openCreate">新建计划</button>
+        </div>
+      </div>
     </div>
     <PageHead v-else title="拨测计划" desc="配置拨测策略的定时计划：一个计划选择一个策略并关联多个模型目标，可限定生效时段；支持暂停恢复、错过不补、重启接续。时间均为本机本地时间。">
       <template #actions>

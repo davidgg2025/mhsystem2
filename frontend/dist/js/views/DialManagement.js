@@ -4,8 +4,20 @@ import { CalendarPlansView } from './CalendarPlans.js';
 
 const { ref } = window.Vue;
 
+// 页签条由两个已嵌入的子视图共用：各自渲染命令栏（页签 + 本页操作），避免跨组件移动 DOM
+const DialTabs = {
+  props: { active: { type: String, default: 'strategies' } },
+  emits: ['select'],
+  template: `
+    <div class="segmented page-tabs" role="tablist" aria-label="拨测任务页签">
+      <button type="button" role="tab" :aria-selected="active === 'strategies'" :class="{ active: active === 'strategies' }" @click="$emit('select', 'strategies')">拨测策略</button>
+      <button type="button" role="tab" :aria-selected="active === 'plans'" :class="{ active: active === 'plans' }" @click="$emit('select', 'plans')">拨测计划</button>
+    </div>
+  `,
+};
+
 export const DialManagementView = {
-  components: { PageHead, DialView, CalendarPlansView },
+  components: { PageHead, DialView, CalendarPlansView, DialTabs },
   props: { query: { type: Object, default: () => ({}) } },
   setup(props) {
     const activeTab = ref(props.query && props.query.tab === 'plans' ? 'plans' : 'strategies');
@@ -23,14 +35,12 @@ export const DialManagementView = {
   template: `
   <div class="fade-in dial-management">
     <PageHead title="拨测任务" desc="管理拨测策略与定时计划，按生效时段自动执行；拨测设置与告警同属拨测模块。" />
-    <div class="page-tabs-bar">
-      <div class="segmented page-tabs" role="tablist" aria-label="拨测任务页签">
-        <button type="button" role="tab" :aria-selected="activeTab === 'strategies'" :class="{ active: activeTab === 'strategies' }" @click="setTab('strategies')">拨测策略</button>
-        <button type="button" role="tab" :aria-selected="activeTab === 'plans'" :class="{ active: activeTab === 'plans' }" @click="setTab('plans')">拨测计划</button>
-      </div>
-    </div>
-    <DialView v-if="activeTab === 'strategies'" embedded :query="query" />
-    <CalendarPlansView v-else embedded :query="query" />
+    <DialView v-if="activeTab === 'strategies'" embedded :query="query">
+      <template #tabs><DialTabs :active="activeTab" @select="setTab" /></template>
+    </DialView>
+    <CalendarPlansView v-else embedded :query="query">
+      <template #tabs><DialTabs :active="activeTab" @select="setTab" /></template>
+    </CalendarPlansView>
   </div>
   `,
 };

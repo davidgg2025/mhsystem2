@@ -2585,3 +2585,51 @@ select.input {
   .dial-steps { display: none; }
   .dial-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- 拨测任务：命令栏、仪表化表单与折叠高级参数 ---------- */
+.page-tabs-bar.dial-command-bar { align-items: center; }
+.dial-command-actions { display: flex; align-items: center; justify-content: flex-end; margin-left: auto; min-width: 0; }
+.dial-command-actions .embedded-toolbar { margin: 0; }
+.dial-context-line { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; font-size: 12px; color: var(--muted); }
+.dial-context-line .mono { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .dial-context-line { display: none; } }
+
+.dial-form .section-head { margin-bottom: 0; }
+.dial-form .section-title { font-size: 16px; letter-spacing: -.015em; }
+.dial-form .section-desc { font-size: 12px; color: var(--muted-2); }
+.dial-form input[type="number"] { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+.input-affix { position: relative; }
+.input-affix .input { padding-right: 62px; }
+.input-affix-unit { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 11px; color: var(--muted-2); pointer-events: none; }
+
+.dial-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.dial-chip { height: 28px; min-width: 44px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color .15s var(--ease), background .15s var(--ease), color .15s var(--ease); }
+.dial-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.dial-chip.active { background: var(--primary-50); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+
+.dial-dirty-tag { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--warning-bg); color: var(--warning); font-size: 11px; font-weight: 600; line-height: 1.65; vertical-align: 1px; }
+
+.dial-advanced { margin-top: 2px; }
+.dial-advanced summary { gap: 8px; }
+.dial-adv-title { white-space: nowrap; }
+.dial-adv-summary { margin-left: auto; min-width: 0; font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dial-advanced .adv-body { display: flex; flex-direction: column; gap: 12px; }
+.dial-adv-label { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+
+.ctx-meter { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-soft); }
+.ctx-meter-head, .ctx-meter-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ctx-meter-title { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.ctx-meter-val { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+.ctx-meter-track { height: 8px; border-radius: 999px; background: var(--border-soft); overflow: hidden; }
+.ctx-meter-fill { height: 100%; border-radius: 999px; background: var(--primary); transition: width .2s var(--ease), background .2s var(--ease); }
+.ctx-meter-foot { font-size: 11.5px; color: var(--muted-2); }
+.ctx-meter.tone-warn { border-color: var(--warning); }
+.ctx-meter.tone-warn .ctx-meter-fill { background: var(--warning); }
+.ctx-meter.tone-bad { border-color: var(--danger); background: var(--danger-bg); }
+.ctx-meter.tone-bad .ctx-meter-fill { background: var(--danger); }
+.ctx-meter-bad { color: var(--danger); font-weight: 600; }
+
+.dial-strategy-library .empty { padding: 22px 16px 14px; }
+.dial-strategy-library .empty-icon { width: 46px; height: 46px; margin-bottom: 10px; border-radius: 10px; }
+.dial-strategy-library .empty-icon svg { width: 21px; height: 21px; }
