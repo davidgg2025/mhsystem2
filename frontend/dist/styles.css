@@ -481,7 +481,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .actions-row { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px dashed var(--border); }
 
 /* ---------- dial ---------- */
-.dial-layout { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 18px; align-items: start; }
+.dial-layout { display: grid; grid-template-columns: minmax(420px, 480px) minmax(0, 1fr); gap: 18px; align-items: start; }
 .dial-form { position: sticky; top: 86px; max-height: calc(100vh - 106px); overflow-y: auto; }
 .dial-form .segmented { width: 100%; }
 .dial-form .segmented button { flex: 1; padding-left: 8px; padding-right: 8px; }
@@ -582,7 +582,16 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .page-tabs button { padding: 7px 18px; font-size: 13px; border-radius: 8px; }
 .page-tabs-countdown .mono { color: var(--primary); font-weight: 600; }
 .embedded-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
-.dial-management .page-tabs-bar { margin-bottom: 16px; }
+/* 拨测任务：页签居左、工具条居右同一行，避免工具条单独占一行 */
+.dial-management { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
+.dial-management > .page-head { grid-column: 1 / -1; grid-row: 1; }
+.dial-management > .page-tabs-bar { grid-column: 1; grid-row: 2; margin-bottom: 16px; }
+.dial-management > .fade-in { display: contents; }
+.dial-management > .fade-in > .embedded-toolbar { grid-column: 2; grid-row: 2; margin: 0 0 16px; }
+.dial-management > .fade-in > :not(.embedded-toolbar) { grid-column: 1 / -1; }
+/* 拨测配置表单：取消内层滚动，避免字段与开始按钮被裁切 */
+.dial-management .dial-form { position: static; max-height: none; overflow: visible; }
+.dial-management .form-row { min-width: 0; }
 
 /* ---------- 分栏布局（可随视口折叠） ---------- */
 .dash-split { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: 16px; }
@@ -591,6 +600,9 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cal-day, .cal-day-blank { min-height: 66px; }
 .cal-day .cal-day-type { font-size: 10px; padding: 0 5px; height: 16px; }
 @media (max-width: 720px) {
+  .dial-management { display: block; }
+  .dial-management > .fade-in { display: block; }
+  .dial-management > .fade-in > .embedded-toolbar { margin: 0 0 12px; }
   .cal-day, .cal-day-blank { min-height: 46px; }
   .cal-day-slot { display: none; }
   .cal-day .cal-day-type { width: 7px; min-width: 7px; height: 7px; padding: 0; border-radius: 50%; font-size: 0; overflow: hidden; }
@@ -668,6 +680,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .empty-desc { font-size: 12.5px; margin-top: 4px; line-height: 1.6; }
 
 .section-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.dial-result .section-steps { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .step {
   padding: 15px; border-radius: 12px; background: var(--surface-soft); border: 1px solid var(--border-soft);
   transition: border-color .16s var(--ease), background .16s var(--ease);
@@ -1436,7 +1449,8 @@ details.adv { border-color: var(--border); border-radius: 8px; background: var(-
   position: sticky; right: 0; z-index: 1;
   background: var(--surface); box-shadow: -8px 0 12px -12px rgba(16,17,19,.35);
 }
-.plans-table { min-width: 1080px; }
+.plans-table { min-width: 0; }
+.plans-table th, .plans-table td { padding-left: 8px; padding-right: 8px; }
 .table tbody tr:hover .actions-col { background: var(--surface-soft); }
 
 /* 长文本与元信息：统一截断，详情通过 Tooltip / Drawer 查看 */
@@ -1485,7 +1499,7 @@ details.adv.target-more .adv-body {
 }
 details.adv.target-more .adv-body .btn { width: 100%; justify-content: flex-start; }
 .plan-more .adv-body { min-width: 150px; }
-.plans-table .actions-col { min-width: 260px; }
+.plans-table .actions-col { min-width: 190px; }
 .plans-table .actions-col .btn,
 .plans-table .actions-col summary { white-space: nowrap; flex-shrink: 0; }
 .summary-list { grid-template-columns: 1fr !important; gap: 10px !important; }

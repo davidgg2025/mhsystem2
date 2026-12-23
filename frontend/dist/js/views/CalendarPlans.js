@@ -570,7 +570,7 @@ export const CalendarPlansView = {
                     <div class="chips" v-if="p.slots.length">
                       <span v-for="s in p.slots" :key="s" class="badge badge-teal" style="font-weight:500">{{ s }}</span>
                     </div>
-                    <span v-else class="small muted">全部时段</span>
+                    <span v-else class="small muted nowrap">全部时段</span>
                     <div class="small" v-if="p.enabled && p.outOfSlot" style="color:var(--st-warn)">当前「{{ p.currentSlot }}」不在生效时段，本轮将跳过</div>
                   </td>
                   <td>

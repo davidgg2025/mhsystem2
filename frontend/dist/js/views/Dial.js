@@ -585,7 +585,7 @@ export const DialView = {
                   <span v-if="form.image_id === img.id" class="thumb-x" @click.stop="form.image_id = ''">×</span>
                 </div>
               </div>
-              <div class="flex" style="gap:8px">
+              <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:center">
                 <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" style="display:none" @change="onPickImage" aria-label="上传拨测图片" />
                 <button type="button" class="btn btn-sm" @click="imageInput && imageInput.click()" :disabled="uploading">
                   <span v-if="uploading" class="spinner"></span>{{ uploading ? '上传中' : '上传图片' }}
