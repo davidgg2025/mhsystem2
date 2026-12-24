@@ -1,83 +1,124 @@
-# HANDOFF.md —— 给接手这个项目的 AI 的工作协议
+# HANDOFF — 给 AI / 接手者的开工说明
 
-> **本文档的读者是 AI。** 项目所有者不写代码，所有开发由 AI 完成；他只靠**你的诚实**和 **`check.py` 的退出码**判断工作真假。
+> 每次接手先读本文件，再按需查 [README.md](README.md)（产品/快速开始/任务验收）、[docs/CONTRACTS.md](docs/CONTRACTS.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（含设计规范）、[docs/OPERATIONS.md](docs/OPERATIONS.md)。
 
 ## 0. 一句话现状
 
-`mhsystem` 是**本地单机的大模型服务健康监测平台**（OpenAI 兼容服务的拨测 / 压测 / 监测 / 异常闭环 / 报告）。
-Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量、可维护、快迭代**为第一原则。
-前端按「拨测 / 压测 / 监测」三模块解耦组织：各模块含总览、任务/执行、专属告警（拨测、监测）或对比分析（压测）、模块设置；系统设置只放平台共性配置。
+本地单机、离线运行的 OpenAI 兼容大模型服务健康监测平台：已跑通「目标 → 拨测/压测 → 常态监测 → 异常闭环 → 运营报告」；拨测、压测、监测已按模块解耦，前端 17 个视图无构建离线运行。当前阶段以**轻量、解耦、减少历史包袱、降低迭代耗时**为原则做收敛，不再堆新模块。
 
-## 1. 铁律（违反任何一条都算失败）
+- 产品定位、验收与边界：[README.md](README.md)「产品规格与运营闭环」
+- 接口/数据口径：[docs/CONTRACTS.md](docs/CONTRACTS.md)
+- 架构现状与设计规范：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 启停/升级/备份/回滚/排障：[docs/OPERATIONS.md](docs/OPERATIONS.md)
 
-1. **改完必须跑 `python scripts/check.py`，退出码 0 才算完成**（改前端合并前再加 `--full`）。
-2. **不许报告"已完成"而没实际运行验证**；未验证/未运行必须明说。
-3. **一次只改一件事，一次提交一次 commit**——提交是所有者的"撤销键"。
-4. **不擅自新增第三方依赖**；不引 CDN、不引构建步骤。
-5. **不修改 `data/` 下任何文件**（真实数据）。
-6. **碰高风险模块前先读代码再动手**（见第 4 节）。
-7. **不确定时先问，不许猜。**
+## 1. 铁律（来自实测教训）
 
-## 2. 轻量迭代协议（2026-12-22 起，为降低每次迭代的时间与 token）
+1. 不碰 `data/` 里的真实数据，不提交 `data/`。
+2. 不要直接复制 `app.db` 主文件当作备份（WAL 模式会漏数据），统一走 SQLite Online Backup API。
+3. 前端零构建、离线可用，不新增 CDN、npm 或第三方运行时依赖。
+4. 不新增“角色”体系（对应 `roles.js` / `Dashboard.js` 的设计已退役）；当前只面向单一本机运维者 + 只读报告。
+5. 写接口必须走 `async def`；任何同步阻塞（`sqlite3.connect`、`urllib.request`、大文件读写/哈希、图像编码、`kill()`/`wait()`）必须 `await asyncio.to_thread(...)`。TTFT/TPOT 对共享事件循环上的阻塞极其敏感。
+6. 数据库迁移只追加（`MIGRATIONS` 列表顺序追加），绝不改历史迁移；启动、迁移前、手动备份、整包导入前都要可恢复。
+7. 时间统一本地 naive ISO8601（`YYYY-MM-DDTHH:MM:SS`），不用 UTC/时区偏移。
+8. 写前端交互前先读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 的设计规范与 `styles.css` 变量；优先复用 `js/ui.js`、`components.js`、现有 class，不造覆盖层。
+9. 离线/无网环境、非技术用户视角优先：错误提示要包含原因 + 建议 + 重试入口，不能让页面空白或按钮无响应。
+10. 升级、回滚、热修前先看 [docs/OPERATIONS.md](docs/OPERATIONS.md)；改动先形成最小方案，确认后再动文件。
 
-- **功能冻结**：只修 bug、做简化；不新增页面/大弹窗/新配置项。要加功能，先删掉等量复杂度。
-- **少读少改**：先看本文件 → 需要时查 `docs/CONTRACTS.md`（详细接口口径，按需读）→ 用 `Grep` 精确定位，只读要改的文件。
-- **三级验证**（仍以退出码为准）：
-  | 命令 | 何时用 | 耗时 |
-  |---|---|---|
-  | `python scripts/check.py --quick` | 开发中每次改动后的秒级自检 | 数秒 |
-  | `python scripts/check.py` | **提交前必跑**（后端/文档/配置改动） | ~1 分钟 |
-  | `python scripts/check.py --full` | **改前端合并前必跑**（含浏览器冒烟） | ~2–3 分钟 |
-- **流程**：确认起点通过 → `git switch -c fix/xxx` → 小改 → 单测/`--quick` → `check.py`（前端加 `--full`）→ `git commit` → `git switch master && git merge --no-ff` → 删分支。
-- **小步标准**：单次改动尽量 ≤3–5 个文件；改完页面逻辑比改前更简单才算合格。
+## 2. 轻量迭代协议
 
-## 3. 交付汇报格式
+### 标准节奏（六步）
 
-```
-【改了什么】一句人话说清用户能感知的变化
-【动了哪些文件】列出并标风险等级
-【验证结果】粘贴 check.py 结论行（项数/退出码）
-【怎么自己确认】界面上的操作路径
-【回滚方式】git revert -m 1 <merge-sha> 或 git reset --hard <前一提交>
-【没做什么】明确没碰的范围
-```
-禁用措辞："应该可以/理论上没问题/我检查过了"；必须给出具体通过项数与退出码。
+1. **对齐目标和验收**：先说明要改什么、不改什么、怎么验证；需求不清先确认（AskUserQuestion / 明确假设）。
+2. **只查“必改文件 + 最关键调用点”**：用 Glob / 精确符号 Grep / Read 定向读，避免全库泛读。
+3. **选最小可行方案**：能复用不新增，能删的不加，能改 1 个文件不拆 3 个；不顺手重构。
+4. **最小改动 + 局部复核**：编辑后只 `Read` 被改区域确认上下文与引号/缩进；前端改动先 `node --check`。
+5. **分层验证**：
+   - 只改文档：检查链接/路径/命令是否有效，运行 `git diff --check` 与文档自检；
+   - 改后端：跑相关 pytest，必要时 `python scripts/check.py`；
+   - 改前端：`node --check` + 相关 pytest / `scripts/check.py --full`（浏览器冒烟）；
+   - 改迁移/备份/安全/WS/压测：必须跑全量 `scripts/check.py`，必要时加回归用例。
+6. **简短交付汇报**：改了什么、验证结果、未验证项/假设、下一步；提交按“一件事一个 commit”。
 
-## 4. 风险分级（高风险模块先读完再改）
+### 禁止事项
 
-| 风险 | 模块 / 文件 |
-|---|---|
-| 🔴 高 | `services/stressor.py`（压测引擎）、`services/schedule.py`（计划调度）、`services/monitor.py`（监测/事件）、`services/incidents.py`（异常闭环）、`db/database.py`（单连接+锁） |
-| 🟡 中 | `services/dialer.py`、`api/routes.py` / `routes_ops.py`、`frontend/dist/js/views/*.js`（改完必须 `--full`）、`tray.py` |
-| 🟢 低 | 纯函数：`metrics.py`、`diagnostics.py`、`recommendations.py`、`planner.py`、`report.py`、`vllm_metrics.py`；文档/样式 |
+- 不凭猜测修改无关模块，不扩范围，不顺手重命名/重构。
+- 不把 `data/`、临时文件、调试输出提交进仓库。
+- 不引入新依赖；确需引入先说明理由并确认。
+- 不跳过质量门禁；安全与数据完整性优先于速度。
+- 不在文档里写易漂移的行号；引用模块/函数/接口/测试名即可。
 
-## 5. 已知架构问题（不要当新 bug 修）
+### 关键质量门（当前版本）
 
-- **控制面与测量面共用事件循环**：新增同步阻塞 IO/重计算必须 `asyncio.to_thread`，否则污染 TTFT/TPOT。
-- **三层观测存储未统一**（拨测散列列 / 压测 summary_json / 监测 JSON）；跨链路聚合各自实现，新聚合先看 `services/observation.py`、`operations.py`、`version_compare.py`。
-- **`styles.css` 分层堆叠有重复选择器**：改界面优先复用既有 class，不要继续加覆盖层。
-- **模型解耦约定**：引擎差异只写在 `backend/app/clients/providers.py`（metrics/tokenize/version/health/扩展参数），客户端与服务层按能力开关与降级；业务代码不要再写 `if vllm` 之类的引擎分支，新增引擎只需补一个 provider 预设。
-- **模块设置边界**：模块专属参数（拨测默认值/SLO/保留、压测上限/模板/对比阈值/报告保留、监测采样/阈值/保留/目标）只放在各模块设置页（`ModuleSettings.js`）；`Settings.js` 只保留平台共性配置。`PUT /api/settings` 支持局部提交，`default_slo` 按分区合并。
-- 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败仅走通知与托盘（设计取舍待定）。
+| 门 | 要求 | 校验 |
+|---|---|---|
+| 路由一致 | 所有前端 hash 路由都能命中后端路由 | `test_frontend_routes.py` |
+| 单 worker / 安全 | 仅回环、Host 校验、写请求令牌、WS 同源 | `scripts/check.py` + pytest |
+| 同步阻塞 | 新代码不得在事件循环中做同步 I/O | 代码审查 + check.py |
+| 错误三态 | 页面有 loading / empty / error（原因 + 建议 + 重试） | `scripts/check.py --full` + 人工 |
+| 数据可恢复 | 迁移、备份、回滚可演练 | `scripts/upgrade_check.py` / `scripts/check.py` |
+| 视觉一致 | 复用既有组件/变量；状态词与语义色统一 | `node --check` + 浏览器冒烟 + 截图复核 |
 
-## 6. 硬约束（绝对不能破坏）
+## 3. 风险分级与必做动作
 
-仅监听 `127.0.0.1`；单进程单 worker；本地 naive ISO8601；前端零构建离线；WebSocket `/api/ws`（含 Origin+令牌校验）；写请求 `X-Local-Token`；备份走 SQLite Online Backup API；密钥脱敏；schema v4 只追加迁移。详见 `AGENTS.md`。
+| 级别 | 改动示例 | 必做动作 |
+|---|---|---|
+| 低 | 文案、样式、只读展示、纯文档整理 | 语法检查 + 相关测试；文档整理跑链接/命令自检 |
+| 中 | 单个接口/页面逻辑、筛选/导出、无迁移的表读写、单个模块设置项 | 相关单模块 pytest + 前端语法检查；涉及前端跑相关页面冒烟 |
+| 高 | 数据库迁移、备份恢复、认证/令牌、WebSocket、压测并发、时间/调度、异常状态机 | 全量 `scripts/check.py`，必要时补回归用例；失败立即回滚并汇报 |
+| 禁止 | 修改 `data/`、直接删表、改历史迁移、绕过安全校验、引入新依赖、扩多用户/远程 | 不做；确需先停下确认 |
 
-## 7. 常用命令
+## 4. 交付汇报格式
+
+每次改动完成后给用户一段简短说明：
+
+- **改了什么**：按模块列 1–5 条，附文件链接。
+- **为什么**：对应产品/架构/风险点，一句话。
+- **验证结果**：实际运行的命令与结果；未验证项明确写“未验证”。
+- **风险/回滚**：高风险改动说明回滚方式（见 OPERATIONS）。
+- **下一步**：最多 3 条，不替用户擅自扩大范围。
+
+## 5. 当前已知架构问题（详见 ARCHITECTURE）
+
+1. 观测数据现有 `monitor_samples`（原始）与 `monitor_rollups`（1 分钟降采样）两套存储，历史兼容的 `/api/targets/{id}/observation` 已移除；新功能不要再引入第三套样本表。
+2. `incidents` 表覆盖监测 + 拨测 SLO 两类来源；压测熔断/任务组失败、计划失败、托盘告警仅走通知，不进入异常闭环。
+3. `styles.css` 体量大、存在历史增量样式层；新页面优先复用，不再新增覆盖层。
+4. 异常回归验证当前只做监测立即采样，不绑定原目标/原拨测记录；多目标时可能验证错对象。
+5. `usage_events` 表为早期埋点预留；当前已退役，不读写、不删表（schema v4 约定）。
+6. 前端无独立组件测试，视觉回归主要靠浏览器冒烟与截图；文档已改为模块/接口/命令引用，避免行号漂移。
+
+## 6. 首轮已知修复经验
+
+- **离线并发**：离线探测与推理并发需限制在 2，避免与控制面/测量面争抢模型资源；手动探测返回 `offline=true`、`recovery_ingest=true` 等状态。
+- **同步阻塞**：压测主循环里的同步 IO 与事件循环阻塞是 TTFT/TPOT 污染源；一律 `to_thread`。
+- **缺指标口径**：缺失指标返回 `null`；实际命中率响应口径优先，否则 Prometheus 口径并标 `actual_hit_rate_source`。
+- **状态标准化**：前端状态词与语义色全站统一（`abnormal`/`unhealthy`），不要各页自定义。
+- **计划与时间**：每日/每周计划按本地工作时段 + 日历判断，跨节假日窗口可能不跑；错过最多补跑一次。
+- **启动复位**：每次启动将 `running/pending` 压测任务置 `failed`，进行中的拨测/压测动作以“服务重启/被取消”收尾。
+
+## 7. 常用命令与快速定位
 
 ```bash
-python scripts/check.py --quick     # 秒级自检
-python scripts/check.py             # 提交前快检
-python scripts/check.py --full      # 全检（改前端合并前）
-.venv/Scripts/python.exe -m pytest tests/test_xxx.py -q   # 单模块测试
-./start.bat / ./stop.bat            # 启动 / 停止（127.0.0.1:8765）
-git log --oneline -5                # 看最近改动
+python scripts/check.py --quick     # 秒级：语法/路由/迁移/导入
+python scripts/check.py             # 快检：+ 升级演练 + 后端全量测试
+python scripts/check.py --full      # 全检：+ 浏览器冒烟（需 Chromium）
+python -m pytest tests/test_xxx.py -q
+node tests/frontend_smoke.mjs --require-browser
 ```
-文档：`docs/README.md`（索引）· `docs/CONTRACTS.md`（接口口径详细版）· `docs/MAP.html`（功能地图）· `docs/product/`（边界与取舍）· `docs/ROLLBACK.md`（白话回滚）。
 
-## 8. 和所有者沟通的方式
+| 想改什么 | 先看哪里 |
+|---|---|
+| 页面入口 / 路由 | `frontend/dist/js/app.js`、对应 `js/views/*.js` |
+| 设计系统 / 组件 | `js/ui.js`、`components.js`、`styles.css` 变量；规范见 ARCHITECTURE |
+| 后端入口 / 中间件 / lifespan | `backend/app/main.py`、`core/config.py`、`core/security.py` |
+| 数据表 / 迁移 | `backend/app/db/migrations.py`、`repositories/*.py` |
+| 业务逻辑 | `backend/app/services/*.py`；供应商差异在 `clients/providers.py` |
+| 接口 / 错误格式 | `backend/app/api/routes.py`、`routes_ops.py`、`core/errors.py` |
+| 测试 | `tests/`；前端冒烟 `tests/frontend_smoke.mjs` |
+| 启动 / 托盘 | `backend/app/launch.py`、`tray.py` |
+| 自检 / 升级演练 | `scripts/check.py`、`scripts/upgrade_check.py` |
 
-- 不讲实现细节，讲影响（"导出文件现在会自动归档，不用再怕丢"）。
-- 他问"能不能做"时直接回答**能/不能/能但代价是什么**，不要给技术选型题。
-- 不要交给他"你自己运行一下看看"的任务——命令你来跑，结果翻译成人话。
+## 8. 沟通方式
+
+- 对用户：中文、简洁、先结论后证据；涉及操作说明给出 Windows PowerShell / Linux bash 两种命令；主动说明“未验证项”。
+- 对代码：注释只在逻辑不自明时写；不添加无用 docstring/类型标注；不扩大改动范围。
+- 不确定时：停下来提问或给出两个明确选项，不猜测用户意图。

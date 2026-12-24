@@ -1,246 +1,95 @@
-# 接口与数据口径速查（详细版）
+# 接口与数据口径契约
 
-> 本文件由原 `AGENTS.md` 的详细契约迁出，**按需查阅**，不随会话自动注入。
-> 代码、测试与 `HANDOFF.md` 中的硬约束优先；发现本文件与实现不符时，以代码为准并顺手更正此处。
-> 注：本文件为历史详细口径存档，部分能力（跨来源观测快照、SLO 达标率趋势、deteriorating 筛选、使用分析、独立上手引导）已按“模块解耦/轻量化”下线；现行行为以代码、测试与 README 为准。
+> 本文件是当前实现的权威接口契约。修改接口/口径时同步本文件；不记录一次性执行日志或易漂移的行号。历史变更见 git 历史。
 
----
+## 1. 通用约定
 
-# AGENTS.md
+- **本地访问保护**：`Host` 仅允许 `127.0.0.1` / `localhost` 且端口一致；写请求（`POST/PUT/PATCH/DELETE /api/*`）必须带 `X-Local-Token`（后端启动时生成并注入 `index.html`，`js/api.js` 自动附带）；`/api/ws` 额外校验本机同源 `Origin` 与 `?token=`。
+- **时间**：持久化与接口统一本地 naive ISO8601（`YYYY-MM-DDTHH:MM:SS`，`core/timeutil.py`）；含 `+08:00`/`Z`/毫秒的输入归一化后入库。
+- **错误**：统一 `{"error": {"code", "message", "details"}}`；校验失败 400（设置类 `INVALID_SETTINGS`），资源不存在 404，冲突 409（实时任务互斥 `BUSY`），运行异常 500；不向客户端泄露密钥或堆栈。
+- **安全**：`api_key` 只写不读（返回 `has_api_key` / `api_key_masked`）；`extra_headers` 脱敏输出；日志/诊断/审计/通知统一脱敏；`/api/health` 不返回令牌。
+- **分页/筛选**：列表接口支持 `limit` / `offset` / `view` / 时间范围 / `target_id` 等；视图状态用 `history.replaceState` 同步到 hash 查询串，不使用 `location.hash` 赋值。
+- **配置脏标记（前端）**：仅部分保存类表单有 `dirty` 脏标记；无此标记的表单总是显示保存按钮。
 
-本文件面向参与开发/维护本仓库的工程师与自动化代理，约定模块边界、接口契约与运行约束。
+## 2. 健康与系统
 
-> ## ⚠️ 接手前必读（最高优先级）
->
-> **项目所有者不写代码，所有开发由 AI 完成。** 这不是偏好，是硬约束。
->
-> 开工前**必须**先读完 **`HANDOFF.md`**，它规定了：
-> - 改完必须运行 `python scripts/check.py`，退出码 0 才算完成
-> - 禁止在未实际运行验证的情况下报告"已完成"
-> - 一次只改一件事，每改一次提交一次 commit（这是所有者的撤销键）
-> - 风险分级表、已知架构问题清单（不要当成新 bug 去修）、汇报格式
->
-> 所有者不懂代码，无法靠阅读判断你的工作真假，**只能靠你的诚实和 `check.py` 的退出码**。
->
-> 出问题了怎么回滚：见 `docs/ROLLBACK.md`（写给人看的，白话版）。
-> 改哪个功能该看哪几个文件：见 `docs/MAP.html`（12 个功能区 × 5 层链路，带真实行号）。
-> 该读哪份文档：见 `docs/README.md`；产品边界与设计取舍：见 `docs/product/ROADMAP.md` 与 `docs/product/DESIGN-DECISIONS.md`。
+| 接口 | 说明 |
+|---|---|
+| `GET /api/health` | `app="mhsystem"`、`version`、`instance_id`、`host`、`port`；用于单实例检测与存活检查 |
+| `GET /api/system/time` | 服务端本地时间、当前时段、日历/工作时段摘要 |
+| `GET /api/system/info` | 版本、数据库 schema、数据目录、运行时长、实例信息 |
+| `GET /api/settings` / `PUT /api/settings` | 平台共性设置；局部提交，`default_slo` 局部提交时与现有值合并而非重置；模块字段各存各的；校验失败 400 `INVALID_SETTINGS` |
+| `GET /api/audit` | 操作留痕（写操作异步/容错记录；失败只记日志不阻断业务） |
 
-## 运行约束（必须遵守）
+## 3. 模型目标
 
-1. **仅监听回环地址**：`PLATFORM_HOST` 只允许 `127.0.0.1`，`AppConfig.validate()` 会对其他地址抛 `StartupError`。
-2. **单进程单 worker**：`app.launch` 固定 `workers=1`、`reload=False`；不要引入多 worker 或热重载，否则内存中的互斥/周期任务状态会失效。
-3. **本地访问保护**：HTTP 中间件校验 `Host`（仅 `127.0.0.1`/`localhost` 且端口与 `PLATFORM_PORT` 一致）与写请求令牌（`POST/PUT/PATCH/DELETE /api/*` 需 `X-Local-Token`）；令牌由 `create_app` 生成并注入 `frontend/dist/index.html` 的 `__LOCAL_TOKEN__`。
-4. **时间约定**：所有持久化与接口时间使用本地 naive ISO8601（`datetime.now().replace(microsecond=0).isoformat()`，见 `core/timeutil.py`），不使用 UTC 或带时区偏移的格式。
-5. **数据目录**：默认 `<repo>/data`（`PLATFORM_DATA_DIR` 可覆盖），包含 `app.db`、`backups/`、`images/`、`reports/`、`certs/`、`logs/`。升级/重启时保留该目录。
-6. **备份**：必须通过 SQLite Online Backup API（`services/backup.py` / `db/migrations.py`），禁止直接复制 `app.db` 主文件。
-7. **离线可用**：前端依赖已放在 `frontend/dist/vendor/`，不引入需要联网或构建的依赖；不新增外部 CDN 请求。
-8. **实时通道**：统一 WebSocket `/api/ws`（`services/ws.py`）承载压测推送、运行状态与模型体验流式输出，依赖 `websockets` 库（已锁定在 `requirements.lock`）；浏览器端不使用 SSE，避免 Chromium 对流关闭记录 `net::ERR_ABORTED`。握手必须通过 Host、Origin（浏览器来源仅允许本机同端口）与本地令牌（`?token=`，前端连接自动附带）三重校验，防止跨站 WebSocket 劫持。
-9. **数据库结构版本为 4**：v2 新增 `stress_tasks`、`monitor_samples`、`monitor_rollups`、`monitor_events`、`dial_plans`、`plan_runs`、`chat_sessions`；v3 新增 `dial_strategies` 并扩展计划/运行记录；v4 新增 `incidents`、`incident_events`、`audit_logs`、`target_changes`、`usage_events`，为 `monitor_events` 增加异常关联字段，为 `dial_plans`/`plan_runs` 增加四种调度模式、维护窗口、重试、优先级与取消字段；升级只需保留 `data/`。
-10. **同步阻塞操作必须放进线程池**：控制面与压测/监测共用同一个事件循环。任何可能耗时的同步操作——压缩（`zipfile`）、全目录遍历（`rglob`/`os.walk`）、大文件读写、`sqlite3.connect`、图像处理——**一律用 `await asyncio.to_thread(...)`**，否则会推高该窗口的 TTFT/TPOT，导致"测量工具污染被测量数据"。判断标准：这个操作在慢磁盘或大目录下会不会超过 10ms？会，就必须 `to_thread`。已有正例：`routes.py` 报告生成、`monitor.py` 指标解析、`services/backup.py`、`services/maintenance.py` 全部导出/恢复/统计/清理。回归测试 `tests/test_chat_maintenance.py::test_disk_usage_does_not_block_event_loop` 用 5ms 心跳检测循环是否被卡住。
+- `POST/GET/PUT/DELETE /api/targets*`：CRUD、`clone`、`probe`、`test-vision`、`diagnostics`；列表支持 `view=summary` 轻量视图与 `latest_dial`；详情大字段按需读取。
+- **接入类型**：`provider` 取 `auto|vllm|sglang|ollama|openai|deepseek|custom`；存于 `capabilities.provider`（用户选择）与 `capabilities.provider_effective`（探测生效）；`GET /api/providers` 返回预设目录，引擎差异集中在 `clients/providers.py`。
+- **能力探测**：`/health`、`/version`、`/metrics`、`/tokenize`、`/v1/models`、前缀缓存；检测结果写入 `capabilities`，并缓存到目标记录。
+- **GPU 语义**：`gpu_count_confirmed` 由显式 `gpu_count` 置真；未确认时不要伪装成 1 卡。
+- **参数与超时**：连接超时 `connect_timeout=5s`；可用性探测超时可由目标配置；`gpu_count` 仅用于容量/每卡口径展示。
+- **图片测试**：`POST /api/targets/{id}/test-vision` 使用设置中的多模态模型或目标模型，按接入类型能力决定是否发送 `image_url`；失败要给出可读原因（不支持多模态/模型名缺失/服务端报错）。
+- **批量导入导出**：`POST /api/targets/export` 返回 JSON 备份（`include_api_key` 显式选择是否含密钥）；`GET /api/targets/import/template` 返回 JSON 模板；`POST /api/targets/import/preview` 与 `/commit`（`conflict_strategy` 跳过/覆盖）；预览必须逐行标注错误，提交在单事务内原子写入。
+- 目标日志中敏感字段统一脱敏；错误消息不得包含密钥或原始鉴权头。
 
-## 模块边界
+## 4. 拨测（单轮 / 并发 / 策略 / 计划）
 
-| 目录 | 职责 | 约束 |
-|---|---|---|
-| `backend/app/core` | 配置加载与校验、安全中间件、日志与脱敏、本地时间、统一错误 `AppError` | 不依赖上层 services |
-| `backend/app/db` | `Database`（单连接 aiosqlite + 可重入事务锁）、`migrations`（顺序迁移、迁移前备份、失败回滚） | 事务使用 `async with db.transaction()`（`BEGIN IMMEDIATE`） |
-| `backend/app/repositories` | `targets` / `dials` / `stress` / `monitor` / `plans` / `chat` / `settings` / `images` / `incidents` / `audit` / `target_changes` / `usage` 表读写与 JSON 编解码 | 不包含业务校验；SQL 参数化 |
-| `backend/app/clients` | OpenAI 兼容客户端（流式/非流式、usage/cached_tokens、多模态、`/tokenize`、逐块事件 `chat_stream_events`、`trust_env=False`）、vLLM Prometheus 全量解析（结构化标量、直方图 P50/P95/P99、分组、cache_config、进程/HTTP、未识别指标族保留）与命中率计算 | 网络异常需转为结构化错误，不直接向上抛底层异常 |
-| `backend/app/services` | 业务：目标管理与导入导出、拨测（含并发拨测）、压测引擎 `stressor`、任务组矩阵与推荐 `planner`、诊断 `diagnostics`、报告 `report`、实时通道 `ws`、监测 `monitor`、异常闭环 `incidents`、规则建议 `recommendations`、基线 `baseline`、审计 `audit`、本地埋点 `usage`、拨测策略与计划调度 `schedule`、体验对话 `chat`、模板 `templates`、维护（导出/恢复/清理）`maintenance`、设置、日历、图片库、备份（周期拨测已融合到 `schedule` 计划调度） | 密钥/请求头对外必须经 `mask_secret` / `mask_headers` 脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
-| `backend/app/api/routes.py` / `routes_ops.py` | `/api/*` REST 路由；`routes_ops.py` 承载异常、基线、目标变更、审计与本地使用分析 | 统一返回 JSON；错误由 `AppError` 处理器输出 `{"error": {"code","message","details"}}` |
-| `backend/app/main.py` | `create_app` 应用工厂、lifespan、异常处理器、静态托管与令牌注入 | lifespan 内执行迁移、启动复位、启动备份 |
-| `frontend/dist` | Vue 3（全局构建）+ ESM 模块页面，无构建步骤；主题与布局集中在 `styles.css`（Midnight Instrument 设计变量见 `:root`，末尾追加「设计系统 v2」与 P0 增量层）；P0 页面包括 `views/Incidents.js`、`views/Onboarding.js`、`views/Telemetry.js` 与角色化 `views/Dashboard.js`；`views/Calendar.js` 为独立时间日历页（`#/calendar`），`views/CalendarPlans.js` 只负责拨测计划 | 所有写请求通过 `js/api.js` 自动附带令牌头；静态资源（JS/CSS）由 `FreshScriptMiddleware` 返回 `Cache-Control: no-store` 并丢弃 `If-None-Match`/`If-Modified-Since`（保证每次都是完整体，页面刷新即用新代码；本机文件小，代价可忽略），`/vendor/` 下的第三方库为例外（约 1.2MB 且不随业务变更，仍 `no-cache` + ETag 校验可回 304），其余静态资源仍 `no-cache`（按 ETag 校验），`index.html` 为 `no-store`；视图状态（筛选、时间范围、页码、正在查看的异常）用 `history.replaceState` 同步到 hash 查询串（如 `#/incidents?deteriorating=1&severity=critical&offset=20&id=<异常编号>`、`#/monitor?days=30`），刷新/收藏可还原，且不使用 `location.hash` 赋值以避免路由重挂载；新增模板请复用既有 class 或补充对应响应式样式 |
-| `frontend/dist/js/ui.js` | 设计系统 v2 组件：`statusTone` / `StBadge` / `Kpi` / `PageHead` / `SectionHead` / `FilterBar` / `Callout` / `Drawer` / `GlossaryDrawer` | 状态语义色全站统一（健康/亚健康/异常/离线/运行中/未知），与托盘、通知共用同一套词 |
-| `frontend/dist/js/shell.js` | `CommandPalette` / `NotificationCenter` / `TaskBar` / `deriveNotifications` / `refreshNotifications` | 通知与托盘告警同源；`deriveNotifications` 为纯函数，只读接口失败时静默降级 |
-| `frontend/dist/js/store.js` | 全局状态：toast、收藏、通知已读、外壳开关（localStorage 持久化） | localStorage 不可用时仅影响持久化，不影响功能 |
-| `backend/app/tray.py` | Windows 系统托盘：状态映射、告警判定与去重、图标绘制、菜单规格、轮询与动作分发、降级判定 | 托盘线程只做 HTTP 调用与菜单动作，**不得直接操作 asyncio 对象**；写请求令牌仅从进程内 provider 读取，不落盘、不打印；非 Windows / 无桌面 / 依赖缺失 / `PLATFORM_NO_TRAY=1` 时整体降级 |
-| `tests/` | pytest（`asyncio_mode=auto`），使用 `TestClient` 与临时数据目录；`frontend_smoke.mjs` 使用本地静态服务、API 桩与系统 Chromium CDP；`test_frontend_routes.py` 做前端契约静态检查（前端调用路径必须命中后端路由；禁止控件同时挂 `v-model` 与 `@change`——Vue 3 里 `@change` 先于 `v-model` 写回执行，会让处理函数读到旧值） | 测试不依赖真实 vLLM；真实服务联调用本机部署；前端冒烟不得引入第三方 npm 依赖；筛选控件只用 `v-model` + `watch` 触发查询 |
+- `POST /api/dials` 单轮/并发拨测；`GET /api/dials` 支持 `view=summary`、目标/状态/场景/注入错误/并发/时间范围筛选与分页；`GET /api/dials/{id}` 详情；`GET /api/dials/trend` 趋势；`GET /api/dials.csv` 导出；`DELETE /api/dials/{id}` 删除。
+- **输入/输出/并发**：并发 1–12（上限由通用设置限制）；支持 `stream`、`cache_scenario`（cold/warm/off）、`warmup_requests`、可选图片、`extra_body` 透传、`ignore_eos` 等；并发结果含 `finish_reasons`、`total_tokens`、`tps`、`limited`/`error_message`。
+- **分位数**：nearest-rank（`services/metrics.py`），不插值；样本为空/缺失返回 `null`。
+- **TTFT/TPOT/TPS**：`ttft_ms` 为首 token 延迟；`tpot_ms` 仅对多 token 样本计算 `(e2e - ttft)/(completion_tokens - 1)`；`tps` 为输出 token / 生成耗时；不把流式 chunk 数当 token 数。
+- **命中率双口径**：理论命中率基于输入 token / `block_size` 口径估算，由 `clients/providers.py` 按引擎/模型/路径判定；实际命中率优先响应口径 `Σcached / Σprompt`，缺失时退 Prometheus 口径并写 `actual_hit_rate_source`；两者偏差在合理阈值内时显示一致性提示；缺失指标返回 `null`，不冒充 0。
+- **`/metrics` 快照**：拨测前后采集 vLLM 指标（可含全量命名指标），解析失败记录降级说明，不影响单次拨测请求结果。
+- **拨测策略**：`/api/strategies*` 保存可复用策略；**策略不含模型目标**（目标在执行/计划绑定）；同目标最多一个启用计划。
+- **拨测计划**：`/api/plans*` 支持 `interval|daily|weekly|once`、维护窗口、重试（次数/间隔/退避）、优先级、生效时段/工作日/节假日、`cancel` 三种模式（立即/完成当前/到点取消）；`pause` / `resume` / `run-now` / `runs` 历史；错过的每日/每周计划最多补跑一次；计划执行产生的拨测记录带计划来源。
 
-## 接口与数据口径约定
+## 5. 监测与健康分
 
-- 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`instance_id`、`host`、`port`，用于单实例检测。
-- 目标（target）配置字段含：`provider`（`auto|vllm|sglang|ollama|openai|deepseek|custom`，持久化于 `capabilities.provider`，探测后写入 `provider_effective`/`provider_label`/`engine_version`）、`base_url`、`model`、`api_key`（只写不读，返回 `has_api_key`/`api_key_masked`）、`extra_headers`（敏感头名脱敏）、`gpu_count`/`gpu_count_confirmed`、`gpu_model`、`vram_per_gpu_gb`、`tensor_parallel`、`quantization`、`max_model_len`/`max_model_len_source`、`metrics_url`/`metrics_enabled`、`tls_verify`/`ca_cert_path`、`vision_supported`、`slo`、`capabilities`。
-- 接入类型与降级：`GET /api/providers` 返回预设目录（含示例地址/模型与能力摘要）；`provider=auto` 按 Base URL、`/version` 与 `/metrics` 文本推断，高置信线索优先于用户历史生效值。客户端仅对声明支持的引擎发送 `ignore_eos` / `stream_options`，严格服务端返回 400 且提示未知参数时剥离后重试一次；`usage.cached_tokens` 兼容 `prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens` 与顶层 `cached_tokens`；无 `/health` 的接入类型以 `/v1/models` 作为存活探测，`/health` 失败但 `/v1/models` 与对话探测成功时只记 warning 不计 error；`metrics_enabled=false` 或接入类型不支持 `/metrics` 时不发起探测，`/tokenize`、`/version` 不支持时跳过并降级。
-- 导入导出：`format_version=1`；导出默认 `api_key="<REDACTED>"`、敏感请求头掩码；覆盖导入时占位符/掩码值保留已有密钥与请求头；整批导入在单事务内完成，任一校验失败整体取消。
-- 拨测指标：TTFT/TPOT/E2E 使用 nearest-rank P50/P95/P99（仅成功且非空样本）；非流式 TTFT/TPOT 为 `null`；`actual_hit_rate` 优先响应口径 `Σcached_tokens/Σprompt_tokens`（`--enable-prompt-tokens-details` 下缺失字段按 0 处理），Prometheus 口径仅作交叉校验，来源写入 `actual_hit_rate_source`（`response_usage`/`prometheus`/`both`）。
-- 时间标签：`工作时段` / `非工作时段` / `节假日` / `特殊工作日`，由 `services/calendar_service.py` 与设置项计算。
-- 启动复位：启动时将 `dial_records` 中 `running`/`queued` 标记为 `interrupted` 并写入诊断说明；`stress_tasks` 中仍在运行的记录一并标记为中断，可一键复跑。
-- 实时通道：`GET /api/running` 返回当前运行中的压测/任务组/计划拨测/监测状态（`plans.running` 含 `plan_name`/`target_name`；`periodic` 字段固定为空数组以兼容旧页面）；`/api/ws`（需带 `?token=<本地令牌>`，浏览器 Origin 仅允许本机同端口）支持 `subscribe`（`channels` 含 `*`）、`ping`、`chat_start`/`chat_cancel`，服务端推送 `hello`、`subscribed`、`pong`、`stress_event`、`chat_event`。
-- 拨测策略与拨测计划：原 `PeriodicDialManager` 与 `/api/dials/periodic/*` 已下线。`/api/strategies`（CRUD）保存可复用拨测参数（`params` 含 `stream`/`cache_scenario`/`hit_rate`/`input_tokens`/`block_size`/`warmup_count`/`max_tokens`/`temperature`/`concurrency`/`ignore_eos`/`image_ids`），**策略不含模型目标**，重名校验 409，被任何计划引用时禁止删除（409 `STRATEGY_IN_USE`）。`/api/plans/*` 支持 `mode=interval|daily|weekly|once`，必选 `strategy_id` 与 `target_ids`（≥1，可关联多个模型），`active_slots` 取值为 `工作时段`/`非工作时段`/`节假日`/`特殊工作日`（空数组 = 全部时段）；P0 扩展 `maintenance_window`（`start`/`end`/`reason`）、`retry_max`（0–3）、`retry_interval_sec`（0–86400）与 `priority`（-100–100）；同一模型目标最多出现在一个启用计划内；每轮对每个目标依次执行并各生成一条 `plan_runs`（含 `target_name`、`attempt`、取消人与原因），聚合 `last_status`；当前时段不在生效时段或处于维护窗口时旁路跳过；到期计划按优先级、触发时间排序；`run-now` 忽略生效时段但仍遵守维护窗口；`POST /api/plans/{id}/cancel` 的 `mode` 为 `stop_round|pause|disable`，会取消该计划当前轮次及重试等待；重启接续、错过记 missed、压测期间跳过保持不变；`/api/system/info` 用 `running_plans` 表示运行中的计划数（`running_periodic` 固定 0 兼容旧字段）。
-- 压测与任务组：单任务默认最小样本 ≥30 请求，任务组每档 ≥100 请求或 ≥30 秒（不足标注且不参与推荐）；全局同一时刻仅一个执行单元；取消 ≤2 秒；全量样本超上限降级为 1 秒桶近似并标注 `degraded`。`GET /api/stress/tasks` 的 `keyword` 在 `name`/`target_name`/`model_name` 上做模糊匹配（已转义 `%`/`_`，最长取 64 字符），`total` 为筛选后的总数，报告页名称检索因此覆盖全部历史而非当前页。
-- 报告：`GET /api/stress/tasks/{id}/report?format=html|csv` 生成自包含 HTML（内联 CSS/SVG）与 UTF-8 BOM CSV，写入 `data/reports/`；`GET /api/reports?limit=50` 列出已生成的报告文件（`name`/`format`/`size_bytes`/`modified_at`，按修改时间倒序，目录扫描走 `asyncio.to_thread`），供报告页与上手引导判定「已留存报告」。
-- 监测与计划：`/api/monitor/*`（状态/配置/启停/总览/历史/事件/阈值/立即采样）与 `/api/plans/*`（CRUD/暂停/恢复/立即执行/取消/历史）；计划模式 `interval`/`daily`/`weekly`/`once`，错过不补记 `missed`，重叠与压测期间跳过；同目标最多一个启用计划。`GET /api/monitor/events` 支持 `target_id`/`status`/`kind`/`severity`/`limit`/`offset` 组合筛选（`kind` 取 `offline`/`status`/`threshold_kv`/`threshold_queue`/`recover` 等），返回 `{items,total}` 供前端分页；`GET /api/monitor/events.csv` 按同一组筛选导出 CSV（UTF-8 BOM、`text/csv`、`Content-Disposition` 带 `monitor-events-<时间戳>.csv`，最多 5000 行）；`GET /api/monitor/events/{event_id}` 按编号取单条事件（不存在返回 404），用于深链/通知指向的事件不在当前页时单独展示；返回体附带 `trigger_sample`——事件开始时间之前最近一条（没有再取之后最近一条）监测采样的扁平要点（`ts`/`score`/`status`/`health_ok`/`health_latency_ms`/`kv_cache_usage_perc`/`num_requests_waiting`/`num_requests_running`/`ttft_avg_s`/`avg_generation_throughput_toks_per_s` 等，与历史曲线共用 `monitor.sample_point()`），无采样时为 `null`，不伪造 0。
-- 列表性能：`GET /api/dials` 默认返回完整记录；另支持 `keyword`（在 `target_name`/`model_name` 上模糊匹配，已转义 LIKE 通配符，最长 64 字符，`total` 为筛选后总数）；`GET /api/dials/trend` 接受同一组 `target_id`/`time_slot`/`status`/`keyword`，使趋势图与明细表基于同一批样本；总览、历史、目标详情与上手引导传 `view=summary`，只查询 `SUMMARY_COLUMNS`（不含 `requests`、诊断、服务端快照与错误明细）。目标列表/详情的 `latest_dial` 同样只返回汇总字段，完整明细由 `GET /api/dials/{id}` 按需读取。前端 `js/api.js` 会合并同一时刻的相同 GET，写请求开始时清空进行中集合；`js/app.js` 在首次渲染前解析 hash，避免深链先挂载总览。
-- P0 异常闭环：`GET /api/incidents`、`GET /api/incidents/{id}`、`POST /api/incidents/{id}/ack|status|silence`、`GET /api/incidents/{id}/events`；状态为 `open/acknowledged/in_progress/resolved/ignored/false_positive`，关闭状态必须提供 `close_reason`。`GET /api/targets/{id}/changes`、`GET /api/targets/{id}/baseline?days=7`、`GET /api/audit`、`POST /api/usage/events`、`GET /api/usage/summary`、`POST /api/usage/feedback` 分别提供变更、基线、审计与本机使用分析。`POST /api/usage/events` 同时接受单事件对象（`event_type`）与前端批量格式 `{events:[{type,page,task,error_type,...}]}`（单批最多 100 条，空类型条目跳过并计入 `skipped`）；`GET /api/usage/summary?days=N` 返回 `daily`（按天补齐缺省日为 0，含 `count`/`error_count`），供使用分析页趋势图。启动时 `IncidentService.backfill_open_monitor_events` 会把未关联的历史开放监测事件幂等同步为异常，已关联或已处置事件不重复累计。
-- 目标观测快照：`GET /api/targets/{id}/observation` 只读聚合拨测/压测/监测三处最新结论（`facts` 固定三条，任一缺失返回 `available=false` + `reason`，不用 0 冒充），每条标注 `ts`/`age_sec`/`fresh`（过期阈值：拨测 6 小时、压测 24 小时、监测 15 分钟）、`sample_text`（样本量）、`status_label` 与 `metrics`；拨测条目额外给出 `slo`（按「全局 default_slo + 目标级 slo」合并后的有效阈值判定成功率/TTFT/TPOT/E2E，`status` 为 `pass|fail|unknown`，`text` 只列违约项）。同时返回该目标未关闭异常 `incidents.open_count`、跨来源一致性提示 `notes`（样本过期、压测窗口污染、结论新旧顺序、样本不足等）与 `conflicts`（仅当拨测与监测都新鲜且结论相反时才给出）。`GET /api/observations?limit=100&days=7` 一次返回全部目标快照与 `summary`（`total`/`conflicts`/`open_incidents`/`stale`/`no_data`/`slo_days`/`slo_evaluated`/`slo_passed`/`slo_rate`），供监测页跨目标对照；每个条目另带 `slo_history`（窗口内按目标有效 SLO 判定的拨测达标率，指标缺失的记录不计入分母）。监测采样与健康评分使用同一合并规则（`services/metrics.effective_slo`），目标级 SLO 不再被全局默认值覆盖。
-- 维护与体验：`/api/system/usage|export|restore|cleanup`（恢复前自动备份、运行中阻塞）、`/api/templates*`、`/api/chat/sessions*`。
-- 异常列表筛选：`GET /api/incidents` 的 `status`/`target_id`/`severity` 均在服务端生效；`severity` 按档位归一化（`critical`=critical/fatal/p0、`high`=high/error/p1、`medium`=warning/warn/medium/p2、`low`=low/info/p3、`unknown`=其余或空值），非法档位返回 400 `INVALID_SEVERITY`。`deteriorating=1` 在服务端按「近 7 天明显劣化」过滤（扫描最多 500 条候选，逐目标计算一次 `slo_trend` 后按 `trend_verdict` 命中与否筛选）；带任意筛选时 `total` 均为筛选后的条数，`limit`/`offset` 作用于筛选结果。不传 `deteriorating` 时行为不变（仅给当前页未关闭异常附带 `slo_trend`）。
-- 异常关闭语义：`POST /api/incidents/{id}/status` 关闭（`resolved`/`ignored`/`false_positive`）时，同步关闭同一 `target_id`+`kind` 的开放 `monitor_events`（写 `ended_at`/`duration_sec`/`close_reason`），使「已解决」不会被下一轮采样立刻复活；若问题仍然存在，下一轮会新建带 `previous_incident_id`/`recurrence_count` 的「复发」异常，旧异常保持已关闭。监测侧 `close_event()` 对已关闭事件直接跳过。关闭后验证：`POST /api/incidents/{id}/verify` 立即对关联目标做一次采样，把 `status`/`score`/`recovered` 写入 `evidence.verification` 与事件流（`action=verified`），前端在关闭成功后自动调用。
-- SLO 看守：每次拨测落库后（手动或计划）由 `SloWatchService` 用「全局 default_slo + 目标级 slo」合并阈值判定；连续 `consecutive_fail_threshold`（默认 3）次未达标时以 `kind=slo` 开异常（整轮失败或成功率违约记 `critical`，否则 `warning`），同目标同类型合并；重新达标时自动置为 `resolved`（`close_reason=拨测重新达标`）并推送 `recovered`。看守异常只写日志，不影响拨测结果落库与返回。
-- 告警推送：`/api/notify/channels|deliveries|test|incidents/{id}/notify` 管理 Webhook 渠道与投递记录（地址脱敏、失败静默）；监测新开异常由 `IncidentService.create()` 在 `actor="monitor"` 时推送一次 `open`，SLO 看守新开异常在 `actor="dialer"` 时同样推送一次，同目标同类型合并、启动回填与静默期均不重复推送；`ack`/`status` 由 `routes_ops.py` 显式推送。`GET/PUT /api/notify/escalation` 管理超时升级（默认关闭，`after_minutes` 5–1440、`repeat_max` 0–5、`severities` 可选 critical/warning/info）；可选第二级升级：`second_after_minutes`（5–2880，且不小于一级时长）与 `second_channel_ids`（必须是已存在的渠道 id），到点后只向勾选渠道推送一次 `escalate2`，之后不再做一级重复；lifespan 内每分钟调用 `IncidentService.escalate_due()`，只对状态为 `open` 且未静默的异常按配置推送（升级沿用 open 订阅），并在事件流写 `escalated`（`detail.level` 区分一级/二级）；投递记录新增 `incident_id` 便于追溯。
-`GET /api/observations/slo-trend?days=14&target_id=` 返回按天 SLO 达标率趋势（`points[]` 含 `day`/`evaluated`/`passed`/`rate`，无拨测日为 `rate=null`），监测页用于定位「从哪天开始变差」。
-- 操作留痕（`audit_logs`）：模型目标增删改/复制/导入、异常认领/状态/静默/验证、告警渠道与升级配置、拨测策略与计划的增删改/暂停/恢复/立即执行/取消、设置保存（只记真正变化的键）、数据导出/导入恢复/清理（记录删除数量与清理前备份名）均写入审计；`GET /api/audit?object_type=&object_id=&limit=` 查询（`before`/`after` 经 `sanitize` 脱敏），设置页「最近操作留痕」展示最近 10 条。审计写入失败只记日志，不阻断业务。
+- `GET /api/monitor/status`：`running`、`started_at`、`configured_targets`、`running_targets`、`interval_sec`、`inference_probe_sec`、`learning_samples`、`active_window`、`auto_start`。
+- `PUT /api/monitor/config`：更新采样间隔（≥5s）、推理探活间隔（0=关闭）、学习期样本数、活跃起止、自动启动、监测目标（多选）；写入设置后调用 `monitor.refresh_config()` 即时生效。
+- `POST /api/monitor/start` / `stop` / `sample/{target_id}`；`GET /api/monitor/overview`、`/history`、`/events`、`/events.csv`、`/events/{id}`、`/thresholds/{target_id}`。
+- **采样与派生**：按间隔采集 `/health` 与 `/metrics`（可选推理探活，按活跃时段）；原始样本写入 `monitor_samples`，历史图读取 1 分钟降采样 `monitor_rollups`；QPS/吞吐由计数器增量派生，非 Prometheus 引擎按 0/未知处理并标注口径。
+- **健康分**：五维权重 `可用性 25 / 延迟 25 / 服务端压力 20 / 错误 15 / 吞吐稳定性 15`；可用维度归一化后加权；缺失维度不参与评分并显式标注；空闲样本（`load_state=idle`）不参与性能评分，无法判断负载时标 `unknown`。
+- **状态与学习期**：启动后样本数达到学习期阈值前为冷启动，不评分、不生成异常事件；之后按连续异常确认（默认连续 3 次）进入亚健康/异常/离线，恢复后自动收尾；离线只开 1 条异常。
+- **事件**：`monitor_events` 记录事件摘要、证据、时间线；阈值判定采用 7 天稳健基线（仅工作时段 + 活跃样本），样本不足标“样本不足”而非误报；事件可导出 CSV。
+- **阈值**：全局阈值在设置中（`monitor_thresholds` 等），目标级阈值可覆盖；阈值判定结果与来源要可追溯。
 
-- `/metrics` 全量解析（`clients/vllm_metrics.extract_vllm_snapshot`）：不轻易丢弃任何指标。直方图/摘要统一输出 `histograms[base] = {avg, count, sum, p50, p95, p99}`；非直方图指标族（含未知指标）汇总到 `families`，`metric_names_found` 保留全部指标名；无 `model_name` 的进程/HTTP/Python 指标不受模型过滤影响，其他模型样本仅过滤并计数 `excluded_other_model_series`；`cache_config` 提取 `block_size` 等配置（`metrics.cache_block_size`）；另输出 `groups`（完成原因、HTTP 状态/接口、引擎）、`process`、`http`、`info`。高频监测样本使用 `compact=True` 快照存于 `derived.server`（标量 metrics、核心直方图、分组、缓存/进程/HTTP 与 `families_other`；未识别族不丢）。
-- 监测调用量派生（`services/monitor.derive_load_metrics`）：相邻样本计数器增量（`prompt_tokens_total`/`generation_tokens_total`/`request_success_total`/`http_requests_total`）÷时间窗 → `prompt_tps`/`generation_tps`/`request_qps`/`http_qps` 与 `load_state`（`active`/`idle`/`unknown`）；计数器回退（vLLM 重启）跳过窗口；稳定性维度优先 `avg_generation_throughput_toks_per_s`，缺失时用派生 `generation_tps` 历史（`idle` 不追加样本），空闲样本不参与稳定性评分并在 `notes` 标注。以上均为实例级口径，可能包含其他业务流量。
-- 压测诊断新增（消费全量指标）：服务端 TTFT/E2E/TPOT 直方图与客户端分位数对照、请求构成与迭代 tokens、成功请求完成原因增量、其他缓存维度、`cache_config` block_size 自动核对（与配置不一致给 warning）、进程重启/CPU/RSS/FD、HTTP 层 4xx/5xx、指标覆盖范围；`avg_generation_throughput` 缺失时用 `generation_tokens_total` 增量除以窗口派生服务端吞吐。
-- 设置：`PUT /api/settings` 保存后刷新压测/监测运行时缓存（`stress`/`monitor.refresh_config()`）。对比结论阈值是小数设置项：`compare_diff_pct`（0.5–100，默认 5，QPS/每卡输出吞吐/TTFT·TPOT·E2E P95 相对差异）、`compare_success_pp`（0.1–100，默认 0.5）、`compare_hit_pp`（0.1–100，默认 1），非数值或越界抛 400 `INVALID_SETTINGS`；`GET /api/stress/compare` 的 `verdict.thresholds` 与 `compare.csv` 的 `判定阈值 · …` 行即时反映当前设置，`report.normalize_compare_thresholds` 对非法值回退默认。
+## 6. 压测与任务组
 
-## 常用命令
+- `POST /api/stress/estimate` 预估；`POST/GET/DELETE /api/stress/tasks*`；`cancel` 取消（≤2 秒）；`rerun` 复跑；`similar` 同配置记录。
+- **任务参数**：并发 1–200、QPS 限速、ramp-up、时长/请求数上限、超时、流式开关、预热剔除、错误注入等；任务状态 `pending/running/ok/limited/failed/stopped/cancelled`（以实际返回/前端映射为准）。
+- **实时采集**：每 1 秒桶聚合，经 `/api/ws` 推送进度/指标；`/api/running` 返回当前互斥/运行状态。
+- **任务组矩阵**：`POST /api/stress/groups/preview` 与 `/groups`；矩阵维度为并发 × 输入长度 × 输出长度 × 理论命中率；按每组样本阈值（单组 ≥30 请求且 ≥100 总请求或 ≥30s）判有效性，输出最佳并发/安全并发等建议；无效样本给原因。
+- **报告**：`GET /api/stress/tasks/{id}/report?format=html|csv` 生成自包含 HTML（内联 CSS/SVG）或 UTF-8 BOM CSV，写入 `data/reports/`；`GET .../report/info` 读已有报告元信息；`GET /api/stress/compare` 2–4 任务对比（结论/归因/配置差异/指标并列），`GET /api/stress/compare.csv` 导出；`GET /api/stress/tasks.csv` 导出列表。
+- **熔断**：按错误率/延迟熔断，进入状态与通知；熔断/任务组失败当前只进通知，不进入 `incidents` 异常闭环。
+- **互斥**：压测与「模型体验」互斥，运行中压测阻塞新压测并共享压测锁；冲突返回 409 `BUSY`。
 
-```powershell
-# Windows 原生开发（PowerShell，仓库根目录）
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-.\.venv\Scripts\python.exe -m pytest
+## 7. 异常与告警闭环
 
-# 启动平台（仅监听 127.0.0.1:8765；可先设置 $env:PLATFORM_NO_BROWSER = "1"）
-$env:PYTHONPATH = "$PWD\backend"
-.\.venv\Scripts\python.exe -m app.launch
-.\start.bat                       # 等价的 Windows 启动脚本（自动选择 runtime\python/.venv/本机 Python）
-.\stop.bat                        # Windows 停止脚本（按端口/进程命令行结束平台进程并等待端口释放）
+- `GET /api/incidents`：过滤 `source=monitor|dial`、`status`、`severity`、`target_id`、`deteriorating`、分页/排序；`/api/incidents/{id}` 详情含证据、基线、规则建议、目标变更、时间线。
+- **状态**：`open / acknowledged / in_progress / resolved / ignored / false_positive`；关闭必须提供 `close_reason`；已关闭不可再静默；关闭时同步关闭同目标同类型开放事件；复发新建事件并带 `previous_incident_id`。
+- **动作**：`POST /api/incidents/{id}/ack`（认领）；`POST .../status`（状态流转/处理备注，关闭需 `close_reason`）；`POST .../silence`（静默 `until` + `note`）；`POST .../verify`（关闭后验证：对目标立即采样并写回事件流）；`POST /api/incidents/{id}/notify`（手动补推）；`GET .../events`（时间线）；状态变更写入 `incident_events`。批量处置由前端调用单条接口完成。
+- **验证**：`verify` 当前走监测 `sample_now(target_id)` 并把采样结果写回异常时间线；不绑定原始拨测记录/原目标，属于已知偏差（见 ARCHITECTURE）。
+- **默认 SLO**：`settings.default_slo` 与目标级 `slo` 用 `effective_slo` 合并（目标字段为空则继承默认）；`services/slo_watch.py` 对每次拨测评估连续未达标（默认阈值取 `consecutive_fail_threshold`），达到阈值开 `source=dial, kind=slo` 异常，重新达标自动关闭；缺失指标不参与判定。
 
-# 本地 Mock 服务（断网联调，默认 127.0.0.1:8001，详细开关见 README）
-$env:MOCK_PORT = "8001"
-.\.venv\Scripts\python.exe -m app.mock_vllm
+## 8. 运营报告与模型版本对比
 
-# 组装 Windows 绿色包（需便携 Python 与离线 wheel）
-.\scripts\build_package.ps1 -PortablePython D:\python-embed -WheelsDir D:\wheels
+- `GET /api/reports/operations`：运营概览（SLA、可用性、MTTR、异常趋势、容量、模型版本对比等），支持 `target_id`、`days`；缺失数据返回 `null`/空数组并给口径说明。
+- `GET /api/reports/operations/export?days=7|30&format=csv|html`：生成周报/月报并自动归档到 `data/reports/`，返回文件下载。
+- `GET /api/reports/model-versions?days=30`：模型版本对比（按模型/版本聚合 TTFT、TPOT、吞吐、命中率等），样本量标注。
+- `GET /api/reports?limit=50`：列出 `data/reports/` 下已生成报告（`name/format/size_bytes/modified_at`，按修改时间倒序，扫描走 `asyncio.to_thread`）。当前前端尚无归档列表展示，属于后续优化项。
 
-# 健康检查
-Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/health
-```
+## 9. 告警通知（Webhook）
 
-```bash
-# Linux / WSL（原部署方式）
-bash scripts/start_platform.sh          # 可加 PLATFORM_NO_BROWSER=1
-bash scripts/stop_platform.sh
+- `GET/PUT /api/notify/channels`：渠道（Webhook URL、启停、密钥脱敏）；`GET/PUT /api/notify/escalation`：升级策略（是否开启、延迟分钟、重复间隔、最大次数等）；`POST /api/notify/test`：测试发送（脱敏并记审计）；`GET /api/notify/deliveries`：投递记录与错误摘要；规则过滤当前固定为 `open` / `ack` / `status` 三类事件。
+- 推送事件：`open` / `ack` / `status`；启动回填与静默期不重复推；投递失败记录错误与计数，不阻塞主流程；仅支持 Webhook，不发邮件/短信。
+- 升级：按配置对未处理告警延迟升级并记录升级次数；载荷仅含脱敏摘要与深链，不含密钥/完整请求头。
 
-# 测试与语法检查
-.venv/bin/python -m pytest
-bash -n scripts/start_platform.sh
-node --check frontend/dist/js/app.js
-curl -s http://127.0.0.1:8765/api/health
-```
+## 10. 计划、日历、备份与维护
 
-## 测试用 vLLM 环境
-
-- **vLLM 运行环境与大模型权重不随源码包迁移**，Windows 开发时通过目标配置连接可用的 OpenAI 兼容 vLLM 服务即可。
-- **本机 WSL vLLM 环境（后续联调默认使用）**：WSL 发行版 `vibecoding-study`（不是默认的 `Ubuntu-24-04`）；虚拟环境 `/root/vllm-env`（vLLM 0.11.2）；模型权重 `/root/.cache/vllm-models/Qwen2-VL-2B-Instruct-AWQ`，`--served-model-name qwen2-vl-2b-awq`；监听 `127.0.0.1:8000`，`--max-model-len 8192`；必须启用 `--enable-prefix-caching --enable-prompt-tokens-details`，否则无法获得响应口径 `cached_tokens`。启动命令（建议后台运行，约 40 秒就绪，日志 `/root/vllm-serve.log`）：
-  ```powershell
-  wsl -d vibecoding-study -e bash -lc 'exec /root/vllm-env/bin/vllm serve /root/.cache/vllm-models/Qwen2-VL-2B-Instruct-AWQ --served-model-name qwen2-vl-2b-awq --host 127.0.0.1 --port 8000 --max-model-len 8192 --enable-prefix-caching --enable-prompt-tokens-details > /root/vllm-serve.log 2>&1'
-  ```
-  健康检查：`Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/health`（200 空体）或 `/v1/models`；停止：`wsl -d vibecoding-study -e bash -lc "pkill -f 'vllm serve'"`。
-- 本机已登记目标「本机 Qwen2-VL-2B-AWQ」及多模型验证档案「本机模型-01…10」均指向 `http://127.0.0.1:8000/v1` 的 `qwen2-vl-2b-awq`；如 vLLM 地址变化，在「模型目标」中修改 `base_url` 即可。
-- 断网联调使用 `backend/app/mock_vllm.py`（`python -m app.mock_vllm`，默认 `127.0.0.1:8001`）；`tests/conftest.py` 的 `mock_server` fixture 会在随机端口拉起该服务，测试无需真实 vLLM。
-
-## 真实环境联调记录（M2–M4）
-
-- 单任务压测：并发 8 / 10 秒 / 输入 512 / 输出 32 / 目标命中 80%，成功 64/64，QPS 10.63，TTFT P95 83.65ms，TPOT P95 8.86ms，每卡生成吞吐 170.11 token/s，理论命中 47.21% vs 实际 45.65%（`response_usage`）。
-- 任务组：并发 1/2/4 每档 30 秒，推荐最佳并发 4、最大安全并发 4、每卡生成吞吐 353.57 token/s，样本量 332 且 `sample_sufficient=true`。
-- 监测：健康分 100（吞吐稳定性因样本不足标注缺失），vLLM 未提供 `avg_generation_throughput` 时指标为 `null` 并标注「未提供」。
-- 体验对话：`/api/ws` 的 `chat_start` 返回 `meta→delta→done→complete`，浏览器页面无错误提示，实时通道重连正常。
-- 计划：`run-now` 生成 `dial_record`，`time_slot=非工作时段`。
-- `/metrics` 全量解析（2026-12-19）：真实 vLLM 解析到 111 个指标名、26 个指标族、19 个直方图，`cache_config.block_size=16` 自动获得；`process_*`/`http_*` 等无 `model_name` 指标保留。监测采样派生 `load_state=active`（`generation_tps` 0.28/1.33、`request_qps` 0.012/0.333），`derived.server` 精简快照含 10 个核心直方图与 `families_other`。真实 3 秒压测 44/44 成功，诊断新增 TTFT/E2E/TPOT 直方图交叉参考、请求构成、完成原因增量（length +44 与客户端一致）、多模态缓存命中、Block 大小自动核对一致、进程资源（CPU 约 9%）、HTTP 接口层、指标覆盖范围等条目；浏览器检查监测页「服务端指标全览」（已解析、直方图 10 条 + 指标族 3 条共 13 行）、压测详情（45 行全量明细）与拨测详情（45 行全量明细）均正常，无 `.alert-danger` 与横向溢出。
-
-- 异常闭环正向链路实测（2026-12-22，真实 vLLM + 真实 webhook）：WSL 拉起 vLLM 后对「本机模型-01」发起拨测 `success 1/1`，此前 `SLO 连续 3 次未达标` 的异常在同一请求内被自动置为 `resolved`（`close_reason=拨测重新达标`、`actor=dialer`，事件流新增 `open→resolved`）；周期计划在 vLLM 恢复后复跑，模型-02…05 四条 SLO 异常同样自动关闭。为验证推送，临时配置 `generic` 渠道指向本机 `127.0.0.1:8123/hook`：`/api/notify/deliveries` 记录 5 次投递全部 `ok=true`，钩子实收到 4 条 `[mhsystem/recovered]` 与 1 条 `[mhsystem/open]`（用指向 `127.0.0.1:9` 的临时目标连续 3 次失败触发），正文含目标名、级别、状态与异常编号。验证后已删除临时目标与临时异常、清空渠道配置，vLLM 停止。
-- 告警升级链路实测（2026-12-22，真实 webhook 双渠道）：配置「一级-全量」与「二级-值班」两个 `generic` 渠道后，用指向 `127.0.0.1:9` 的临时目标连续 3 次失败开出 `critical` 异常；把 `after_minutes`/`second_after_minutes` 设为最小值 5 分钟并清空 `second_channel_ids`，5 分钟后 `escalate_due` 对**已超时的多条**未认领异常同时投递 `escalate`（两个渠道各一条，`ok=true`，钩子收到 `[mhsystem/escalate] …`）；再把 `second_channel_ids` 指向「二级-值班」，同一批超时异常投递 `escalate2` 仅至第二级渠道（钩子收到 `[mhsystem/escalate2] 目标离线 …`）。验证后已关闭临时异常、删除临时目标、清空渠道并把升级配置恢复默认（`enabled=false`、15/30 分钟）。
-- 拨测策略与计划重构（2026-12-20）：schema v3 原地迁移成功（旧计划自动生成「旧计划策略 · …」策略并保留启用、`target_ids` 回填、旧索引删除）；`/api/strategies` 与多模型/生效时段计划通过全量 pytest（71 通过）；左侧导航分组为 工作台（总览/模型目标/模型体验）、拨测（拨测策略/拨测计划/历史与趋势）、压测（压测与任务组/报告与对比）、健康监测、系统；已通过 API 创建 10 个「本机模型-01…10」档案（均指向 `http://127.0.0.1:8000/v1` 的 `qwen2-vl-2b-awq`，共 12 个目标）。Chromium 1440/800 验证：拨测策略页策略套用/保存弹窗/策略库、拨测计划页多模型计划行与冲突提示、新建计划弹窗（12 个模型可搜索多选 + 4 个生效时段 + 冲突提示）、模型目标页 12 卡片双列布局均正常，无 `.alert-danger` 与横向溢出。
-
-## 修改后的验证要求
-
-1. 后端改动：运行 `pytest` 全量通过；涉及启动/安全/迁移的改动需重启平台验证 `/api/health`。
-2. 前端改动：刷新页面确认各页面无 `.alert-danger` 与控制台错误，关键页面截图复核。
-3. 涉及 vLLM 客户端口径改动：用可用的测试目标（本机部署或远程 vLLM）执行一次拨测，确认 `requests`、`diagnostics`、`server_metrics_before/after` 正常落库。
-
-## 界面设计基线（2026-12-20 起）
-
-- **唯一依据**：项目根目录 `DESIGN.md`（Linear 品牌设计系统，英文原版）。新增/修改界面必须先读它，颜色、字阶、圆角、间距、深度一律取自该文件，**不得自造 token**。
-- **落地位置**：`frontend/dist/styles.css` 末尾的「Linear 基线层」覆盖 `:root` 令牌与关键表面；页面只允许使用令牌与既有 class，不要写行内色值。
-- **硬规则**：浅色主题（`--bg: #f7f8f8`）；单一强调色 `#5e6ad2` 仅用于主操作与激活态；字重只有 400/500/600（不用 700）；标题负字距；圆角 2/4/6/8/12；深度靠 1px 细线与背景亮度阶梯，**不用渐变、内发光、装饰性阴影**；所有数字 `tabular-nums`。
-- **布局契约**：每页固定五段（顶栏 → 一行标题条含主操作 → 4 张 KPI 结论区 → 12 栏主 8 副 4 → 明细折叠）；顶栏不重复页面标题（`app.js` 已移除 `.topbar-title`）；导航五组：总览（工作台/模型目标/模型体验）/ 拨测（拨测总览/拨测任务/拨测告警/拨测设置）/ 压测（压测总览/压测任务/压测对比/压测设置）/ 监测（监测总览/监测告警/监测设置）/ 系统（运营报告/时间日历/系统设置）；2026-12-23 起按模块解耦重构，旧 `#/incidents` 保留为兼容的全局告警中心（侧栏不展示）。
-- **已知缺口**：Inter Variable 字体未随包分发（离线），当前用系统字体栈近似；深色主题未做（令牌结构已预留）。
-
-## 运营工作台改版 + 系统托盘（2026-12-20）
-
-- **设计系统 v2**：`styles.css` 末尾追加统一层（状态语义色 `.st-*`、`.page-head`、`.section-head`、`.filter-bar`、`.kpi`、`.table.dense`、`.drawer*`、`.cmdk*`、`.notif*`、`.taskbar*`、`.callout*`、侧栏折叠与收藏）；新增 `js/ui.js`、`js/shell.js`，扩展 `js/store.js`；`js/app.js` 接入命令面板（Ctrl/⌘+K）、通知中心、后台任务条、侧栏折叠与收藏、术语抽屉。
-- **页面打磨**：10 个视图全部改为「结论 → 依据 → 明细」结构，统一 `PageHead`/`SectionHead`/`StBadge`/`Kpi`/`Drawer`，补齐加载/空态/错误三态，错误一律给「原因 + 建议 + 重试」；明细默认折叠，指标带口径与样本量标注。
-- **系统托盘**：`backend/app/tray.py` + `launch.py`（`uvicorn.run` → 显式 `Config`/`Server` + `server.run()`，托盘退出置 `server.should_exit`）；新增依赖 `pystray==0.19.5`、`pillow==13.0.0`（`requirements.txt` / `requirements.lock` 手工补入，未用 `pip freeze` 重建）；新增 `tests/test_tray.py`（22 例）。
-- **验证结果**：`pytest` 全量 **93 通过**；前端在真实后端 + 真实 vLLM 数据下用 esbuild 打包 + jsdom 渲染做冒烟（10 个路由全部渲染成功，无 `.alert-danger`，无运行时错误，仅 jsdom 未实现的 `window.scrollTo` 提示；命令面板 31 项可用）；真实 vLLM 联调：单轮拨测成功（TTFT 220.96ms、TPOT 8.39ms、cached_tokens 16、命中率 5.54% `both` 口径）、5 秒并发 2 压测成功、监测立即采样 `healthy` 健康分 85。
-- **未验证项**：托盘与运行中平台的完整联调（气泡通知、退出平台、run-now、停止全部）未实测；图表（ECharts）在冒烟中为打桩，dataZoom/双纵轴/多序列仅在 option 层验证；未发起真实压测的「运行中」实时分支未做真实 WS 推送验证。
-
-## UI 审计与优化第二轮（2026-12-20）
-
-- **令牌收敛**：`styles.css` 的 4 组 `:root` 合并为文件顶部唯一一组；字阶收敛为 12/13/14/16/20/24，圆角收敛为 6/8/12/999，字重仅 400/500/600；辅助文字与状态色加深，抽样对比度全部 ≥4.5:1。
-- **语义与键盘**：`PageHead` 渲染唯一 `h1`；`Drawer` 与 `CommandPalette` 增加焦点锁定、初始焦点、Esc 关闭与关闭后焦点还原；新增 skip-link；拨测/压测/对话/报告/设置/监测/计划表单控件补齐可访问名称。
-- **全局外壳**：顶栏移除时钟与刷新按钮，时钟移至侧栏底部；窄屏隐藏时段胶囊；页面主操作在 480px 以下纵向排列。
-- **高问题页面**：目标卡默认只展示名称/状态/三项结论指标/主操作，配置与能力收进折叠区，更多操作收进菜单；设置页统一两列并增加保存条（桌面固定、移动端静态）；监测卡五维依据默认折叠；计划表移除运行统计列、固定操作列、长文本截断并设置最小表宽避免竖排。
-- **验证结果**：10 个路由冒烟 `danger=0`、运行时错误 0；CDP 审计 10 页 `h1=1`、无横向溢出、抽样文字对比全部 ≥4.5:1、命令面板/抽屉焦点锁定通过；`pytest` 全量 **93 通过**；390px 设置页无横向溢出，保存条改为文档流内静态布局。
-
-## 可访问性与用户任务收尾（2026-12-20）
-
-- **axe 全站扫描**：使用 axe-core 按 WCAG 2 A/AA + 2.1 A/AA 规则扫描桌面 1440×1000 与移动 390×844 共 20 个页面，并覆盖命令面板与术语抽屉；最终 **0 violations**。
-- **修复项**：加深 `.badge-muted` 与命令面板提示文字对比；修正顶栏搜索与通知按钮的可访问名称；为 17 个下拉框补齐名称；为表格/命令结果/抽屉内容增加键盘可聚焦滚动区域；移动端新增命令面板入口。
-- **真实浏览器任务走查**：命令面板搜索并进入拨测页、真实短拨测返回成功结论、目标搜索筛选（12→2）、目标详情抽屉打开与 Esc 关闭且焦点还原、计划页签切换、表格键盘聚焦、监测立即采样、设置保存条可见、报告类型筛选、390px 无横向溢出、移动端命令面板入口与打开，全部通过。
-- **回归**：10 路由冒烟 `danger=0`、运行时错误 0；`pytest` 全量 **93 通过**。
-
-## 视觉模型逐页布局复核（2026-12-20）
-
-- **方式**：本地 Edge 真实渲染 10 个页面（1440×1000），截图交由视觉模型逐页检查，再进行第二轮抓图复验。
-- **已修复**：表格密集行内距与长文本截断、目标卡底部操作区对齐、拨测右栏配置摘要、压测模板卡等高、计划操作列收拢、监测环图尺寸、聊天空态快捷 Prompt、趋势图高度、设置保存条遮挡。
-- **复验结果**：目标卡操作对齐、报告名称列、设置保存条均通过视觉复验；10 路由冒烟 `danger=0`、运行时错误 0；axe 桌面/移动 20 页 + 弹层 **0 violations**；`pytest` **93 通过**。
-
-## 拨测管理模块（2026-12-20 合并，2026-12-22 时间日历拆出）
-
-- 左侧导航一级模块「拨测管理」，内部使用「拨测策略 / 拨测计划」两个页签；`frontend/dist/js/views/DialManagement.js` 为容器页，`Dial.js` 与 `CalendarPlans.js` 支持 `embedded` 模式（嵌入时隐藏各自页面标题，仅保留操作工具栏）。
-- 「时间日历」已拆为独立页面 `views/Calendar.js`（`#/calendar`，导航「系统 → 时间日历」），拨测计划页不再包含日历页签；旧链接 `#/dial-management?tab=calendar` 在 `app.js` 的 `parseHash()` 中自动重定向到 `#/calendar`。
-- 旧链接 `#/dial` 自动规范化为 `#/dial-management?tab=strategies`；命令面板、通知与运行中 chip 跳转同步指向 `dial-management?tab=plans`。
-- 验证：旧链接跳转、模块高亮、页签切换、唯一 `h1` 均通过；10 路由冒烟 `danger=0`、运行时错误 0；axe 桌面/移动 20 页 **0 violations**；`pytest` **93 通过**。
-
-## 结构与一致性收敛（2026-12-22）
-
-- **文档收敛**：根目录 6 份阶段性方案并入 `docs/product/`（`ROADMAP.md` / `USER-STORIES.md` / `DESIGN-DECISIONS.md` / `REMEDIATION-1.md`），删除重复方案稿、空壳文件与 `REMEDIATION-PLAN.html`；`docs/DOCS-INDEX.md` 改为 `docs/README.md`，所有引用同步。新增规则：阶段方案完成后并入现行文档并删除原稿，根目录不再堆放方案稿。
-- **仓库清理**：删除 `package.json`（无 npm 依赖与脚本的样板元数据）、`__pycache__` 与 `.pytest_cache`；`check.py` 保持唯一验证入口。
-- **导航分组**：按所有者要求调整为五组——工作台（总览/模型目标/模型体验）、拨测（拨测管理/历史与趋势）、压测（压测与任务组/报告与对比）、健康监测（健康监测/异常处置）、系统（上手引导/使用分析/时间日历/设置），依据写入 `docs/product/DESIGN-DECISIONS.md` 4.2。
-- **一致性修复**：拨测策略页「前往拨测计划」由 `#/calendar` 改指 `#/dial-management?tab=plans`；运行中计划 chip 直达计划页签；收藏迁移不再把独立的时间日历并入拨测管理；校准 `AGENTS.md` 中「时间日历仍作为页签」的过期描述。
-- **样式与移动端**：删除 48 条无引用 CSS 规则（`styles.css` 1644→1560 行）；修复 390px 下模型目标卡（grid 最小宽度溢出）与健康监测卡（`minmax(330px)` 溢出）导致的横向滚动。
-- **验证**：`check.py --full` 全检通过；Chromium 1440/800/390 三档遍历 14 个路由，唯一 `h1`、无真实错误态、无横向溢出；导航分组、拨测计划跳转与收藏迁移逐项核对通过。
-
-## 工具与深链加固（2026-12-22）
-
-- **体检工具**：`scripts/check.py` 的前端语法检查改为 `node --input-type=module --check` 从 stdin 读源码（原按文件走 CommonJS 解析，对嵌套模板字符串会漏报——曾整站白屏但语法检查「通过」）；新增 `find_git()`，PATH 里没有 git 时回退 Windows 常见安装位置，体检能显示「当前版本」与工作区是否干净。
-- **告警升级日志**：`_escalation_label()` 统一一级/二级升级的日志标签（全部 `get` 取值），修复二级升级结果缺 `round` 字段时日志语句抛 `KeyError('round')`、被循环 `except` 吞成「告警升级检查失败」的问题；异常日志改带 `exc_info`。
-- **深链**：异常处置页把页码与正在查看的异常一并写回地址栏（`#/incidents?offset=20&id=<编号>`），刷新/收藏可回到同一页同一条，关闭抽屉后移除编号；前端冒烟新增 4 项断言，真实平台（16 条真实异常）复核 9 项全通过。
-- **深链统一（同轮续做）**：模型目标页写回 `status`/`keyword`/`focus=<目标编号>`（`focus` 沿用原有只读深链约定，并修掉「重载列表会重新弹出抽屉」的旧行为）；历史与趋势页写回 `target_id`/`time_slot`/`status`/`keyword`/`page`（页码从 1 起）与 `open=<拨测记录编号>`；报告与对比页写回 `target_id`/`status`/`kind`/`keyword`/`page`、`open=<压测任务编号>` 与 `compare=<编号,编号>`（对比弹窗关闭后移除）。各页的抽屉/弹窗关闭、翻页、筛选与关键词都会同步地址栏，挂载时按深链回填后再按编号直接打开抽屉或弹窗（回填期不写地址栏、不重复请求）。约定：地址栏同步统一走 `syncHash()` + `history.replaceState`，不改 `location.hash`，避免全局路由重挂载。冒烟新增夹具（拨测详情、压测任务详情、任务对比）与 16 项断言（103 项全通过），真实平台复核目标页 11 项（含「目标抽屉→最近拨测行→历史页直接打开该条详情」跨页链路）、历史/报告 13 项、报告对比 8 项全通过。
-- **命令面板按记录检索**：`CommandPalette`（`js/shell.js`）新增 `searchRecords` 回调，输入 ≥2 字符后 240ms 防抖检索，结果排在各操作之前（分组「拨测记录 / 压测任务 / 异常记录」），回车复用既有深链直达 `#/history?open=<拨测编号>`、`#/reports?open=<压测编号>`、`#/incidents?id=<异常编号>`；纯编号（8–32 位十六进制）走三类主键直查，其余走 `/api/dials?keyword=`、`/api/stress/tasks?keyword=` 与最近 100 条异常的本地匹配；过期响应由 seq 守卫丢弃，任一接口失败静默降级为页面/目标检索。冒烟新增 2 项静态断言与 6 项浏览器断言（111 项全通过，含 Ctrl+K 呼出、关键字命中、回车跳转并打开详情），真实平台复核 10 项全通过（「本机」命中拨测记录并打开详情、「SLO」命中异常并打开抽屉、粘贴完整编号直达该条）。
-- **监测事件单条深链**：`Monitor.js` 读取 `#/monitor?target=<目标编号>&event=<事件编号>`，命中后高亮该条并滚动到可视区，顶部给出「已定位到通知里的事件」提示与「取消定位」按钮；事件不在最近 50 条时提示可能已清理或属于其他目标；手动切换目标自动清除定位，`syncHash()` 同步 `event` 参数（关闭后移除）。通知中心的事件条目原本就带 `target`+`event`，现在点开即可定位。冒烟新增 1 项静态断言与 6 项浏览器断言（117 项全通过，含高亮、保留参数、取消定位、缺失提示），真实平台复核 6 项全通过（真实开放事件高亮、地址栏往返、取消定位、切换目标清除）。
-- **命令面板「最近访问」**：`store.js` 新增 `recent` 状态（`localStorage` 键 `mh.recent`，最多 8 条，同一地址只留最新一条）与 `pushRecent()`；`app.js` 在每次路由切换（`handleHash`）时记录一条，并由 `describeRoute()` 把地址翻译成「历史与趋势 · 记录 3f69cb0b」「异常处置 · 异常 INC-1」「拨测管理 · 拨测计划」这类人话标签；`paletteItems` 在空查询时把最近 5 条置顶为「最近访问」分组（带「3 分钟前」相对时间），`shell.js` 在输入关键字后隐藏该分组（`recentOnly`）避免与检索结果重复；同时给页面条目补上英文路由键（`monitor`/`targets`/`incidents` 等），习惯英文的同事可直接输入路由名。冒烟新增 5 项静态断言与 4 项浏览器断言（125 项全通过，含空查询置顶、关键字隐藏、最新深链置顶并回车返回、刷新后仍保留），真实平台复核 11 项全通过（真实拨测记录标签、相对时间、回车跳转、刷新持久化、面板无横向溢出、无运行时错误）。
-- **弹层与手机端布局补齐**：`.segmented button` 全局 `white-space: nowrap` 防止中文页签竖排；≤720px 弹层内边距收窄（抽屉头/体/底 16px、弹窗头 16px 起），分段页签允许横向滑动，抽屉内页签左右内边距 9px（异常处置 4 个页签在 390px 下 307px 完整显示，无需滑动）；抽屉内 `table.dense` 最小宽 540px、对比弹窗内最小宽 620px，窄屏改为卡片内横向滑动，不再把列压成多行竖排（手机目标抽屉正文滚动高度 2187→1579、异常 2078→1959、对比弹窗 2643→2152、报告抽屉 2902→2516）；≤620px `.kpi-grid` 改为 2×2、指标值 22px、内边距收紧，手机总览首屏 766px 处即可看到「当前最需要处理的事项」。桌面 5 个含页签页面（拨测管理/压测/模型目标/报告/总览）确认无横向溢出、分段页签不溢出；桌面目标抽屉 860px、对比弹窗 1080px 布局不变且正文无横向溢出。冒烟新增 1 项静态断言（209 项全通过）；真实浏览器 CDP 验证 12 项全通过（桌面 7 项 + 手机 5 项，含目标抽屉表格 540px 可滑动且底部操作栏可见、对比弹窗 620px 表格可滑动且底部按钮完整、异常抽屉页签单行、总览 KPI 2×2）；`check.py --full` 6/6 通过、耗时 321.9s。
-- **模块布局优化（UICraft）**：设置页 9 组设置新增左侧吸顶分区目录（`SETTING_SECTIONS`、`activeSection`、`jumpSection`、`onMounted/onUnmounted` 绑定窗口滚动高亮；滚到底部直接高亮最后一组；吸顶 `top: 68px`、锚点 `scroll-margin-top: 70px`；≤1240px 改为吸顶横向滚动条 `top: 62px`、锚点 118px），长表单可一键直达；历史与趋势页把「时段」并入「时间 / 时段」、「模式 / 场景」加 `nowrap` + 完整 `title` 提示，明细表包 `.history-table-scroll`（最大高 620px、内部滚动、表头吸附），页面高度 5626px → 1659px；模型目标卡片网格改为 `repeat(auto-fill, minmax(min(340px, 100%), 1fr))`，1440 宽下 3 列（卡片 361px、页面 2245px → 1749px），并修复 390px 视口被 min-content 撑宽的问题（视口从 437 回到 390）；模型体验列宽在 ≥1240 改为 `204px minmax(0,1fr) 264px`、≥1500 改为 `250px minmax(0,1fr) 320px`（1440 下对话区 648px 宽），对话主卡高度 `calc(100vh - 268px)` 填满视口，会话列表元信息单行省略，≤900px 单列时对话区 `order: -1` 置顶；超宽屏内容区限宽 1560px 居中；全局样式层继续追加在 `styles.css` 末尾。冒烟新增 3 项静态断言（208 项全通过）；真实浏览器 CDP 验证 9 项全通过（设置目录 9 项齐全、点击跳转与滚动高亮、历史页内滚动无横向溢出、目标 3 列、模型体验桌面/手机、1920 居中、无控制台错误），并逐模块截图复核总览/模型目标/拨测/压测/报告/监测/异常/模型体验/历史/上手引导/使用分析/时间日历/设置。`check.py` 并行策略调整：轻量检查继续并行，但后端全量测试与浏览器冒烟改回依次串行 —— 两者并行时 CPU 争抢导致 `test_chat_maintenance.py::test_disk_usage_does_not_block_event_loop` 偶发 91ms > 80ms 误报；调整后全检 6/6 通过、耗时 280.0s（后端 192.0s + 冒烟 87.4s，冒烟 208/208）。
-- **并发提速与界面体验精修**：`target_service.probe` 把彼此独立的 `/health`、`/version`、`/v1/models`、`/metrics`、`/tokenize` 与主对话探测改为 `asyncio.gather` 并发（错误文案与顺序不变，缓存命中仍需先发两次对话保持串行），后端单次探测总耗时从各项之和降为最慢一项；pytest 新增 `test_target_probe_runs_independent_checks_concurrently`（6 个 0.3s 探测并发后 <1.2s 完成）。前端 `Targets.js` 批量探测改为最多 3 路并发并实时显示 `批量探测中 x / y`，`loadDetail` 四块内容改为 `Promise.all` 并行；`Incidents.js` 批量接手/静默改为最多 4 路并发（按原勾选顺序还原成功/失败列表，确认按钮与静默区显示 `处理中 x / y`）；`Reports.js` 首屏 `loadTargets + loadList` 并行；`scripts/check.py` 各项检查并行起子进程、前端语法检查每文件并行跑 node（26 个文件 2.2s→0.4s）。冒烟新增 2 项静态断言（205 项全通过）。真实浏览器 CDP 验证 8 项全通过（目标详情 4 请求同刻发出、就绪 281ms；批量探测 3 路并发 372ms；批量接手 4 路并发 377ms；均用网络层延迟+伪造 200，不改真实数据）。界面体验：修复筛选条下拉被 `.input width:100%` 拉成整行（总览/模型目标/异常/报告筛选恢复单行紧凑）、统一下拉自绘箭头、`.content/.page-head/.kpi` 密度收敛、侧栏激活态左侧指示条与分组间距、顶栏搜索/图标降噪、优先级列表改为白底+左边条、卡片表格圆角细边与行悬停、异常处置按钮改柔和高亮、压测记录把「时段」并入「创建时间 / 时段」并把目标并入名称副标题、操作列吸附（1440 下表格 1112px 恰好无横向溢出，窄屏取消吸附避免覆盖内容）。新增样式层写在 `styles.css` 末尾（「体验精修层」）；真实截图复核总览/异常/报告/目标/设置/历史/监测/压测/移动端，无运行时错误与页面横向溢出。
-- **对比 CSV 增加诊断要点行**：`report.py` 新增 `compare_diagnostic_points(task, limit=3)`：`error_message` 以 `[警告] 执行异常：…` 排最前，其次按 critical/warning/info 排序并保留原顺序，渲染 `[严重]`/`[警告]` 前缀与 `标题：详情` 文本；没有逐任务诊断（任务组常见）时用 `recommendation.reasons + suggestions` 兜底；兼容旧数据的纯字符串诊断与空标题回退详情。`routes.py` 的 `/api/stress/compare.csv` 在配置差异行后按任务输出 `诊断要点 1..3` 行（最多 3 条，空列留空，全部为空则不加行）。pytest 新增 `test_compare_diagnostic_points_prioritizes_warning_and_handles_legacy`（严重/警告优先、字符串兼容、空标题回退、执行异常置顶、任务组推荐兜底）并在任务组对比 CSV 断言 `诊断要点 1`（14 项全过）；真实平台验证：单任务对比 `16bdb467`/`16468942` 输出 3 行诊断要点（KV Cache 状态、预填充解码构成、服务端吞吐派生），任务组对比输出推荐理由与中断任务的 `[警告] 执行异常：服务进程重启，该压测任务已中断，可一键复跑`；后端已重启加载。
-- **对比结论阈值可在设置页调整**：`settings_service.py` 新增 `compare_diff_pct`（默认 5.0，范围 0.5–100）、`compare_success_pp`（默认 0.5，0.1–100）、`compare_hit_pp`（默认 1.0，0.1–100）三个小数设置项与 `FLOAT_RULES` 校验（保留 2 位小数，非数值/越界 400 `INVALID_SETTINGS`）；`report.py` 的 `_COMPARE_FOCUS` 改为引用阈值键，新增 `DEFAULT_COMPARE_THRESHOLDS` 与 `normalize_compare_thresholds`（非法值回退默认），`build_comparison_verdict`/`build_comparison` 接受 `thresholds` 并在 `verdict.thresholds` 回显；`routes.py` 新增 `_compare_thresholds(st)` 从设置读取，`/api/stress/compare` 与 `compare.csv`（新增 `判定阈值 · …` 行）即时生效；`Settings.js` 在「压测与图片上限」区新增三个阈值输入，`Reports.js` 的「关键差异与归因」口径说明显示当前阈值。pytest 新增阈值覆盖/回退单测与设置读写校验（越界、非数值 400、合法值回读），对比 CSV/接口断言 `thresholds` 与 `判定阈值` 行（13 项全过）；冒烟新增 1 项静态 + 1 项设置页默认值断言并让对比弹窗断言阈值口径（203 项全过）；真实平台验证：默认 5/0.5/1，`compare_diff_pct=0.1` 返回 400 带范围提示，改 20/2/3 后真实对比 `verdict.thresholds` 与 CSV `判定阈值 · 相对差异 ≥ 20.0%…` 同步，改 100/100/100 后真实对比从 6 条关键差异降为 0 条且结论改为「存在配置差异，但关键指标接近」，恢复 5/0.5/1；真实浏览器 CDP 复核 9 项全通过（设置页显示默认值、改成 30 保存生效并提示、真实对比弹窗显示「相对差异 ≥ 30%」、改回 5 恢复默认、无溢出与运行时错误）；后端已重启加载。
-- **报告页支持一键与同配置任务对比**：`stressor.py` 新增 `COMPARE_CONFIG_KEYS`、`_same_config_value`（布尔与数字分开比较，避免 `True == 1` 误判）、`pick_compare_peer(task, candidates)` 与 `StressManager.find_compare_peer(task_id)`；`routes.py` 新增 `GET /api/stress/tasks/{task_id}/similar`（任务不存在 404）：排除自身、运行中/排队中、不同目标、不同 kind 与任务组子任务，按配置差异项数升序（0 项即 `exact=true`），同分优先有汇总数据的、再取创建时间更新的（沿用候选按 created_at 倒序的稳定排序），无候选返回 `peer=null` 与 `reason`。`Reports.js` 列表操作列新增「同配置对比」按钮（运行中任务禁用、请求期间显示 loading）：点击先查 `/similar`，有匹配则自动勾选两条并直接打开对比弹窗，精确同配置 toast「已匹配同配置任务：…」，不完全同配置 toast「未找到完全同配置，已选最接近的「…」（差异：…）」，无候选仅提示原因且不改动勾选。pytest 新增 `test_pick_compare_peer_prefers_exact_config_and_recent`（精确优先、差异最少、布尔不误判、排除自身/运行中/异目标/子任务、无候选返回 None）与接口断言（单任务环境 peer=null + reason、404）；冒烟新增 `/similar` 桩、1 项静态与 5 项浏览器断言（201 项全通过：S1 命中 S2、自动打开对比弹窗并提示匹配结果、无控制台错误）；真实平台 CDP 复核 12 项全通过（真实任务 `e609aba0` 任务组精确匹配 `70a22c62` 并打开「关键配置一致」对比弹窗、`16bdb467` 单任务匹配最接近的 `cabd8e09` 并提示差异「输入长度、输出长度」、列表 20 行均有按钮、无横向溢出与运行时错误）；后端已重启加载。
-- **异常批量处置与快捷接手修复**：`Incidents.js` 列表新增首列复选框（仅未关闭状态可勾选，表头全选当前页可处置异常）与批量操作栏：勾选后显示「已选 N / M 条可处置异常」，提供「批量接手」（先二次确认，取消零请求）与「批量静默」（三档 15 分钟 / 1 小时 / 4 小时，当前记住的时长高亮）；批量动作逐条调用既有 `POST /api/incidents/{id}/ack|silence`（`owner='本机值班'`、`note` 标明批量、`actor='批量操作'`），每条各自写入事件时间线与审计，失败项单独汇总并保留勾选，成功清空勾选并刷新列表与全量数据；翻页/筛选/刷新后自动剔除不在当前页或已关闭的勾选。顺带修复总览待办「接手」快捷操作只传 `actor` 缺 `owner` 导致真实后端返回 400 `OWNER_REQUIRED` 的问题（现在提交 `owner='本机值班'`、`note='总览待办快捷接手'`、`actor='总览快捷操作'`）。冒烟：`/api/incidents` 列表桩在 `limit=20` 时多返回一条低级别异常 `INC-2`（其余拉取不变），新增 1 项静态 + 11 项浏览器断言（195 项全通过：全选/逐条勾选、批量接手二次确认与取消零请求、两条 ack 均带 owner、静默三档与 60 分钟截止时间、`localStorage['mh.silenceMinutes']` 记住时长）；真实平台 CDP 复核 16 项全通过（在网络层拦截写请求并伪造 200 以防改动真实数据：真实页面快捷接手请求体 `{"owner":"本机值班",...}`、真实 7 条可处置异常全选后批量接手/静默各发 7 条带正确 `owner`/`until` 的请求、取消路径零请求、无横向溢出与运行时错误）。本轮无后端改动，平台无需重启。
-- **对比弹窗新增「对比结论 + 关键差异与归因」**：`services/report.py` 新增 `build_comparison_verdict(tasks, config_diffs)` 并挂到 `build_comparison()` 的 `verdict` 字段（`/api/stress/compare` 与 `compare.csv` 共用）：按 `_COMPARE_FOCUS`（成功率/QPS/每卡输出吞吐/TTFT·TPOT·E2E P95/实际命中率，阈值 0.5pp / 5% / 1pp）挑出达到差异阈值的关键指标，再用 `_CONFIG_IMPACT`（如 `stream`→延迟指标、`concurrency`→QPS/吞吐/TTFT/TPOT、`input_tokens`→TTFT/TPOT/E2E、`max_tokens`→TPOT/E2E/吞吐、`hit_rate`→TTFT/命中率、`warmup_count`→成功率/TTFT/命中率）与配置差异对齐：可解释的标 `level=warn`「可能由配置差异解释：<配置项>」，其余标 `info` 归因为时段/负载/环境；流式配置不同时 `comparable=false` 并明确延迟指标不可直接比较；指标都在阈值内时不给关键差异、避免把噪声当结论。`Reports.js` 对比弹窗把原顶部 Callout 换成「对比结论」（headline + notes 列表，按 `bad/warn/info` 着色），并新增「关键差异与归因」表（指标 / 各任务取值 / 归因徽标与说明）；「复制对比结论」文本与对比 CSV（`结论 · ` / `归因 · ` 行）同步带上结论。pytest 新增 3 个归因单测 + 对比接口/CSV 断言（10 项全过）；冒烟新增 1 项静态与 1 项浏览器断言（183 项全过：弹窗渲染结论、归因表与「180」数值）；真实平台复核 10 项全通过（真实任务 `16bdb467`/`16468942`：结论「关键差异与配置不同有关，建议先对齐配置再复测」+ 配置差异 4 项、6 行关键差异均标「与配置差异相关」、复制文本含结论与归因、弹窗无横向溢出、无运行时错误）；后端已重启加载。
-- **压测对比结果支持导出 CSV**：新增 `GET /api/stress/compare.csv?ids=a,b`（复用 `routes._csv_export()` 与 `services/report.build_comparison()`，首列「指标」、其后每列一个任务 `#N 名称（短编号）`，包含客户端指标、服务端指标与 `配置差异 · <key>` 行；2–4 个任务校验、不存在 404）；`Reports.js` 对比弹窗底栏在「复制对比结论」旁新增「导出对比 CSV」，按弹窗内任务顺序带 `ids` 调 `api.download()` 并 toast 落地文件名。pytest 在任务组对比用例后追加 CSV 断言（BOM、表头、成功率(%)/服务端生成吞吐、单任务 400）；冒烟新增 `/api/stress/compare.csv` 桩、1 项静态与 2 项浏览器断言（181 项全通过：请求带 `ids=S1%2CS2`、toast 含 `stress-compare`）；真实平台复核 9 项全通过（真实任务 `16bdb467`/`16468942`：接口 200 `text/csv` 附件 `stress-compare-20261222-171115.csv`、36 行、含成功率/服务端生成吞吐、前端请求带两个真实编号并提示落地文件名、零溢出、无运行时错误）；后端已重启加载。
-- **通知中心对已静默异常标注并沉底**：`shell.js` 的 `deriveNotifications` 读取异常 `silenced_until`，未过期时给通知加 `silenced`/`silencedLabel`（`已静默至 MM-DD HH:MM`），说明前缀标注并在派生结果里把静默项排到最后；`store.setNotifications` 的排序改为「静默项永远在后，其余按时间倒序」再截断 50 条；通知模板标题后渲染 `.notif-silence` 徽标，`styles.css` 新增 `.notif-item.silenced`（降低不透明度）与 `.notif-silence`（警告色描边胶囊）。冒烟新增 1 项静态与 1 项浏览器断言（178 项全通过：静默后打开通知中心，最后一条为 `.notif-item.silenced` 且带「已静默至」徽标）；真实平台复核 6 项全通过（真实数据无静默异常：通知列表 10 条、无静默标注、无溢出与运行时错误）。
-- **异常抽屉补充「触发时采样」**：`services/monitor.py` 抽出 `sample_point()`（历史曲线与事件触发现场共用口径），`get_event` 附带 `trigger_sample`（先取事件 `started_at` 之前最近一条目标采样，没有再取之后最近一条，均无则 `null`）；`Incidents.js` 的来源事件快照卡片新增「触发时采样：健康分 N（状态）· 健康检查失败 · 健康检查 Nms · KV xx% · 排队/运行 · TTFT · 吞吐（采样于 …）」，缺失项自动省略，无采样不显示该行。冒烟事件桩补 `trigger_sample`，新增 1 项静态与 1 项浏览器断言（176 项全通过，含「健康分 62（亚健康）· KV 82.0% · 排队 3 / 运行 2」）；pytest 断言详情接口必带 `trigger_sample` 键；真实平台复核 7 项全通过（真实异常「目标离线」显示「触发时采样：健康分 0（离线）· 健康检查失败 · 健康检查 2043ms（采样于 2026-12-20 09:38:37）」，零溢出、无运行时错误）。后端已重启加载。
-- **待办显示静默截止并可一键取消静默**：`Dashboard.js` 的异常待办在 `silenced_until` 仍晚于当前时间时，标题行追加徽标「已静默至 HH:MM」，操作区把「静默」换成「取消静默」；取消复用 `POST /api/incidents/{id}/silence` 但把 `until` 传为 1 分钟前（不新增接口），备注「取消静默」，成功后 toast「已取消静默，提醒恢复」并刷新总览。冒烟夹具改为有状态（`incidentSilencedUntil`，静默接口按请求体 `until` 写入、列表/详情回填 `silenced_until`），新增 4 项浏览器断言（静默后出现标注与「取消静默」、取消提交过去时间戳、取消 toast、标注消失；175 项全通过）。真实平台复核 6 项全通过（真实数据当前无静默中异常，只覆盖非静默路径：6 条待办为「接手/静默/进入处置」且无标注，无溢出与运行时错误）；静默中状态的展示与取消在冒烟的真实 Chromium 渲染中验证。
-- **静默时长三档 + 记住上次选择**：`store.js` 新增 `silenceMinutes`（localStorage `mh.silenceMinutes`，只允许 15/60/240，损坏值回落 60）与 `setSilenceMinutes()`；`Dashboard.js` 的「静默」入口展开后不再只有一个确认，而是「15 分钟 / 1 小时 / 4 小时 / 取消」，上次使用的时长用主按钮高亮，确认后把时长写回 store 再提交 `POST /api/incidents/{id}/silence`（`until` 按所选分钟计算，`note` 带中文时长）。冒烟改用 CDP `postData` 校验 `until≈+60 分钟`、三档按钮存在与默认高亮、取消零请求、选过 4 小时后 `localStorage.mh.silenceMinutes=240` 且下次默认高亮 4 小时（171 项全通过）；真实平台复核 9 项全通过（真实异常三档时长与可访问名称、默认高亮 1 小时、取消后恢复且零写请求、无溢出与运行时错误），真实异常状态未被修改。
-- **总览待办快捷处置（接手 / 静默 1 小时）**：`Dashboard.js` 的待办里，异常类条目在「进入处置」旁新增「接手」与「静默 1 小时」：接手直接 `POST /api/incidents/{id}/ack`（`actor=总览快捷操作`）；静默先就地展开「静默 1 小时？确认 / 取消」，确认后 `POST /api/incidents/{id}/silence`（`until` 为当前时间 +60 分钟的本地 naive ISO，`note=总览快捷静默 1 小时`），成功后 toast 并静默刷新总览；失败 toast 原因。两个按钮都带 `aria-label`，操作期间按异常编号禁用防重复提交。冒烟新增 1 项静态断言与 7 项浏览器断言（170 项全通过：入口存在、取消不发请求、确认发 `/silence`、接手发 `/ack`、两条 toast），真实平台复核 8 项全通过（真实异常「SLO 连续 3 次未达标」：入口与可访问名称正常、二次确认可取消、取消后零写请求、行高与页面无溢出、无运行时错误）；真实数据未被修改。
-- **全站 CSV 导出统一口径**：新增 `GET /api/dials.csv`（`target_id`/`time_slot`/`status`/`keyword`，最多 5000 条，列出记录编号/目标/模型/时间标签/状态/触发来源/并发/成功率/TTFT·TPOT·E2E P95/每卡生成吞吐/创建时间）与 `GET /api/stress/tasks.csv`（`kind`/`status`/`target_id`/`keyword`，列出任务编号/名称/类型/目标/模型/状态/并发/总请求/成功/成功率/QPS/三项 P95/开始与结束时间），与 `GET /api/monitor/events.csv` 共用 `routes._csv_export()`：UTF-8 BOM、`text/csv`、`Content-Disposition` 带 `<前缀>-<时间戳>.csv`，`None` 一律输出空串。前端：拨测「历史与趋势」页与「报告与对比」页各加「导出 CSV」按钮，均带上当前筛选（历史页 `status`/`time_slot`/`target_id`/`keyword`，报告页名称检索等），导出后 toast 提示落地文件名。压测对比另有 `GET /api/stress/compare.csv?ids=a,b`（2–4 个任务，数量不对 400 `INVALID_COMPARE`、任务不存在 404）：首列「指标」，其后按传入顺序每个任务一列（表头 `#N 名称（短编号）`），行内容为 `build_comparison()` 的客户端指标 + 服务端指标 + `配置差异 · <key>` 行 + `诊断要点 1..3` 行（`report.compare_diagnostic_points(task, 3)`：`error_message` 标记 `[警告] 执行异常：…` 排最前，其次按 critical/warning/info 顺序补诊断，`[严重]`/`[警告]` 加前缀，无逐任务诊断的任务组用 `recommendation.reasons/suggestions` 兜底，兼容旧字符串诊断）+ `判定阈值 · …` 行 + 末尾 `结论 · <headline>` 与 `归因 · <note>` 行，附件名 `stress-compare-<时间戳>.csv`。`GET /api/stress/compare` 与 `compare.csv` 共用 `services/report.build_comparison`，返回体带 `verdict`：`comparable`（流式配置不同即 `false`）、`headline`、`notes[{level,text}]`、`highlights[{key,label,unit,direction,values,best_index,worst_index,diff_pct,text,attributable,level,note}]`；关键指标为成功率/QPS/每卡输出吞吐/TTFT·TPOT·E2E P95/实际命中率，阈值分别为 0.5pp、5%、5%、5%、5%、5%、1pp，`attributable` 按 `_CONFIG_IMPACT` 把配置差异与受影响指标对齐（如 `input_tokens`→TTFT/TPOT/E2E、`concurrency`→QPS/吞吐/TTFT/TPOT），命中则 `level=warn` 并标注「可能由配置差异解释：<配置项>」，否则 `level=info` 归因为时段/负载/环境。报告页「同配置对比」另有 `GET /api/stress/tasks/{task_id}/similar`：在同目标、同类型、非运行中、非任务组子任务的候选里按 `COMPARE_CONFIG_KEYS`（与对比的 config_keys 一致）差异项数挑最接近的任务，同分优先有汇总数据、再取创建时间更新的，返回 `{task_id, peer:{id,name,status,target_name,model_name,created_at,finished_at}|null, config_diffs, exact, reason?}`。
-- **事件时间线级别筛选与 CSV 导出**：`GET /api/monitor/events` 增加 `severity` 筛选，新增 `GET /api/monitor/events.csv`（UTF-8 BOM、`text/csv`、附件名 `monitor-events-<时间戳>.csv`、最多 5000 行，复用同一组筛选参数）；`Monitor.js` 筛选栏增加「全部级别 / 严重 / 警告」下拉（地址栏 `eseverity`）与「导出 CSV」按钮，导出走 `api.download()` 并 toast 提示落地文件名。冒烟桩新增 `__csv` 文本响应支持与 `/api/monitor/events.csv` 桩，新增 1 项静态断言与 5 项浏览器断言（156 项全通过，含 `severity=critical` 请求参数、`已导出 … .csv` 提示），pytest 扩展类型/级别筛选与 CSV 用例（BOM、表头、附件名、按筛选裁剪）；真实平台复核 10 项全通过（真实 2 条 critical 事件、warning 空态、导出返回 `text/csv` 并提示 `monitor-events-20261222-155130.csv`、零横向溢出、无运行时错误）。
-- **异常处置抽屉内嵌来源事件现场快照**：`Incidents.js` 打开详情后按 `source_event_id` 调 `GET /api/monitor/events/{id}` 取一次来源事件（同一异常只取一次），在抽屉顶部渲染「来源事件现场」卡片：标题/严重级别/进行中或已恢复、来源目标与开始时间、未恢复时按开始时间实时计算「已持续」，并用 `utils.eventDetailText()` 把结构化 detail 翻成「连续失败 1」「KV 使用率 82.0%」这类可读字段，卡片内可一键回到监测时间线；事件已被清理时降级为「仅保留编号」提示，不影响其他处置内容。顺带修掉一处冒烟抖动：`Targets.js` 的 `loadDetail` 会用 `GET /api/targets/{id}` 的返回值覆盖抽屉里的目标对象，而冒烟桩缺少该路由、回落成 `{items:[]}`，导致「目标深链还原详情抽屉」偶发（时序快慢）变成占位标题——桩已补上完整目标，`Targets.js` 深链还原同时改为「列表变化即补开 + 600ms 兜底重试」，慢速加载也不再打不开。冒烟 151 项全通过（含抽屉内 `KV 使用率 82.0%` 现场数据断言），真实平台复核 11 项全通过（开放异常 `50f4df64…` ← 事件「目标离线」：显示「尚未恢复 · 已持续 53 小时 52 分」「现场数据：连续失败 1」，可跳回监测时间线并高亮；关闭异常标注「已恢复」；零横向溢出、无运行时错误）。
-- **监测事件时间线筛选/翻页 + 历史事件兜底**：`/api/monitor/events` 新增 `kind` 筛选，新增 `GET /api/monitor/events/{event_id}`（不存在 404）；`Monitor.js` 事件时间线增加「类型 / 状态」两个下拉与「上一页 / 下一页」，筛选与页码写回地址栏（`ekind`/`estatus`/`epage`），改筛选自动回第一页、改页只刷新时间线；深链/通知指向的事件不在当前页时按编号单独取出，以高亮卡片展示（带来源目标与时间、可直达处置单），不再只提示「找不到」；超出页码时给出「当前页没有事件」说明并保留返回上一页的按钮。顺带加固 `Targets.js` 深链还原：列表加载后一次没找到目标时 600ms 内重试一次，消除偶发打不开详情抽屉。冒烟新增 3 项静态断言与 7 项浏览器断言（149 项全通过），真实平台复核 16 项全通过（真实离线事件：类型筛选写回 `ekind=offline` 且只剩该条、无匹配类型空态、`epage=2` 超页说明与返回、跨目标深链事件单独展示且带来源目标、零横向溢出、无运行时错误）；pytest 新增 `test_monitor_events_kind_filter_pagination_and_detail`（类型筛选、分页 offset、单条查询与 404）。
-- **总览待办与未恢复事件接入深链 + 事件依据人话化**：总览「当前最需要处理的事项」里的未恢复事件原本只跳到监测首页，现在 `eventHash()` 生成 `#/monitor?target=<目标>&event=<事件>`（事件自带 `target_id`，缺失时回落到卡片级目标）直接定位并高亮该条；`openEvents` 补齐卡片级 `target_id` 兜底；「未恢复的异常事件」表整行可点（`table-click`）并新增「定位」按钮列，键盘也能触发。同时新增 `utils.eventDetailText()`：监测事件的 `detail` 是结构化对象（`consecutive_failures`/`score`/`kv_cache_usage_perc`/`threshold` 等），原来在待办与通知里会显示原始 JSON，现在翻成「连续失败 1 · 健康分 0」这类人话（`Dashboard` 待办依据与 `shell.deriveNotifications` 通知说明共用）。冒烟新增 2 项静态断言与 5 项浏览器断言（140 项全通过，含待办定位、表行定位、高亮还原），真实平台复核 14 项全通过（真实「目标离线」事件：待办依据显示「连续失败 1」、待办与表行都直达 `target=c78e45…&event=b32bc1e6…`、通知说明为「连续失败 1」、总览与页面零横向溢出、无运行时错误）。
-- **监测事件 ↔ 异常处置互跳**：监测事件落库时已写入 `incident_id`（`monitor_events` v4 字段），本轮把它接到界面上——`Monitor.js` 的事件行在有处置单时出现「在异常处置查看」，点击进入 `#/incidents?id=<异常编号>`（复用既有抽屉深链），高亮条头部同样提供该按钮；事件不在最近 50 条（已被清理或属于其他目标）时，提示旁给出「查看该目标的异常」退化为 `#/incidents?target_id=<目标>`。反向在 `Incidents.js` 详情抽屉新增「来源事件」行（读 `source_event_id`）与「在监测时间线查看」按钮，回到 `#/monitor?target=<目标>&event=<事件>` 并重新高亮该条，形成「发现 → 处置 → 复看现场」闭环。后端无需改动（关联字段与回填逻辑已有 `tests/test_incidents.py` 覆盖）。冒烟新增 2 项静态断言与 6 项浏览器断言（133 项全通过，含事件→处置单、抽屉标题、处置单→事件时间线、缺失事件的退化出口），真实平台复核 13 项全通过（真实「目标离线」事件 → 处置单 `50f4df64…` → 跳回事件时间线、事件条目无横向溢出、无运行时错误）。
-
-## 模块解耦重构（2026-12-23）
-
-- **定位与命名**：拨测 = 连通性/首 Token/缓存命中（总览 `#/history`、任务 `#/dial-management`、告警 `#/dial-alerts`、设置 `#/dial-settings`）；压测 = 容量/吞吐/横向对比（总览 `#/reports`、任务 `#/stress`、对比 `#/stress-compare`、设置 `#/stress-settings`）；监测 = 健康分/采样/事件闭环（总览 `#/monitor`、告警 `#/monitor-alerts`、设置 `#/monitor-settings`）。
-- **告警功能**：拨测 SLO 告警（`services/slo_watch.py`）与监测事件告警均落入 `/api/incidents?source=dial|monitor`；独立告警页复用 `Incidents.js` 并传 `lockedSource`，锁定来源、标题与写回路由，不再提供来源切换。
-- **对比分析**：压测对比独立成页，支持勾选 2–4 个任务、同配置匹配、结论归因、关键差异/配置差异/指标并列、复制结论与导出 CSV；压测总览保留快捷对比弹窗入口。
-- **设置边界**：模块专属设置由 `ModuleSettings.js` 承载（拨测默认值/SLO/保留；压测上限/任务组/对比阈值/模板/报告保留；监测采样/活跃时段/阈值/保留/目标）；`Settings.js` 只保留平台共性配置（工作时间、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息）。`PUT /api/settings` 支持局部字段提交，`default_slo` 局部提交与现有值合并。
-- **路由同步防护**：各视图 `syncHash` 仅在当前地址仍属于本视图时 `replaceState`，且页面卸载后异步回调不再写地址栏，避免跨页异步竞态回退旧路由。
+- **日历**：`GET /api/calendar` 返回节假日/调休/特殊工作日与工作时段；`POST /api/calendar/day` 设置单日类型；工作时段只读并跳系统设置；计划执行使用本地工作时段 + 日历判断。
+- **备份/维护**：`GET /api/system/backups`、`POST /api/system/backup`、`GET /api/system/export?include_images=`、`POST /api/system/restore`（multipart）、`POST /api/system/cleanup`（`days` + `scopes`）、`GET /api/system/usage`；全部走 SQLite Online Backup API 或事务化导入，禁止直接复制 `app.db`；恢复/清理前自动备份，运行中任务阻塞；清理按类型/保留期批量删除并记录审计。
+- **模型体验**：`/api/chat/sessions*`（会话列表/详情/重命名/删除）与 `/api/ws`（流式对话/压测实时事件）；`/api/chat/stream` 为兼容流式端点（SSE），浏览器统一走 WS；体验对话不计入拨测/压测统计；多轮上下文由会话消息重建；单图输入按多模态能力处理。
+- **图片库**：`/api/images/*` 上传/列表/删除，供多模态拨测与目标图片测试复用；文件存储走 `data/images/`，上传/删除等阻塞操作走 `to_thread`。
+- **模板**：`/api/templates/*` 提供压测/拨测等预设模板；模板不覆盖用户显式参数。
+- **WS 统一事件**：`/api/ws` 推送压测进度/结果、模型体验流式输出与后台任务状态；客户端断线 2 秒重连，压测断线期间降级为每 2 秒轮询任务详情；浏览器实时通道不使用 SSE（`/api/chat/stream` 仅兼容保留）。
