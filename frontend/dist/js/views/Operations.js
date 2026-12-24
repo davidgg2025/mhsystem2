@@ -39,6 +39,8 @@ export const OperationsView = {
     const settings = ref(null);
     const operations = ref(null);
     const versionCompare = ref(null);
+    const briefBusy = ref(false);
+    const briefResult = ref(null);
 
     async function load(silent = false) {
       if (!silent) loading.value = true;
@@ -273,10 +275,29 @@ export const OperationsView = {
       }
     }
 
+    async function generateBrief() {
+      if (briefBusy.value) return;
+      briefBusy.value = true;
+      try {
+        const res = await api.post('/api/reports/operations/brief', { push: true });
+        briefResult.value = res;
+        const files = (res && res.files) || [];
+        const pushed = (res && res.pushed) || 0;
+        const delivered = (res && res.delivered) || 0;
+        toast(`已生成今日简报：${files[0] || ''}${pushed ? `，推送成功 ${delivered}/${pushed}` : '，未配置推送渠道'}`);
+        load(true);
+      } catch (e) {
+        toast(errorText(e), 'error', 6000);
+      } finally {
+        briefBusy.value = false;
+      }
+    }
+
     onMounted(() => load());
 
     return {
       loading, refreshing, error, load, go, exportReport,
+      briefBusy, briefResult, generateBrief,
       availability, availabilityRows, incidentTrendTotal, incidentTrendOption,
       capacityRows, capacityAvgPerGpu, opsSummary, slaRows,
       versionRows, versionMeta, versionDeltas,
@@ -285,8 +306,9 @@ export const OperationsView = {
   },
   template: `
   <div class="fade-in">
-    <PageHead title="运营报告" desc="面向业务负责人的只读汇总：SLA、可用性、异常趋势、容量摘要与模型版本对比；指标口径随页展示，缺失不按 0 处理。">
+    <PageHead title="运营报告" desc="面向模型运营项目组与业务负责人的只读汇总：SLA、可用性、异常趋势、容量摘要与模型版本对比；支持一键生成每日运营简报。">
       <template #actions>
+        <button class="btn btn-primary" @click="generateBrief" :disabled="briefBusy"><span v-if="briefBusy" class="spinner"></span>{{ briefBusy ? '生成中' : '生成今日简报' }}</button>
         <button class="btn" @click="load(true)" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
       </template>
     </PageHead>
@@ -299,6 +321,16 @@ export const OperationsView = {
     <div v-if="loading" class="card card-pad"><LoadingBlock :rows="5" /></div>
 
     <template v-else>
+      <div v-if="briefResult" class="card card-pad mb16">
+        <SectionHead title="今日运营简报"
+          :desc="'日期 ' + (briefResult.date || '—') + ' · 归档 ' + ((briefResult.files || []).join('、') || '—') + ' · 推送成功 ' + (briefResult.delivered || 0) + '/' + (briefResult.pushed || 0)">
+          <template #actions>
+            <button class="btn btn-sm btn-ghost" @click="briefResult = null">收起</button>
+          </template>
+        </SectionHead>
+        <pre class="brief-text">{{ briefResult.text }}</pre>
+      </div>
+
       <div class="kpi-grid mb16">
         <Kpi label="可用性" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
           :tone="availability.pct === null ? '' : (availability.pct >= 99 ? 'ok' : (availability.pct >= 90 ? 'warn' : 'bad'))"

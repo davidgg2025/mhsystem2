@@ -35,7 +35,7 @@ def _sample() -> dict:
 def test_csv_has_bom_and_header():
     out = render_operations_csv(_sample())
     assert out.startswith("\ufeff")
-    assert "mhsystem 运营周报" in out
+    assert "模型运营组件 运营周报" in out
     assert "日期,可用性(%),样本数,新增异常" in out
     assert "2026-12-20" in out
 
@@ -54,7 +54,7 @@ def test_csv_month_title():
     data = _sample()
     data["days"] = 30
     out = render_operations_csv(data)
-    assert "mhsystem 运营月报" in out
+    assert "模型运营组件 运营月报" in out
 
 
 def test_html_self_contained_no_external_resource():
@@ -74,7 +74,7 @@ def test_html_missing_value_not_zero():
     assert '>平均恢复 MTTR</div><div class="val">0' not in out
     # 口径说明随报告导出
     assert "健康/亚健康计为可用" in out
-    assert "本报告由本机 mhsystem 生成" in out
+    assert "本报告由本机模型运营组件生成" in out
 
 
 def test_html_escapes_target_name():

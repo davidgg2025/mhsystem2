@@ -1,7 +1,7 @@
 const { ref, reactive, computed, onMounted, watch } = window.Vue;
 import { api } from '../api.js';
 import { toast } from '../store.js';
-import { Modal, ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
+import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
 import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText,
@@ -24,11 +24,6 @@ function configLabel(key) {
   const hit = CONFIG_LABELS[key];
   return hit ? hit[0] : key;
 }
-function configNote(key) {
-  const hit = CONFIG_LABELS[key];
-  return hit ? hit[1] : '该配置存在差异，指标差异可能由配置而非时段造成。';
-}
-
 function badgeStatus(status) {
   if (status === 'circuit_open') return 'error';
   return status || 'unknown';
@@ -53,7 +48,7 @@ function statusLabel(status) {
 
 // 压测历史与对比：列表检索、详情、报告下载、2–4 个任务横向对比
 export const ReportsView = {
-  components: { Modal, ConfirmDialog, ChartBox, EmptyState, LoadingBlock, StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer },
+  components: { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer },
   props: { query: { type: Object, default: () => ({}) } },
   setup(props) {
     const targets = ref([]);
@@ -69,7 +64,6 @@ export const ReportsView = {
     const downloading = ref('');
     const delState = reactive({ open: false, record: null, loading: false });
     const rerunState = reactive({ open: false, record: null, loading: false });
-    const compareState = reactive({ open: false, loading: false, error: '', data: null });
     const selected = ref([]);
     // 正在为哪一行查找同配置任务（按钮显示 loading，避免重复点击）
     const peerBusy = ref('');
@@ -140,7 +134,6 @@ export const ReportsView = {
       if (kw) qs.set('keyword', kw);
       if (page.value > 0) qs.set('page', String(page.value + 1));
       if (detail.open && detailId) qs.set('open', String(detailId));
-      if (compareState.open && selected.value.length >= 2) qs.set('compare', selected.value.slice(0, 4).join(','));
       const hash = `#/reports${qs.toString() ? '?' + qs.toString() : ''}`;
       if ((window.location.hash || '').split('?')[0] !== '#/reports') return;
       if (window.location.hash !== hash) {
@@ -362,27 +355,8 @@ export const ReportsView = {
       selected.value = [];
     }
 
-    async function runCompare() {
-      if (selected.value.length < 2) {
-        toast('请至少勾选 2 个已完成任务', 'warn');
-        return;
-      }
-      compareState.open = true;
-      compareState.loading = true;
-      compareState.error = '';
-      compareState.data = null;
-      syncHash();
-      try {
-        compareState.data = await api.get('/api/stress/compare?ids=' + selected.value.join(','));
-      } catch (e) {
-        compareState.error = errorText(e);
-      } finally {
-        compareState.loading = false;
-      }
-    }
-
     // 与同配置任务对比：由后端在同目标、同类型、非运行中的任务里找配置差异最少的一个，
-    // 找到后自动勾选并直接打开对比弹窗；没有候选时只提示，不改动当前勾选。
+    // 找到后自动勾选并跳转到独立对比页；没有候选时只提示，不改动当前勾选。
     async function compareWithPeer(row) {
       if (peerBusy.value) return;
       peerBusy.value = row.id;
@@ -400,97 +374,13 @@ export const ReportsView = {
           const labels = (res.config_diffs || []).map((k) => configLabel(k)).join('、');
           toast(`未找到完全同配置，已选最接近的「${peer.name}」（差异：${labels}）`, 'warn');
         }
-        await runCompare();
+        goComparePage();
       } catch (e) {
         toast(errorText(e), 'error');
       } finally {
         peerBusy.value = '';
       }
     }
-
-    // 对比结果导出 CSV：以当前对比弹窗里的任务顺序为准
-    async function exportCompareCsv() {
-      const tasks = (compareState.data && compareState.data.tasks) || [];
-      const ids = tasks.map((t) => t.id).filter(Boolean);
-      if (ids.length < 2) {
-        toast('请先对比至少两个任务', 'warn');
-        return;
-      }
-      try {
-        const name = await api.download('/api/stress/compare.csv?ids=' + encodeURIComponent(ids.join(',')), {
-          fallbackName: 'stress-compare.csv',
-        });
-        toast(`已导出：${name}`);
-      } catch (e) {
-        toast(errorText(e), 'error');
-      }
-    }
-
-    function closeCompare() {
-      compareState.open = false;
-      syncHash();
-    }
-
-    function fmtCell(v) {
-      if (v === null || v === undefined || v === '') return '—';
-      if (typeof v === 'boolean') return v ? '是' : '否';
-      if (typeof v === 'number') return Number.isInteger(v) ? String(v) : fmtNum(v, 2);
-      return String(v);
-    }
-
-    // 对比结论（后端 verdict）：把关键指标差异与配置差异对齐，缺失时降级为空结论不报错
-    const compareVerdict = computed(() => {
-      const d = compareState.data;
-      const v = (d && d.verdict) || null;
-      if (!v) return { comparable: true, headline: '', notes: [], highlights: [], tone: 'info' };
-      const notes = v.notes || [];
-      const levels = notes.map((n) => n.level);
-      const tone = v.comparable === false || levels.includes('bad') ? 'bad' : (levels.includes('warn') ? 'warn' : 'info');
-      return { ...v, notes, highlights: v.highlights || [], tone };
-    });
-
-    // 阈值来自后端 verdict.thresholds（设置页可调），缺失时回退默认口径
-    const compareThresholdDesc = computed(() => {
-      const th = compareVerdict.value.thresholds || {};
-      const diff = th.diff_pct !== undefined ? th.diff_pct : 5;
-      const succ = th.success_pp !== undefined ? th.success_pp : 0.5;
-      const hit = th.hit_pp !== undefined ? th.hit_pp : 1;
-      return `相对差异 ≥ ${diff}%（QPS/吞吐/三项 P95）、成功率 ≥ ${succ} 个百分点、命中率 ≥ ${hit} 个百分点；归因按配置差异对齐`;
-    });
-
-    const compareText = computed(() => {
-      const d = compareState.data;
-      if (!d) return '';
-      const lines = [];
-      lines.push(`压测任务对比（生成于 ${fmtTime(d.generated_at)}）`);
-      (d.tasks || []).forEach((t, i) => {
-        lines.push(`#${i + 1} ${t.name} · ${t.target_name} · ${t.kind === 'group' ? '任务组' : '单任务'} · ${statusLabel(t.status)} · ${t.gpu_count || 1} 卡`);
-      });
-      if (d.verdict && d.verdict.headline) {
-        lines.push(`结论：${d.verdict.headline}`);
-        (d.verdict.notes || []).forEach((n) => lines.push(`  · ${n.text}`));
-        (d.verdict.highlights || []).forEach((h) => lines.push(`  - ${h.label}：${h.text}（${h.note}）`));
-      }
-      lines.push('指标对比：');
-      (d.metrics || []).forEach((m) => {
-        lines.push(`  ${m.label}：` + (m.values || []).map((v) => fmtCell(v)).join(' / '));
-      });
-      if ((d.server_metrics || []).length) {
-        lines.push('服务端指标（请求后）：');
-        d.server_metrics.forEach((m) => {
-          lines.push(`  ${m.label}：` + (m.values || []).map((v) => fmtCell(v)).join(' / '));
-        });
-      }
-      if ((d.config_diffs || []).length) {
-        lines.push('配置差异：');
-        d.config_diffs.forEach((c) => {
-          lines.push(`  ${c.key}：` + (c.values || []).map((v) => fmtCell(v)).join(' / '));
-        });
-      } else {
-        lines.push('配置差异：无显著差异');
-      }
-      return lines.join('\n');
-    });
 
     // ---------------- 报告下载 / 复跑 / 删除 ----------------
     async function download(id, format) {
@@ -575,10 +465,6 @@ export const ReportsView = {
         fallbackCopy(text);
       }
     }
-    function copyCompare() {
-      copyText(compareText.value);
-    }
-
     function goComparePage() {
       const ids = selected.value.filter(Boolean);
       window.location.hash = ids.length >= 2 ? `#/stress-compare?ids=${ids.map(encodeURIComponent).join(',')}` : '#/stress-compare';
@@ -588,6 +474,14 @@ export const ReportsView = {
 
     onMounted(async () => {
       const q = props.query || {};
+      // 兼容旧深链：#/reports?compare=ids 统一跳转到独立对比页
+      if (q.compare) {
+        const ids = String(q.compare).split(',').filter((x) => x.length);
+        if (ids.length >= 2 && ids.length <= 4) {
+          window.location.hash = '#/stress-compare?ids=' + ids.map(encodeURIComponent).join(',');
+          return;
+        }
+      }
       if (q.target_id) filters.target_id = String(q.target_id);
       if (q.status) filters.status = String(q.status);
       if (q.kind) filters.kind = String(q.kind);
@@ -598,13 +492,6 @@ export const ReportsView = {
       await Promise.all([loadTargets(), loadList()]);
       hashReady = true;
       if (q.open) openDetail(String(q.open));
-      if (q.compare) {
-        const ids = String(q.compare).split(',').filter((x) => x.length);
-        if (ids.length >= 2 && ids.length <= 4) {
-          selected.value = ids.slice(0, 4);
-          runCompare();
-        }
-      }
     });
 
     // ---------------- v2：报告封面化与对比差异说明 ----------------
@@ -652,26 +539,14 @@ export const ReportsView = {
       ];
     });
 
-    const diffRows = computed(() => {
-      const d = compareState.data;
-      const list = d && d.config_diffs ? d.config_diffs : [];
-      return list.map((c) => ({
-        key: c.key,
-        label: configLabel(c.key),
-        note: configNote(c.key),
-        values: c.values || [],
-        text: (c.values || []).map((v) => fmtCell(v)).join(' / '),
-      }));
-    });
-
     return {
       targets, items, total, page, pageSize, loading, error, filters, detail, delState, rerunState, downloading,
-      compareState, selected, STATUS_OPTIONS, rows, totalPages, reportPath, reportDir,
-      detailSummaryRows, detailGroupRows, detailChartOption, compareText, compareVerdict, compareThresholdDesc, detailDiagnostics, detailSuggestions, diagClass,
-      loadList, applyFilters, nextPage, prevPage, openDetail, closeDetail, refreshReportPath, retryDetail, closeCompare,
-      toggleSelect, clearSelect, runCompare, compareWithPeer, peerBusy, exportTasks, exportCompareCsv, fmtCell, download, isDownloading, askRerun, confirmRerun, askDelete, confirmDelete,
-      copyText, copyCompare, goComparePage, goStress, fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass,
-      badgeStatus, detailConclusion, detailKpis, diffRows, statusLabel,
+      selected, STATUS_OPTIONS, rows, totalPages, reportPath, reportDir,
+      detailSummaryRows, detailGroupRows, detailChartOption, detailDiagnostics, detailSuggestions, diagClass,
+      loadList, applyFilters, nextPage, prevPage, openDetail, closeDetail, refreshReportPath, retryDetail,
+      toggleSelect, clearSelect, compareWithPeer, peerBusy, exportTasks, download, isDownloading, askRerun, confirmRerun, askDelete, confirmDelete,
+      copyText, goComparePage, goStress, fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass,
+      badgeStatus, detailConclusion, detailKpis, statusLabel,
     };
   },
   template: `
@@ -680,8 +555,7 @@ export const ReportsView = {
       <template #actions>
         <button class="btn" @click="applyFilters">刷新</button>
         <button class="btn" @click="exportTasks">导出 CSV</button>
-        <button class="btn" @click="goComparePage">对比分析</button>
-        <button class="btn btn-primary" :disabled="selected.length < 2" @click="runCompare">快速对比（{{ selected.length }}）</button>
+        <button class="btn btn-primary" @click="goComparePage">对比分析（{{ selected.length }}）</button>
       </template>
     </PageHead>
 
@@ -915,146 +789,6 @@ export const ReportsView = {
       </template>
     </Drawer>
 
-    <Modal v-if="compareState.open" title="历史任务对比" :subtitle="compareState.data ? ('生成于 ' + fmtTime(compareState.data.generated_at)) : '加载中…'" size="modal-xl" @close="closeCompare">
-      <div v-if="compareState.loading"><LoadingBlock :rows="5" /></div>
-      <Callout v-else-if="compareState.error" tone="bad" title="对比数据加载失败">
-        原因：{{ compareState.error }}。建议：确认所选任务仍然存在且未被删除，然后重新勾选 2–4 个任务再试。
-        <div style="margin-top:8px"><button class="btn btn-sm" @click="runCompare">重试</button></div>
-      </Callout>
-      <div v-else-if="compareState.data" class="flex-col" style="gap:16px">
-        <Callout :tone="compareVerdict.tone" title="对比结论">
-          <div v-if="compareVerdict.headline">{{ compareVerdict.headline }}</div>
-          <ul v-if="compareVerdict.notes.length" class="small" style="margin:6px 0 0 18px; padding:0">
-            <li v-for="(n, i) in compareVerdict.notes" :key="i">{{ n.text }}</li>
-          </ul>
-        </Callout>
-
-        <div class="card card-pad" v-if="compareVerdict.highlights.length">
-          <SectionHead title="关键差异与归因" :desc="compareThresholdDesc" />
-          <div class="table-wrap">
-            <table class="table dense">
-              <thead>
-                <tr>
-                  <th>指标</th>
-                  <th v-for="(t, i) in compareState.data.tasks" :key="t.id">#{{ i + 1 }}</th>
-                  <th>归因</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="h in compareVerdict.highlights" :key="h.key">
-                  <td class="nowrap">{{ h.label }}</td>
-                  <td v-for="(v, i) in h.values" :key="i" class="num">{{ fmtCell(v) }}</td>
-                  <td class="small">
-                    <template v-if="h.level === 'warn'">
-                      <StBadge status="warn" label="与配置差异相关" />
-                      <span class="muted" style="margin-left:6px">{{ h.note }}</span>
-                    </template>
-                    <span v-else class="muted">配置无关 · {{ h.note }}</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table class="table dense">
-            <thead>
-              <tr>
-                <th>任务</th>
-                <th v-for="(t, i) in compareState.data.tasks" :key="t.id">#{{ i + 1 }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>名称</td>
-                <td v-for="t in compareState.data.tasks" :key="t.id">{{ t.name }}</td>
-              </tr>
-              <tr>
-                <td>目标</td>
-                <td v-for="t in compareState.data.tasks" :key="t.id">{{ t.target_name }}</td>
-              </tr>
-              <tr>
-                <td>类型 / 状态</td>
-                <td v-for="t in compareState.data.tasks" :key="t.id">{{ t.kind === 'group' ? '任务组' : '单任务' }} · {{ statusLabel(t.status) }}</td>
-              </tr>
-              <tr>
-                <td>GPU 卡数</td>
-                <td v-for="t in compareState.data.tasks" :key="t.id">{{ t.gpu_count || 1 }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="card card-pad">
-          <SectionHead title="配置差异" desc="高亮项表示各任务配置不同，指标差异不可直接归因于时段" />
-          <div v-if="diffRows.length" class="table-wrap">
-            <table class="table dense">
-              <thead><tr><th>配置项</th><th>各任务取值</th><th>差异说明</th></tr></thead>
-              <tbody>
-                <tr v-for="c in diffRows" :key="c.key" class="selected">
-                  <td class="nowrap"><StBadge status="warn" :label="c.label" /></td>
-                  <td class="mono small">{{ c.text }}</td>
-                  <td class="small muted">{{ c.note }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <Callout v-else tone="info" title="无显著配置差异">
-            参与对比的任务关键配置一致，指标差异可主要归因于运行时段与负载。
-          </Callout>
-        </div>
-
-        <div class="card card-pad">
-          <SectionHead title="指标并列" desc="每卡归一化指标按任务创建时的卡数快照计算" />
-          <div class="table-wrap">
-            <table class="table dense">
-              <thead>
-                <tr>
-                  <th>指标</th>
-                  <th v-for="(t, i) in compareState.data.tasks" :key="t.id">#{{ i + 1 }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="m in compareState.data.metrics" :key="m.key">
-                  <td class="nowrap">{{ m.label }}</td>
-                  <td v-for="(v, i) in m.values" :key="i" class="num">{{ fmtCell(v) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card card-pad" v-if="compareState.data.server_metrics && compareState.data.server_metrics.length">
-          <details class="adv">
-            <summary>明细 · 服务端指标（请求后快照）</summary>
-            <div class="adv-body">
-              <div class="table-wrap">
-                <table class="table dense">
-                  <thead>
-                    <tr>
-                      <th>指标</th>
-                      <th v-for="(t, i) in compareState.data.tasks" :key="t.id">#{{ i + 1 }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="m in compareState.data.server_metrics" :key="m.key">
-                      <td class="nowrap">{{ m.label }}</td>
-                      <td v-for="(v, i) in m.values" :key="i" class="num">{{ fmtCell(v) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </details>
-        </div>
-      </div>
-      <template #footer>
-        <button class="btn" @click="copyCompare">复制对比结论</button>
-        <button class="btn" @click="exportCompareCsv">导出对比 CSV</button>
-        <button class="btn btn-primary" @click="closeCompare">关闭</button>
-      </template>
-    </Modal>
 
     <ConfirmDialog v-if="delState.open" title="删除压测任务" danger :loading="delState.loading" confirm-text="确认删除"
       :message="'确定删除该压测任务及其时间序列与报告记录吗？删除后无法恢复。'"

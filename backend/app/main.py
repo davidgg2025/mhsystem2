@@ -27,6 +27,7 @@ from .repositories.plans import PlanRepository, StrategyRepository
 from .repositories.stress import StressRepository
 from .repositories.target_changes import TargetChangeRepository
 from .services.audit import AuditService
+from .services.daily_brief import maybe_generate_daily_brief
 
 # 脚本与样式不做缓存复用：本机平台文件很小，重新传输成本可忽略，
 # 换来「改完刷新即生效」，不会出现浏览器把旧模块留在内存、必须强刷才更新的情况。
@@ -261,6 +262,20 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
                     log.warning("告警升级检查失败：%s", exc, exc_info=True)
 
         escalation_task = asyncio.create_task(_escalation_loop())
+
+        async def _daily_brief_loop() -> None:
+            """工作时段开始后每日生成一次运营简报；当天已归档则跳过。"""
+            await asyncio.sleep(20)
+            while True:
+                try:
+                    await maybe_generate_daily_brief(app.state)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.warning("每日运营简报检查失败：%s", exc)
+                await asyncio.sleep(300)
+
+        brief_task = asyncio.create_task(_daily_brief_loop())
         try:
             app.state.startup_backup = await startup_backup(cfg)
         except Exception as exc:  # 备份失败不阻断启动，但要记录
@@ -281,6 +296,11 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
             escalation_task.cancel()
             try:
                 await escalation_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            brief_task.cancel()
+            try:
+                await brief_task
             except (asyncio.CancelledError, Exception):
                 pass
             await monitor.shutdown()

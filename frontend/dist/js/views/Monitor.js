@@ -1,7 +1,7 @@
 const { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } = window.Vue;
 import { api } from '../api.js';
 import { toast } from '../store.js';
-import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
+import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
 import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText, metricHelp,
@@ -76,7 +76,7 @@ function dimDetailText(dim) {
 }
 
 export const MonitorView = {
-  components: { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp, StBadge, Kpi, PageHead, SectionHead, Callout },
+  components: { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, StBadge, Kpi, PageHead, SectionHead, Callout },
   props: { query: { type: Object, default: () => ({}) } },
   setup(props) {
     const loading = ref(true);
@@ -130,36 +130,10 @@ export const MonitorView = {
     const eventTotalPages = computed(() => Math.max(1, Math.ceil((eventsTotal.value || 0) / EVENT_PAGE_SIZE)));
     const thresholds = ref(null);
     const samplingId = ref('');
-    const savingCfg = ref(false);
-    const cfgInited = ref(false);
     const confirm = reactive({ open: false, action: 'start', loading: false });
-    const cfg = reactive({
-      interval_sec: 15,
-      inference_probe_sec: 30,
-      learning_samples: 10,
-      active_start: '00:00',
-      active_end: '23:59',
-      auto_start: false,
-      target_ids: [],
-    });
     let pollTimer = null;
 
     const configured = computed(() => !!(status.value && status.value.configured_targets && status.value.configured_targets.length));
-
-    function applyConfig(st) {
-      if (!st) return;
-      cfg.interval_sec = st.interval_sec;
-      cfg.inference_probe_sec = st.inference_probe_sec;
-      cfg.learning_samples = st.learning_samples;
-      const win = String(st.active_window || '00:00–23:59').split(/[–-]/);
-      cfg.active_start = (win[0] || '00:00').trim() || '00:00';
-      cfg.active_end = (win[1] || '23:59').trim() || '23:59';
-      cfg.auto_start = !!st.auto_start;
-      const configuredIds = st.configured_targets || [];
-      cfg.target_ids = configuredIds.length
-        ? configuredIds.slice()
-        : targets.value.map((t) => t.id);
-    }
 
     async function load() {
       loading.value = true;
@@ -173,10 +147,6 @@ export const MonitorView = {
         targets.value = tRes.items || [];
         status.value = sRes;
         overview.value = oRes.items || [];
-        if (!cfgInited.value) {
-          cfgInited.value = true;
-          applyConfig(sRes);
-        }
         const previous = selectedId.value;
         const wanted = props.query && props.query.target ? String(props.query.target) : '';
         if (!previous && wanted && overview.value.some((c) => c.target_id === wanted)) {
@@ -313,49 +283,6 @@ export const MonitorView = {
       eventPage.value = next;
     }
 
-    function toggleTarget(id) {
-      const idx = cfg.target_ids.indexOf(id);
-      if (idx >= 0) cfg.target_ids.splice(idx, 1);
-      else cfg.target_ids.push(id);
-    }
-
-    async function saveConfig() {
-      if (!(Number(cfg.interval_sec) >= 5)) {
-        toast('采样间隔最小为 5 秒', 'warn');
-        return;
-      }
-      if (Number(cfg.inference_probe_sec) < 0) {
-        toast('推理探活间隔不能为负数（0 表示关闭）', 'warn');
-        return;
-      }
-      if (!(Number(cfg.learning_samples) >= 1)) {
-        toast('学习期样本数至少为 1', 'warn');
-        return;
-      }
-      if (!cfg.target_ids.length) {
-        toast('请至少选择一个监测目标', 'warn');
-        return;
-      }
-      savingCfg.value = true;
-      try {
-        const st = await api.put('/api/monitor/config', {
-          monitoring_interval_sec: Number(cfg.interval_sec),
-          monitor_inference_probe_sec: Number(cfg.inference_probe_sec),
-          monitor_learning_samples: Number(cfg.learning_samples),
-          monitor_active_start: cfg.active_start,
-          monitor_active_end: cfg.active_end,
-          monitor_auto_start: !!cfg.auto_start,
-          monitor_targets: cfg.target_ids.slice(),
-        });
-        status.value = st;
-        toast('监测配置已保存并即时生效');
-      } catch (e) {
-        toast(errorText(e), 'error', 5000);
-      } finally {
-        savingCfg.value = false;
-      }
-    }
-
     function askStart() {
       confirm.action = 'start';
       confirm.open = true;
@@ -370,7 +297,7 @@ export const MonitorView = {
       confirm.loading = true;
       try {
         if (confirm.action === 'start') {
-          const res = await api.post('/api/monitor/start', { target_ids: cfg.target_ids.slice() });
+          const res = await api.post('/api/monitor/start', {});
           toast('监测已启动，新增采样目标 ' + ((res && res.started) ? res.started.length : 0) + ' 个');
         } else {
           const res = await api.post('/api/monitor/stop', {});
@@ -549,12 +476,12 @@ export const MonitorView = {
     // 事件 → 异常：事件落库时已写入处置单编号，点一下直接进入该异常的处置抽屉
     function openIncident(e) {
       if (!e || !e.incidentId) return;
-      window.location.hash = '#/incidents?id=' + encodeURIComponent(e.incidentId);
+      window.location.hash = '#/monitor-alerts?id=' + encodeURIComponent(e.incidentId);
     }
     // 事件已不在最近 50 条时退化为「看该目标的异常」，避免给出一个点不动的提示
     function openTargetIncidents() {
       const id = selectedId.value;
-      window.location.hash = id ? '#/incidents?target_id=' + encodeURIComponent(id) : '#/incidents';
+      window.location.hash = id ? '#/monitor-alerts?target_id=' + encodeURIComponent(id) : '#/monitor-alerts';
     }
     const focusEvent = computed(() => eventRows.value.find((e) => String(e.id) === focusEventId.value) || null);
 
@@ -753,9 +680,11 @@ export const MonitorView = {
     });
 
     const confirmMessage = computed(() => {
+      const st = status.value || {};
+      const targetCount = (st.configured_targets || []).length;
       if (confirm.action === 'start') {
-        return '即将对 ' + cfg.target_ids.length + ' 个目标按 ' + cfg.interval_sec + ' 秒间隔持续采样目标健康与指标，\n采样会周期性请求目标服务（推理探活间隔 '
-          + cfg.inference_probe_sec + ' 秒，0 表示关闭）。\n确认开始监测？';
+        return '即将对 ' + targetCount + ' 个目标按 ' + (st.interval_sec || '—') + ' 秒间隔持续采样目标健康与指标，\n采样会周期性请求目标服务（推理探活间隔 '
+          + (st.inference_probe_sec !== undefined ? st.inference_probe_sec : '—') + ' 秒，0 表示关闭）。\n确认开始监测？';
       }
       return '停止后将结束全部正在运行的目标监测循环，已采集的历史样本会保留。\n停止期间不会产生新的健康分与异常事件。\n确认停止监测？';
     });
@@ -851,13 +780,13 @@ export const MonitorView = {
 
     return {
       loading, error, targets, status, overview, selectedId, range, history, detailLoading, detailError,
-      events, eventsTotal, thresholds, samplingId, savingCfg, confirm, cfg,
+      events, eventsTotal, thresholds, samplingId, confirm,
       focusEventId, eventFocusMissing, clearEventFocus, focusEvent, openIncident, openTargetIncidents,
       eventKind, eventStatus, eventPage, eventTotalPages, focusedEvent, changeEventPage, eventSeverity, exportEvents,
       EVENT_KINDS, EVENT_STATUSES, EVENT_SEVERITIES, EVENT_PAGE_SIZE,
       RANGES, RING_INNER, configured, cards, selectedCard, serverDetail, scoreOption, kvOption, eventRows,
       thresholdsNote, thresholdRows, confirmMessage,
-      load, loadDetail, toggleTarget, saveConfig, askStart, askStop, confirmAction, sampleNow,
+      load, loadDetail, askStart, askStop, confirmAction, sampleNow,
       ringStyle, cardStyle, selectTarget, go,
       fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, metricHelp,
       badgeStatus, badgeLabel, dimRows, missingDims, scoreTone, selectedKpis,
@@ -871,10 +800,7 @@ export const MonitorView = {
         <StBadge :status="status && status.in_active_window ? 'ok' : 'unknown'" :label="status && status.in_active_window ? '活跃时段内' : '活跃时段外'" />
         <button class="btn btn-sm btn-ghost" @click="go('#/monitor-alerts')">监测告警</button>
         <button class="btn btn-sm btn-ghost" @click="go('#/monitor-settings')">监测设置</button>
-        <button class="btn btn-sm" @click="saveConfig" :disabled="savingCfg">
-          <span v-if="savingCfg" class="spinner"></span>保存配置
-        </button>
-        <button class="btn btn-sm btn-primary" @click="askStart" :disabled="!targets.length || (status && status.running)">开始监测</button>
+        <button class="btn btn-sm btn-primary" @click="askStart" :disabled="!configured || (status && status.running)">开始监测</button>
         <button class="btn btn-sm btn-danger" @click="askStop" :disabled="!(status && status.running)">停止监测</button>
       </template>
     </PageHead>
@@ -889,61 +815,25 @@ export const MonitorView = {
 
     <template v-else>
       <div class="card card-pad mb16">
-        <details class="adv">
-          <summary>监测配置（采样间隔 / 探活 / 活跃时段 / 监测目标）</summary>
-          <div class="adv-body">
-        <div class="form-grid g3">
-          <div class="form-row">
-            <label>采样间隔（秒，最小 5）</label>
-            <input class="input" type="number" min="5" aria-label="采样间隔（秒，最小 5）" v-model.number="cfg.interval_sec" />
+        <SectionHead title="监测配置摘要" desc="采样间隔、探活、活跃时段与监测目标统一在「监测设置」中维护">
+          <template #actions>
+            <button class="btn btn-sm" @click="go('#/monitor-settings')">修改监测配置</button>
+          </template>
+        </SectionHead>
+        <div class="small muted" style="line-height:1.9">
+          <div>
+            活跃时段 {{ status && status.active_window ? status.active_window : '—' }}
+            · 采样间隔 {{ status && status.interval_sec ? status.interval_sec + ' 秒' : '—' }}
+            · 推理探活 {{ status && status.inference_probe_sec !== undefined ? status.inference_probe_sec + ' 秒' : '—' }}
           </div>
-          <div class="form-row">
-            <label>推理探活间隔（秒，0=关闭） <MetricHelp :text="'0 表示只做 /health 与 /metrics 采样，不向目标发送推理请求。'" left /></label>
-            <input class="input" type="number" min="0" aria-label="推理探活间隔（秒，0=关闭）" v-model.number="cfg.inference_probe_sec" />
-          </div>
-          <div class="form-row">
-            <label>学习期样本数 <MetricHelp :text="'样本量达到该值前视为冷启动学习期，不评分、不生成劣化事件，避免误报。'" left /></label>
-            <input class="input" type="number" min="1" aria-label="学习期样本数" v-model.number="cfg.learning_samples" />
-          </div>
-          <div class="form-row">
-            <label>活跃时段开始</label>
-            <input class="input" type="time" aria-label="活跃时段开始" v-model="cfg.active_start" />
-          </div>
-          <div class="form-row">
-            <label>活跃时段结束</label>
-            <input class="input" type="time" aria-label="活跃时段结束" v-model="cfg.active_end" />
-          </div>
-          <div class="form-row" style="justify-content:flex-end">
-            <label>服务启动后自动开始监测</label>
-            <label class="switch">
-              <input type="checkbox" v-model="cfg.auto_start" /><span class="switch-track"></span>
-              <span class="small muted">{{ cfg.auto_start ? '开启' : '关闭' }}</span>
-            </label>
-          </div>
-          <div class="form-row span-2">
-            <label>监测目标（多选）</label>
-            <div class="chips">
-              <label v-for="t in targets" :key="t.id" class="badge"
-                :class="cfg.target_ids.includes(t.id) ? 'badge-info' : 'badge-muted'" style="cursor:pointer">
-                <input type="checkbox" :checked="cfg.target_ids.includes(t.id)" @change="toggleTarget(t.id)" style="margin-right:5px" />{{ t.name }}
-              </label>
-              <span v-if="!targets.length" class="small muted">还没有模型目标，请先到「模型目标」页登记</span>
-            </div>
-          </div>
-          <div class="form-row">
-            <label>运行信息</label>
-            <div class="small muted" style="line-height:1.7">
-              <div>活跃时段 {{ status && status.active_window ? status.active_window : '—' }}</div>
-              <div>启动时间 {{ status && status.started_at ? fmtTime(status.started_at) : '未启动' }}</div>
-              <div>运行中目标 {{ status && status.running_targets ? status.running_targets.length : 0 }} 个</div>
-            </div>
+          <div>
+            学习期 {{ status && status.learning_samples ? status.learning_samples + ' 个样本' : '—' }}
+            · 启动时间 {{ status && status.started_at ? fmtTime(status.started_at) : '未启动' }}
+            · 运行中目标 {{ status && status.running_targets ? status.running_targets.length : 0 }} 个
           </div>
         </div>
-          </div>
-        </details>
-
         <Callout v-if="!configured" tone="warn" title="尚未配置监测目标" class="mt12">
-          展开上方「监测配置」勾选需要持续观察的目标并点击「开始监测」，系统会按采样间隔持续采集健康数据并计算健康分。
+          请先到「监测设置」选择需要持续观察的目标并保存，再回到此处开始监测；系统会按采样间隔持续采集健康数据并计算健康分。
         </Callout>
       </div>
 

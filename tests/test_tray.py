@@ -94,7 +94,7 @@ def test_map_state_ok_and_counts():
     assert worst_score(overview) == 88
     assert count_running(running) == 2
     assert count_monitored(overview) == 2
-    assert build_tooltip(STATE_OK, 88, 2, 2) == "模型健康管理系统 · 健康分 88 · 运行中 2 · 监测 2"
+    assert build_tooltip(STATE_OK, 88, 2, 2) == "模型运营组件 · 健康分 88 · 运行中 2 · 监测 2"
 
 
 def test_map_state_degraded_by_status_and_score():
@@ -108,7 +108,7 @@ def test_map_state_abnormal_and_down():
     assert map_state(HEALTH_OK, None, {"items": [overview_item(status="abnormal")]}) == STATE_ABNORMAL
     assert map_state(None, None, None) == STATE_DOWN
     assert map_state({"app": "other"}, None, None) == STATE_DOWN
-    assert build_tooltip(STATE_DOWN, None, 0, 0) == "模型健康管理系统 · 健康分 -- · 运行中 0 · 监测 0"
+    assert build_tooltip(STATE_DOWN, None, 0, 0) == "模型运营组件 · 健康分 -- · 运行中 0 · 监测 0"
 
 
 def test_worst_score_ignores_missing():
@@ -232,7 +232,7 @@ def test_controller_poll_updates_state_and_tooltip(tmp_path: Path):
     ctrl = make_controller(api, tmp_path, notifier=lambda t, m: None)
     ctrl.poll_once()
     assert ctrl.state == STATE_OK
-    assert ctrl.tooltip == "模型健康管理系统 · 健康分 92 · 运行中 1 · 监测 1"
+    assert ctrl.tooltip == "模型运营组件 · 健康分 92 · 运行中 1 · 监测 1"
     ctrl.close()
     assert api.closed is True
 

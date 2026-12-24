@@ -1,5 +1,5 @@
 /* ==========================================================================
-   模型健康管理系统 · LLM Ops Workbench
+   模型运营组件 · LLM Ops Workbench
    设计语言：精密仪表工作台（Midnight Instrument · 精修版）
    - 深午夜蓝侧栏 + 冷灰蓝画布 + 钴蓝 / 青绿双色信号
    - 严格的 8pt 间距节奏、克制的圆角与双层阴影、等宽数字（tabular-nums）
@@ -2051,4 +2051,69 @@ select.input {
 @media (max-width: 620px) {
   .monitor-target-grid { grid-template-columns: minmax(0, 1fr); }
   .compare-search { max-width: none; width: 100%; }
+}
+
+/* ============================================================
+   工作台今日运营待办 / 每日运营简报
+   ============================================================ */
+.home-todo-stats {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px;
+}
+.home-todo-stat {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 10px 12px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+  transition: border-color .14s var(--ease), background .14s var(--ease);
+}
+.home-todo-stat:hover { border-color: var(--border-strong); background: var(--surface-soft); }
+.home-todo-stat-num {
+  font-size: 22px; font-weight: 600; color: var(--ink); line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.home-todo-stat-text { font-size: 15px; line-height: 1.65; }
+.home-todo-stat-label { font-size: 12px; color: var(--muted); }
+.home-todo-stat.is-bad { border-color: var(--st-bad-line); background: var(--st-bad-bg); }
+.home-todo-stat.is-bad .home-todo-stat-num { color: var(--st-bad); }
+.home-todo-stat.is-warn { border-color: var(--st-warn-line); background: var(--st-warn-bg); }
+.home-todo-stat.is-warn .home-todo-stat-num { color: var(--st-warn); }
+.home-todo-stat.is-ok { border-color: #bbf7d0; background: #f0fdf4; }
+.home-todo-stat.is-ok .home-todo-stat-num { color: #15803d; }
+
+.home-todo-empty {
+  padding: 14px; text-align: center;
+  border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface-soft);
+}
+.home-todo-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.home-todo-item {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; text-align: left; cursor: pointer;
+  border: 1px solid var(--border-soft); border-left: 3px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface);
+  transition: background .14s var(--ease), border-color .14s var(--ease);
+}
+.home-todo-item:hover { background: var(--surface-soft); border-color: var(--border-strong); }
+.home-todo-item.is-bad { border-left-color: var(--st-bad); }
+.home-todo-item.is-warn { border-left-color: var(--st-warn); }
+.home-todo-item.is-ok { border-left-color: var(--st-ok); }
+.home-todo-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--muted-2); }
+.home-todo-item.is-bad .home-todo-dot { background: var(--st-bad); }
+.home-todo-item.is-warn .home-todo-dot { background: var(--st-warn); }
+.home-todo-item.is-ok .home-todo-dot { background: var(--st-ok); }
+.home-todo-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.home-todo-title { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo-arrow { flex: 0 0 auto; color: var(--muted-2); font-size: 13px; }
+
+.brief-text {
+  margin: 0; padding: 12px 14px; color: var(--ink);
+  background: var(--surface-soft); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+}
+
+@media (max-width: 980px) {
+  .home-todo-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-todo-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .home-todo-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

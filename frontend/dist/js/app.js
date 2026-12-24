@@ -65,7 +65,7 @@ const NAV_GROUPS = [
 ];
 
 const PAGE_META = {
-  dashboard: ['工作台', '模块入口与使用说明：拨测、压测、监测相互独立'],
+  dashboard: ['工作台', '今日运营待办与模块入口：拨测、压测、监测相互独立'],
   targets: ['模型目标', '登记与探测 OpenAI 兼容模型服务（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等），管理硬件信息与连接配置'],
   'dial-management': ['拨测任务', '管理拨测策略与定时计划，按生效时段自动执行；拨测设置与告警同属拨测模块'],
   'dial-alerts': ['拨测告警', '拨测 SLO 告警闭环：确认、处理、关闭、静默与关闭后验证'],
@@ -81,7 +81,7 @@ const PAGE_META = {
 
   chat: ['模型体验', '多轮对话与单图输入，逐轮查看延迟与 Token 指标'],
   history: ['拨测总览', '拨测 KPI、指标趋势与历史记录查询'],
-  operations: ['运营报告', 'SLA 达成、可用性、容量摘要、模型版本对比与周报月报导出'],
+  operations: ['运营报告', 'SLA 达成、可用性、容量摘要、模型版本对比、每日运营简报与周报月报导出'],
   calendar: ['时间日历', '维护节假日与调休，查看工作时段、时段切换与未来 14 天时间标签'],
   settings: ['系统设置', '平台共性配置：工作时间、告警通知、备份恢复、数据清理、操作留痕与系统信息'],
 };
@@ -184,7 +184,7 @@ const App = {
       else hashInitialized = true;
       window.scrollTo({ top: 0, behavior: 'instant' });
       const pageMeta = PAGE_META[name] || PAGE_META.dashboard;
-      document.title = `${pageMeta[0]} · 模型健康管理系统`;
+      document.title = `${pageMeta[0]} · 模型运营组件`;
     }
 
     function tick() {
@@ -310,14 +310,15 @@ const App = {
     }
     function incidentRecordItem(inc) {
       const who = inc.target_name ? ` · ${inc.target_name}` : '';
+      const route = inc.source === 'dial' ? 'dial-alerts' : 'monitor-alerts';
       return {
         id: `rec:incident:${inc.id}`,
         group: '异常记录',
         label: `${inc.title || '异常记录'}${who}`,
         keywords: `${inc.id} ${inc.summary || ''} ${inc.kind || ''} ${inc.status || ''}`,
         hint: `${recordStatusLabel(inc.status)} · #${shortRecordId(inc.id)}`,
-        icon: NAV.find((n) => n.key === 'incidents').icon,
-        run: () => go('incidents', { id: inc.id }),
+        icon: NAV.find((n) => n.key === route).icon,
+        run: () => go(route, { id: inc.id }),
       };
     }
     async function searchRecords(raw) {
@@ -416,10 +417,8 @@ const App = {
         { id: 'act:stress', group: '操作', label: '新建压测任务', keywords: '压测 并发 容量', hint: '压测与任务组', run: () => go('stress') },
         { id: 'act:group', group: '操作', label: '新建任务组（参数矩阵）', keywords: '任务组 矩阵 最佳并发', hint: '压测与任务组', run: () => go('stress', { tab: 'group' }) },
         { id: 'act:monitor', group: '操作', label: '查看健康监测与异常事件', keywords: '健康 监测 异常 事件', hint: '健康监测', run: () => go('monitor') },
-        { id: 'act:dial-alerts', group: '操作', label: '查看拨测告警', keywords: '拨测 告警 SLO 确认 静默', hint: '拨测告警', run: () => go('dial-alerts') },
-        { id: 'act:monitor-alerts', group: '操作', label: '查看监测告警', keywords: '监测 告警 离线 阈值 确认 静默', hint: '监测告警', run: () => go('monitor-alerts') },
-        { id: 'act:incidents', group: '操作', label: '打开告警中心（全部来源）', keywords: '异常 处置 确认 解决 忽略 误报 静默 告警中心', hint: '全部告警', run: () => go('incidents') },
-        { id: 'act:incidents-open', group: '操作', label: '处理待处理告警', keywords: '待处理 异常 队列 告警', hint: '状态=待处理', run: () => go('incidents', { status: 'open' }) },
+        { id: 'act:dial-alerts', group: '操作', label: '查看拨测告警', keywords: '拨测 告警 SLO 异常 处置 待处理 确认 静默', hint: '拨测告警', run: () => go('dial-alerts') },
+        { id: 'act:monitor-alerts', group: '操作', label: '查看监测告警', keywords: '监测 告警 离线 阈值 异常 处置 待处理 确认 静默', hint: '监测告警', run: () => go('monitor-alerts') },
         { id: 'act:reports', group: '操作', label: '打开压测总览与报告', keywords: '报告 导出 压测', hint: '压测总览', run: () => go('reports') },
         { id: 'act:compare', group: '操作', label: '压测对比分析', keywords: '对比 分析 归因 配置差异 压测', hint: '压测对比', run: () => go('stress-compare') },
         { id: 'act:operations', group: '操作', label: '打开运营报告', keywords: '运营 报告 SLA 可用性 容量 周报', hint: '运营报告', run: () => go('operations') },
@@ -520,7 +519,7 @@ const App = {
           <svg viewBox="0 0 24 24" fill="none"><path d="M4 17 L9 10 L13 13 L20 5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="17" r="1.8" fill="#a7f3d0"/></svg>
         </div>
         <div>
-          <div class="brand-title">模型健康管理系统</div>
+          <div class="brand-title">模型运营组件</div>
           <div class="brand-sub">LLM OPS WORKBENCH</div>
         </div>
       </div>
