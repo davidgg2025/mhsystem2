@@ -184,8 +184,8 @@ class NotifyService:
             return {"ok": False, "error": "渠道不存在"}
         result = await self._deliver(
             target,
-            "mhsystem 测试通知",
-            "这是一条来自 mhsystem 的测试消息。收到即表示渠道配置正确。",
+            "模型运营组件 测试通知",
+            "这是一条来自模型运营组件的测试消息。收到即表示渠道配置正确。",
             "test",
         )
         return result
@@ -203,7 +203,7 @@ class NotifyService:
         status = str(incident.get("status") or "")
         incident_id = str(incident.get("id") or "")
         text = (
-            f"[mhsystem/{action}] {title}\n"
+            f"[模型运营组件/{action}] {title}\n"
             f"目标：{target}\n级别：{severity}　状态：{status}\n"
             f"异常编号：{incident_id[:8]}\n时间：{now_iso()}"
         )

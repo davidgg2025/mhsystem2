@@ -184,7 +184,7 @@ const App = {
       else hashInitialized = true;
       window.scrollTo({ top: 0, behavior: 'instant' });
       const pageMeta = PAGE_META[name] || PAGE_META.dashboard;
-      document.title = `${pageMeta[0]} · 模型健康管理系统`;
+      document.title = `${pageMeta[0]} · 模型运营组件`;
     }
 
     function tick() {
@@ -520,7 +520,7 @@ const App = {
           <svg viewBox="0 0 24 24" fill="none"><path d="M4 17 L9 10 L13 13 L20 5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="17" r="1.8" fill="#a7f3d0"/></svg>
         </div>
         <div>
-          <div class="brand-title">模型健康管理系统</div>
+          <div class="brand-title">模型运营组件</div>
           <div class="brand-sub">LLM OPS WORKBENCH</div>
         </div>
       </div>

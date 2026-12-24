@@ -35,7 +35,7 @@ def render_operations_csv(data: dict) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     title = _title(data)
-    writer.writerow(["mhsystem 运营" + title])
+    writer.writerow(["模型运营组件 运营" + title])
     writer.writerow(["生成时间", data.get("generated_at") or now_iso()])
     writer.writerow(["统计天数", data.get("days")])
     scope = data.get("scope") or {}
@@ -105,7 +105,7 @@ def render_operations_html(data: dict) -> str:
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mhsystem 运营{title}</title>
+<title>模型运营组件 运营{title}</title>
 <style>
   body{{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1e293b;background:#f8fafc;margin:0;padding:32px;line-height:1.6}}
   .wrap{{max-width:960px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px}}
@@ -119,7 +119,7 @@ def render_operations_html(data: dict) -> str:
   .note{{background:#f8fafc;border-left:3px solid #cbd5e1;padding:10px 14px;font-size:12px;color:#475569;margin:8px 0}}
   .muted{{color:#94a3b8}} .foot{{margin-top:32px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:12px}}
 </style></head><body><div class="wrap">
-<h1>mhsystem 运营{title}</h1>
+<h1>模型运营组件 运营{title}</h1>
 <div class="meta">统计范围：{html.escape(scope_text)} · 近 {days} 天 · 生成于 {html.escape(str(data.get('generated_at') or now_iso()))}</div>
 
 <h2>关键指标</h2>
@@ -144,5 +144,5 @@ def render_operations_html(data: dict) -> str:
 <div class="note">容量：{note(capacity.get('note'))}</div>
 <div class="note">数据质量：{note(quality.get('note'))}</div>
 
-<div class="foot">本报告由本机 mhsystem 生成，数据保存在本地。「—」代表样本不足或无数据，不代表 0。</div>
+<div class="foot">本报告由本机模型运营组件生成，数据保存在本地。「—」代表样本不足或无数据，不代表 0。</div>
 </div></body></html>"""

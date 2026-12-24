@@ -289,7 +289,7 @@ def main() -> int:
         tests = CHECKS_FULL if args.full else CHECKS_FAST
     label = "（轻量自检）" if args.quick else ("（全检）" if args.full else "（快检）")
     print(BAR)
-    print("  mhsystem 项目体检" + label)
+    print("  模型运营组件 · 项目体检" + label)
     print(f"  时间：{time.strftime('%Y-%m-%d %H:%M:%S')}")
     print(BAR)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 停止模型健康管理系统
+# 停止模型运营组件
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -338,7 +338,7 @@ footer {{ margin-top: 40px; color: #94a3b8; font-size: 12px; border-top: 1px sol
 </style></head>
 <body><div class="page">
 <h1>{html.escape(title)}</h1>
-<div class="sub">大模型拨测与健康监测平台 · 离线报告 · 状态：{html.escape(str(status))}</div>
+<div class="sub">模型运营组件 · 离线报告 · 状态：{html.escape(str(status))}</div>
 <h2>任务信息</h2>
 <table class="kv">{meta}</table>
 <h2>指标汇总</h2>

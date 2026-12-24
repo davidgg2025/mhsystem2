@@ -176,7 +176,7 @@ export const HomeView = {
   },
   template: `
   <div class="fade-in home-page">
-    <PageHead title="工作台" desc="模型健康管理系统：拨测、压测、监测三条链路相互独立，各自拥有总览、告警与历史查询。">
+    <PageHead title="工作台" desc="模型运营组件：拨测、压测、监测三条链路相互独立，各自拥有总览、告警与历史查询。">
       <template #actions>
         <button class="btn" @click="go('#/targets')">管理模型目标</button>
         <button class="btn btn-primary" @click="go('#/dial-management')">发起拨测</button>

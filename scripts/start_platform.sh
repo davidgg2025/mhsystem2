@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 启动模型健康管理系统（单进程单 worker，仅监听回环地址）
+# 启动模型运营组件（单进程单 worker，仅监听回环地址）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

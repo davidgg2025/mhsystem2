@@ -209,7 +209,7 @@ def drill() -> dict:
 
 def print_report(r: dict) -> None:
     print("=" * 62)
-    print("  mhsystem 升级演练报告")
+    print("  模型运营组件 · 升级演练报告")
     print(f"  时间：{r['generated_at']}")
     print(f"  路径：v{r['from_version']}（无版本标记的旧库） → v{r['to_version']}")
     print("  范围：临时目录，不触碰真实 data/")
