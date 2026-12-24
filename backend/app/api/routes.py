@@ -772,26 +772,6 @@ async def monitor_status(request: Request):
     return _st(request).monitor.status()
 
 
-@router.put("/monitor/config")
-async def monitor_config(request: Request, payload: dict = Body(...)):
-    st = _st(request)
-    allowed = {
-        "monitoring_interval_sec",
-        "monitor_inference_probe_sec",
-        "monitor_learning_samples",
-        "monitor_active_start",
-        "monitor_active_end",
-        "monitor_auto_start",
-        "monitor_targets",
-    }
-    patch = {k: v for k, v in payload.items() if k in allowed}
-    if not patch:
-        raise bad_request("没有可更新的监测配置项", "INVALID_SETTINGS")
-    await st.settings.update(patch)
-    await st.monitor.refresh_config()
-    return st.monitor.status()
-
-
 @router.post("/monitor/start")
 async def monitor_start(request: Request, payload: dict = Body(default={})):
     target_ids = payload.get("target_ids")
