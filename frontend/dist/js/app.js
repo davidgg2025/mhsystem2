@@ -184,7 +184,7 @@ const App = {
       else hashInitialized = true;
       window.scrollTo({ top: 0, behavior: 'instant' });
       const pageMeta = PAGE_META[name] || PAGE_META.dashboard;
-      document.title = `${pageMeta[0]} · 模型健康管理系统`;
+      document.title = `${pageMeta[0]} · 模型运营组件`;
     }
 
     function tick() {
@@ -272,7 +272,7 @@ const App = {
 
     // ---------------- 命令面板 ----------------
     // 记录检索：输入 ≥2 个字符时按名称/编号检索拨测记录、压测任务与异常，
-    // 选中后复用各页面已有深链（#/history?open=、#/reports?open=、#/incidents?id=）
+    // 选中后复用各页面已有深链（#/history?open=、#/reports?open=、模块告警页 ?id=）
     const RECORD_STATUS_EXTRA = {
       finished: '已完成', stopped: '已停止', queued: '排队中', circuit_open: '已熔断',
       open: '待处理', acknowledged: '已确认', in_progress: '处理中',
@@ -310,14 +310,15 @@ const App = {
     }
     function incidentRecordItem(inc) {
       const who = inc.target_name ? ` · ${inc.target_name}` : '';
+      const route = inc.source === 'dial' ? 'dial-alerts' : 'monitor-alerts';
       return {
         id: `rec:incident:${inc.id}`,
         group: '异常记录',
         label: `${inc.title || '异常记录'}${who}`,
         keywords: `${inc.id} ${inc.summary || ''} ${inc.kind || ''} ${inc.status || ''}`,
         hint: `${recordStatusLabel(inc.status)} · #${shortRecordId(inc.id)}`,
-        icon: NAV.find((n) => n.key === 'incidents').icon,
-        run: () => go('incidents', { id: inc.id }),
+        icon: (NAV.find((n) => n.key === route) || {}).icon,
+        run: () => go(route, { id: inc.id }),
       };
     }
     async function searchRecords(raw) {
@@ -416,10 +417,8 @@ const App = {
         { id: 'act:stress', group: '操作', label: '新建压测任务', keywords: '压测 并发 容量', hint: '压测与任务组', run: () => go('stress') },
         { id: 'act:group', group: '操作', label: '新建任务组（参数矩阵）', keywords: '任务组 矩阵 最佳并发', hint: '压测与任务组', run: () => go('stress', { tab: 'group' }) },
         { id: 'act:monitor', group: '操作', label: '查看健康监测与异常事件', keywords: '健康 监测 异常 事件', hint: '健康监测', run: () => go('monitor') },
-        { id: 'act:dial-alerts', group: '操作', label: '查看拨测告警', keywords: '拨测 告警 SLO 确认 静默', hint: '拨测告警', run: () => go('dial-alerts') },
-        { id: 'act:monitor-alerts', group: '操作', label: '查看监测告警', keywords: '监测 告警 离线 阈值 确认 静默', hint: '监测告警', run: () => go('monitor-alerts') },
-        { id: 'act:incidents', group: '操作', label: '打开告警中心（全部来源）', keywords: '异常 处置 确认 解决 忽略 误报 静默 告警中心', hint: '全部告警', run: () => go('incidents') },
-        { id: 'act:incidents-open', group: '操作', label: '处理待处理告警', keywords: '待处理 异常 队列 告警', hint: '状态=待处理', run: () => go('incidents', { status: 'open' }) },
+        { id: 'act:dial-alerts', group: '操作', label: '查看拨测告警', keywords: '拨测 告警 异常 处置 待处理 SLO 确认 静默', hint: '拨测告警', run: () => go('dial-alerts') },
+        { id: 'act:monitor-alerts', group: '操作', label: '查看监测告警', keywords: '监测 告警 异常 处置 待处理 离线 阈值 确认 静默', hint: '监测告警', run: () => go('monitor-alerts') },
         { id: 'act:reports', group: '操作', label: '打开压测总览与报告', keywords: '报告 导出 压测', hint: '压测总览', run: () => go('reports') },
         { id: 'act:compare', group: '操作', label: '压测对比分析', keywords: '对比 分析 归因 配置差异 压测', hint: '压测对比', run: () => go('stress-compare') },
         { id: 'act:operations', group: '操作', label: '打开运营报告', keywords: '运营 报告 SLA 可用性 容量 周报', hint: '运营报告', run: () => go('operations') },
@@ -520,7 +519,7 @@ const App = {
           <svg viewBox="0 0 24 24" fill="none"><path d="M4 17 L9 10 L13 13 L20 5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="17" r="1.8" fill="#a7f3d0"/></svg>
         </div>
         <div>
-          <div class="brand-title">模型健康管理系统</div>
+          <div class="brand-title">模型运营组件</div>
           <div class="brand-sub">LLM OPS WORKBENCH</div>
         </div>
       </div>

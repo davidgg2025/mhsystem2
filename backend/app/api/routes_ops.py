@@ -235,6 +235,15 @@ async def report_model_versions(
     )
 
 
+@router.post("/reports/operations/brief")
+async def operations_brief(request: Request, payload: dict | None = Body(None)):
+    """生成当天运营简报（HTML + CSV 归档）；可选推送到现有 Webhook 渠道。"""
+    push = True if not isinstance(payload, dict) else bool(payload.get("push", True))
+    from ..services.daily_brief import generate_brief
+
+    return await generate_brief(_st(request), push=push, days=1)
+
+
 @router.get("/reports/operations/export")
 async def operations_report_export(
     request: Request,

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   模型健康管理系统 · LLM Ops Workbench
+   模型运营组件 · LLM Ops Workbench
    设计语言：精密仪表工作台（Midnight Instrument · 精修版）
    - 深午夜蓝侧栏 + 冷灰蓝画布 + 钴蓝 / 青绿双色信号
    - 严格的 8pt 间距节奏、克制的圆角与双层阴影、等宽数字（tabular-nums）
@@ -2048,7 +2048,57 @@ select.input {
 @media (max-width: 980px) {
   .compare-flow { grid-template-columns: minmax(0, 1fr); }
 }
+/* ---------- 工作台：今日运营待办 ---------- */
+.home-todo-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.home-todo-stat {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); text-align: left; cursor: pointer;
+  transition: border-color .14s var(--ease), background .14s var(--ease);
+}
+.home-todo-stat:hover { border-color: var(--border-strong); background: var(--surface-soft); }
+.home-todo-stat-static { cursor: default; }
+.home-todo-stat-static:hover { border-color: var(--border); background: var(--surface); }
+.home-todo-stat-value { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--ink); }
+.home-todo-stat-value-sm { font-size: 14px; line-height: 1.7; }
+.home-todo-stat-label { font-size: 12px; color: var(--muted); }
+.home-todo-stat.is-bad { border-color: color-mix(in srgb, var(--st-bad) 28%, var(--border)); background: var(--st-bad-bg); }
+.home-todo-stat.is-bad .home-todo-stat-value { color: var(--st-bad); }
+.home-todo-stat.is-warn { border-color: color-mix(in srgb, var(--st-warn) 30%, var(--border)); background: var(--st-warn-bg); }
+.home-todo-stat.is-warn .home-todo-stat-value { color: var(--st-warn); }
+.home-todo-stat.is-ok .home-todo-stat-value { color: var(--st-ok); }
+.home-todo-list { display: flex; flex-direction: column; gap: 6px; }
+.home-todo-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+  border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--surface);
+  text-align: left; cursor: pointer; transition: border-color .14s var(--ease), background .14s var(--ease);
+}
+.home-todo-item:hover { border-color: var(--border-strong); background: var(--surface-soft); }
+.home-todo-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; background: var(--st-off); }
+.home-todo-dot.is-bad { background: var(--st-bad); }
+.home-todo-dot.is-warn { background: var(--st-warn); }
+.home-todo-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.home-todo-title { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo-desc { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo-time { font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.home-todo-arrow { color: var(--muted-2); font-size: 13px; }
+.home-todo-empty { padding: 18px 12px; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface-soft); }
+.home-todo-empty-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.home-todo-empty-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.home-todo-foot { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-soft); line-height: 1.6; }
+.home-todo-foot-sep { margin: 0 5px; color: var(--muted-2); }
+.brief-text {
+  margin: 0; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+  background: var(--surface-soft); color: var(--text); font-family: var(--font);
+  font-size: 13px; line-height: 1.8; white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .home-todo-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 620px) {
   .monitor-target-grid { grid-template-columns: minmax(0, 1fr); }
   .compare-search { max-width: none; width: 100%; }
+  .home-todo-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-todo-time { display: none; }
 }

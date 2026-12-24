@@ -108,7 +108,7 @@ export function deriveNotifications(data) {
       silenced: !!silencedLabel,
       silencedLabel: silencedLabel || '',
       time: inc.last_seen_at || inc.updated_at || inc.created_at || null,
-      route: 'incidents',
+      route: inc.source === 'dial' ? 'dial-alerts' : 'monitor-alerts',
       query: { id: inc.id, status: 'open' },
     });
   });

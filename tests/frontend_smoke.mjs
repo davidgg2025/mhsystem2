@@ -1083,40 +1083,12 @@ async function browserChecks() {
     if (consoleErrors.length) record('报告深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('报告深链无控制台错误', true);
 
-    // 报告对比深链：对比中的任务编号写回地址栏，关闭后移除
+    // 报告旧对比深链兼容：统一跳转到独立的压测对比页（报告页不再内嵌对比弹窗）
     await evaluate(`window.location.hash = '#/reports?compare=S1,S2'`);
-    const cmpOpen = await waitFor(`(() => { const m = document.querySelector('.modal'); return !!m && m.innerText.includes('历史任务对比'); })()`, 12000);
-    record('报告对比深链还原对比弹窗', cmpOpen);
-    const cmpHash = await evaluate('window.location.hash');
-    record('对比弹窗地址栏保留 compare', cmpHash.includes('compare=S1'), `hash=${cmpHash}`);
-    // 对比结论与差异归因：弹窗顶部显示结论，关键差异表把配置差异与指标差异对齐
-    const verdictOk = await waitFor(`(() => {
-      const m = document.querySelector('.modal');
-      if (!m) return false;
-      const t = m.innerText;
-      return t.includes('对比结论') && t.includes('关键差异与归因')
-        && t.includes('关键差异与配置不同有关') && t.includes('可能由配置差异解释：并发')
-        && t.includes('与配置差异相关') && t.includes('180')
-        && t.includes('相对差异 ≥ 5%（QPS/吞吐/三项 P95）、成功率 ≥ 0.5 个百分点、命中率 ≥ 1 个百分点');
-    })()`, 10000);
-    const verdictDebug = verdictOk ? '' : await evaluate(`(() => { const m = document.querySelector('.modal'); return m ? m.innerText.replace(/\\n/g, ' | ').slice(0, 300) : 'no-modal'; })()`);
-    record('对比弹窗渲染结论与归因表', verdictOk, verdictDebug);
-    // 对比弹窗导出 CSV：按弹窗内任务顺序带上全部编号
-    requests.length = 0;
-    await evaluate(`(async () => {
-      const b = [...document.querySelectorAll('.modal button')].find((x) => (x.innerText || '').trim() === '导出对比 CSV');
-      if (b) b.click();
-      await new Promise((r) => setTimeout(r, 1200));
-    })()`);
-    const cmpCsvReq = requests.filter((u) => String(u).includes('/api/stress/compare.csv'));
-    record('对比弹窗导出带上全部任务编号',
-      cmpCsvReq.length > 0 && (String(cmpCsvReq[0]).includes('ids=S1%2CS2') || String(cmpCsvReq[0]).includes('ids=S1,S2')),
-      cmpCsvReq[0] || 'no-request');
-    const cmpToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
-    record('对比导出给出落地提示', String(cmpToast).includes('stress-compare'), cmpToast);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    const cmpClosed = await waitFor(`!document.querySelector('.modal-mask') && !window.location.hash.includes('compare=')`, 6000);
-    record('关闭对比弹窗后地址栏移除 compare', cmpClosed, `hash=${await evaluate('window.location.hash')}`);
+    const cmpRedirect = await waitFor(`window.location.hash.includes('#/stress-compare') && window.location.hash.includes('S1') && window.location.hash.includes('S2')`, 12000);
+    record('报告旧对比深链跳转到独立压测对比页', cmpRedirect, `hash=${await evaluate('window.location.hash')}`);
+    const cmpPageReady = await waitFor(`document.body.innerText.includes('对比结论') && document.body.innerText.includes('关键差异与归因')`, 12000);
+    record('压测对比页渲染结论与归因表', cmpPageReady);
 
     // 命令面板按记录检索：输入关键字命中异常，回车直达异常深链并打开详情
     consoleErrors = [];
@@ -1153,7 +1125,7 @@ async function browserChecks() {
     const recFirst = await evaluate(`(() => { const it = document.querySelector('.cmdk-item'); return it ? it.innerText : ''; })()`);
     record('记录检索结果排在操作之前', /TTFT|异常/.test(recFirst), `首项=${recFirst}`);
     await evaluate(`(() => { const input = document.querySelector('.cmdk-input'); if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
-    const recJumped = await waitFor(`window.location.hash.includes('/incidents?id=INC-1')`, 6000);
+    const recJumped = await waitFor(`window.location.hash.includes('/monitor-alerts?id=INC-1')`, 6000);
     record('记录检索回车跳转异常深链', recJumped, `hash=${await evaluate('window.location.hash')}`);
     const recDrawer = await waitFor(`(() => { const d = document.querySelector('.drawer'); return !!d && d.innerText.includes('TTFT P95 持续高于基线'); })()`, 12000);
     record('记录检索跳转后打开异常详情', recDrawer);
@@ -1163,11 +1135,11 @@ async function browserChecks() {
     await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))`);
     await waitFor(`!!document.querySelector('.cmdk-input')`, 6000);
     const recentIncident = await evaluate(`(() => { const it = document.querySelector('.cmdk-item'); return it ? it.innerText : ''; })()`);
-    record('最近访问置顶最新记录深链', /告警中心/.test(recentIncident) && /INC-1/.test(recentIncident), `首项=${recentIncident}`);
+    record('最近访问置顶最新记录深链', /监测告警/.test(recentIncident) && /INC-1/.test(recentIncident), `首项=${recentIncident}`);
     await evaluate(`(() => { const input = document.querySelector('.cmdk-input'); if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
     const recentClosed = await waitFor(`!document.querySelector('.cmdk-input')`, 6000);
     const recentHash = await evaluate('window.location.hash');
-    record('最近访问回车关闭面板并停留当前记录', recentClosed && recentHash.includes('/incidents?id=INC-1'), `hash=${recentHash}`);
+    record('最近访问回车关闭面板并停留当前记录', recentClosed && recentHash.includes('/monitor-alerts?id=INC-1'), `hash=${recentHash}`);
     if (consoleErrors.length) record('命令面板记录检索无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('命令面板记录检索无控制台错误', true);
 
@@ -1291,10 +1263,8 @@ async function browserChecks() {
     record('同配置对比自动带上两个任务', similarCmp.length > 0 && String(similarCmp[0]).includes('ids=S1,S2'), similarCmp[0] || 'no-request');
     const peerToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
     record('同配置对比提示匹配结果', String(peerToast).includes('已匹配同配置任务：压测-02'), peerToast);
-    const peerModal = await waitFor(`(() => { const m = document.querySelector('.modal'); return !!m && m.innerText.includes('任务-S1') && m.innerText.includes('任务-S2'); })()`, 8000);
-    record('同配置对比自动打开对比弹窗', peerModal);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await sleep(300);
+    const peerPage = await waitFor(`window.location.hash.includes('#/stress-compare') && document.body.innerText.includes('任务-S1') && document.body.innerText.includes('任务-S2')`, 10000);
+    record('同配置对比跳转到独立压测对比页', peerPage, `hash=${await evaluate('window.location.hash')}`);
     if (consoleErrors.length) record('同配置对比无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('同配置对比无控制台错误', true);
 
@@ -1310,7 +1280,7 @@ async function browserChecks() {
       await new Promise((r) => setTimeout(r, 900));
       return window.location.hash;
     })()`);
-    record('监测事件可跳到对应异常处置单', typeof jumpInc === 'string' && jumpInc.includes('/incidents?id=INC-1'), `hash=${jumpInc}`);
+    record('监测事件可跳到对应异常处置单', typeof jumpInc === 'string' && jumpInc.includes('/monitor-alerts?id=INC-1'), `hash=${jumpInc}`);
     const incDrawer = await waitFor(`(() => { const d = document.querySelector('.drawer'); return !!d && d.innerText.includes('TTFT P95 持续高于基线'); })()`, 12000);
     record('事件跳转后打开异常详情抽屉', incDrawer);
     const snapshot = await waitFor(`(() => {

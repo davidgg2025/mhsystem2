@@ -39,6 +39,8 @@ export const OperationsView = {
     const settings = ref(null);
     const operations = ref(null);
     const versionCompare = ref(null);
+    const briefBusy = ref(false);
+    const briefResult = ref(null);
 
     async function load(silent = false) {
       if (!silent) loading.value = true;
@@ -272,11 +274,25 @@ export const OperationsView = {
         toast(errorText(e), 'error');
       }
     }
+    async function generateBrief() {
+      if (briefBusy.value) return;
+      briefBusy.value = true;
+      try {
+        const res = await api.post('/api/reports/operations/brief', { push: true });
+        briefResult.value = res;
+        const pushed = res.pushed ? `，已推送 ${res.delivered || 0}/${res.pushed} 个渠道` : '';
+        toast(`今日简报已归档：${(res.files || []).join('、')}${pushed}`);
+      } catch (e) {
+        toast(errorText(e), 'error');
+      } finally {
+        briefBusy.value = false;
+      }
+    }
 
     onMounted(() => load());
 
     return {
-      loading, refreshing, error, load, go, exportReport,
+      loading, refreshing, error, load, go, exportReport, generateBrief, briefBusy, briefResult,
       availability, availabilityRows, incidentTrendTotal, incidentTrendOption,
       capacityRows, capacityAvgPerGpu, opsSummary, slaRows,
       versionRows, versionMeta, versionDeltas,
@@ -285,8 +301,9 @@ export const OperationsView = {
   },
   template: `
   <div class="fade-in">
-    <PageHead title="运营报告" desc="面向业务负责人的只读汇总：SLA、可用性、异常趋势、容量摘要与模型版本对比；指标口径随页展示，缺失不按 0 处理。">
+    <PageHead title="运营报告" desc="面向模型运营项目组的日常汇总：SLA、可用性、异常趋势、容量摘要、模型版本对比与每日运营简报；指标口径随页展示，缺失不按 0 处理。">
       <template #actions>
+        <button class="btn" @click="generateBrief" :disabled="briefBusy"><span v-if="briefBusy" class="spinner"></span>生成今日简报</button>
         <button class="btn" @click="load(true)" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
       </template>
     </PageHead>
@@ -332,6 +349,12 @@ export const OperationsView = {
             :sub="opsSummary.kvHeadroom === null ? '暂无监测样本' : (opsSummary.idleOnly ? '仅空载样本，仅供参考' : '取最紧张目标')" />
         </div>
         <div class="small muted">{{ opsSummary.note }}</div>
+      </div>
+
+      <div class="card card-pad mb16" v-if="briefResult">
+        <SectionHead title="今日运营简报"
+          :desc="'已归档：' + (briefResult.files || []).join('、') + (briefResult.pushed ? (' · 已推送 ' + (briefResult.delivered || 0) + '/' + briefResult.pushed + ' 个渠道') : ' · 未配置或未订阅 Webhook 渠道')" />
+        <pre class="brief-text">{{ briefResult.text }}</pre>
       </div>
 
       <div class="grid g2 mb12" style="align-items:start">

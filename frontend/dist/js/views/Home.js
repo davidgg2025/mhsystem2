@@ -1,7 +1,7 @@
 const { ref, computed, onMounted } = window.Vue;
 import { api } from '../api.js';
 import { Kpi, PageHead, SectionHead } from '../ui.js';
-import { fmtTime } from '../utils.js';
+import { fmtTime, fmtDateTime } from '../utils.js';
 
 const MODULES = [
   {
@@ -52,10 +52,22 @@ const QUICK_LINKS = [
   { label: '系统设置', desc: '平台共性配置：通知、备份与清理', hash: '#/settings' },
 ];
 
+const ACTIVE_INCIDENT_STATUSES = ['open', 'acknowledged', 'in_progress'];
+const FAILED_STRESS_STATUSES = ['failed', 'circuit_open', 'interrupted'];
+
 function asList(res) {
   if (Array.isArray(res)) return res;
   if (res && Array.isArray(res.items)) return res.items;
   return [];
+}
+
+function totalOf(res, list) {
+  return (res && typeof res.total === 'number') ? res.total : list.length;
+}
+
+function incidentHash(inc) {
+  const base = inc && inc.source === 'dial' ? '#/dial-alerts' : '#/monitor-alerts';
+  return `${base}?id=${encodeURIComponent(inc.id)}`;
 }
 
 export const HomeView = {
@@ -65,37 +77,64 @@ export const HomeView = {
     const data = ref({
       targets: [],
       monitor: [],
-      incidentsTotal: 0,
+      monitorStatus: null,
+      incidents: [],
+      incidentsOpenTotal: 0,
+      pendingIncidents: [],
       dialsTotal: 0,
       lastDial: null,
+      failedDials: [],
       stressTotal: 0,
       lastStress: null,
+      stressTasks: [],
+      lastOpsReport: null,
       openEvents: 0,
     });
 
     async function load() {
       loading.value = true;
       // 各模块接口互不依赖：任一失败只降级对应数字，不影响整页
-      const [t, mo, inc, dials, stress] = await Promise.allSettled([
+      const results = await Promise.allSettled([
         api.get('/api/targets'),
         api.get('/api/monitor/overview'),
+        api.get('/api/monitor/status'),
+        api.get('/api/incidents?limit=30'),
         api.get('/api/incidents?status=open&limit=1'),
         api.get('/api/dials?limit=1&view=summary'),
-        api.get('/api/stress/tasks?limit=1'),
+        api.get('/api/dials?limit=5&status=failed&view=summary'),
+        api.get('/api/stress/tasks?limit=10'),
+        api.get('/api/reports?limit=30'),
       ]);
-      const targets = t.status === 'fulfilled' ? asList(t.value) : [];
-      const monitor = mo.status === 'fulfilled' ? asList(mo.value) : [];
-      const incRes = inc.status === 'fulfilled' ? inc.value : null;
-      const dialRes = dials.status === 'fulfilled' ? dials.value : null;
-      const stressRes = stress.status === 'fulfilled' ? stress.value : null;
+      const val = (i) => (results[i].status === 'fulfilled' ? results[i].value : null);
+      const targets = asList(val(0));
+      const monitor = asList(val(1));
+      const monitorStatus = val(2);
+      const incRes = val(3);
+      const openRes = val(4);
+      const dialRes = val(5);
+      const failedRes = val(6);
+      const stressRes = val(7);
+      const reportsRes = val(8);
+      const incidents = asList(incRes);
+      const pendingIncidents = incidents.filter((inc) => ACTIVE_INCIDENT_STATUSES.includes(inc.status));
+      const failedDials = asList(failedRes);
+      const stressTasks = asList(stressRes);
+      const reportItems = asList(reportsRes);
+      const lastOpsReport = reportItems.find((item) => /^mh-ops-/.test(String(item.name || ''))) || null;
       data.value = {
         targets,
         monitor,
-        incidentsTotal: (incRes && typeof incRes.total === 'number') ? incRes.total : asList(incRes).length,
-        dialsTotal: (dialRes && typeof dialRes.total === 'number') ? dialRes.total : asList(dialRes).length,
-        lastDial: dialRes ? asList(dialRes)[0] || null : null,
-        stressTotal: (stressRes && typeof stressRes.total === 'number') ? stressRes.total : asList(stressRes).length,
-        lastStress: stressRes ? asList(stressRes)[0] || null : null,
+        monitorStatus,
+        incidents,
+        incidentsOpenTotal: totalOf(openRes, pendingIncidents),
+        pendingIncidents,
+        dialsTotal: totalOf(dialRes, []),
+        lastDial: asList(dialRes)[0] || null,
+        failedDials,
+        stressTotal: totalOf(stressRes, stressTasks),
+        lastStress: asList(stressRes)[0] || null,
+        stressTasks,
+        lastOpsReport,
         openEvents: monitor.reduce((acc, item) => acc + ((item.open_events || []).length), 0),
       };
       loading.value = false;
@@ -110,7 +149,9 @@ export const HomeView = {
       const abnormal = targets.filter((t) => t.latest_dial && ['failed', 'partial'].includes(t.latest_dial.status)).length;
       const monitored = d.monitor.filter((m) => m.monitoring).length;
       const healthy = d.monitor.filter((m) => m.monitoring && ['healthy', 'ok'].includes(m.status)).length;
-      const degraded = d.monitor.filter((m) => m.monitoring && ['degraded', 'warn', 'abnormal', 'unhealthy'].includes(m.status)).length;
+      const degraded = d.monitor.filter((m) => m.monitoring && ['degraded', 'warn', 'abnormal', 'unhealthy', 'offline'].includes(m.status)).length;
+      const monitorRunning = !!(d.monitorStatus && d.monitorStatus.running);
+      const runningStress = d.stressTasks.filter((t) => ['running', 'queued'].includes(t.status)).length;
       return {
         targets: targets.length,
         probed,
@@ -118,11 +159,87 @@ export const HomeView = {
         monitored,
         healthy,
         degraded,
+        monitorRunning,
+        runningStress,
         openEvents: d.openEvents,
-        openIncidents: d.incidentsTotal,
+        openIncidents: d.pendingIncidents.length || d.incidentsOpenTotal,
         dialsTotal: d.dialsTotal,
         stressTotal: d.stressTotal,
       };
+    });
+
+    const monitorAlertCount = computed(() => data.value.pendingIncidents.filter((inc) => inc.source !== 'dial').length);
+    const dialAlertCount = computed(() => data.value.pendingIncidents.filter((inc) => inc.source === 'dial').length);
+    const alertHash = computed(() => {
+      if (monitorAlertCount.value > 0 || dialAlertCount.value === 0) return '#/monitor-alerts?status=open';
+      return '#/dial-alerts?status=open';
+    });
+
+    const todoItems = computed(() => {
+      const d = data.value;
+      const items = [];
+      // 待处置异常（来源到各自模块告警页）
+      d.pendingIncidents.slice(0, 5).forEach((inc) => {
+        const sev = String(inc.severity || '').toLowerCase();
+        const sourceLabel = inc.source === 'dial' ? '拨测告警' : '监测告警';
+        const when = inc.last_seen_at || inc.updated_at || inc.created_at || '';
+        items.push({
+          key: `inc:${inc.id}`,
+          tone: sev === 'critical' || sev === 'high' ? 'bad' : 'warn',
+          title: `待处置异常 · ${inc.title || inc.summary || inc.kind || inc.id}`,
+          desc: `${inc.target_name || '未知目标'} · ${sourceLabel}${inc.status === 'in_progress' ? ' · 处理中' : ''}`,
+          time: when ? fmtTime(when) : '',
+          hash: incidentHash(inc),
+        });
+      });
+      // 监测异常/亚健康目标
+      d.monitor
+        .filter((m) => m.monitoring && ['degraded', 'warn', 'abnormal', 'unhealthy', 'offline'].includes(m.status))
+        .slice(0, 3)
+        .forEach((m) => {
+          const bad = ['abnormal', 'unhealthy', 'offline'].includes(m.status);
+          const sample = m.latest_sample || {};
+          items.push({
+            key: `mon:${m.target_id}`,
+            tone: bad ? 'bad' : 'warn',
+            title: `监测${m.status_label || m.status} · ${m.target_name || m.target_id}`,
+            desc: `健康分 ${m.score == null ? '—' : Math.round(m.score)} · 开放事件 ${(m.open_events || []).length} 条`,
+            time: fmtTime(sample.sampled_at || sample.ts || ''),
+            hash: '#/monitor?target=' + encodeURIComponent(m.target_id),
+          });
+        });
+      // 最近失败拨测
+      d.failedDials.slice(0, 3).forEach((row) => {
+        items.push({
+          key: `dial:${row.id}`,
+          tone: 'bad',
+          title: `拨测失败 · ${row.target_name || row.target_id || '目标'}`,
+          desc: String(row.error_message || row.error_category || '拨测未成功，请查看错误详情'),
+          time: fmtTime(row.created_at || ''),
+          hash: '#/history?open=' + encodeURIComponent(row.id),
+        });
+      });
+      // 最近失败/熔断压测
+      d.stressTasks
+        .filter((t) => FAILED_STRESS_STATUSES.includes(t.status))
+        .slice(0, 3)
+        .forEach((task) => {
+          items.push({
+            key: `stress:${task.id}`,
+            tone: 'bad',
+            title: `压测${task.status === 'circuit_open' ? '熔断' : (task.status === 'interrupted' ? '中断' : '失败')} · ${task.name || task.id}`,
+            desc: String(task.error_message || (task.status === 'circuit_open' ? '达到熔断条件，任务已自动停止' : '请查看任务详情与错误分类')),
+            time: fmtTime(task.finished_at || task.updated_at || task.created_at || ''),
+            hash: '#/reports?open=' + encodeURIComponent(task.id),
+          });
+        });
+      return items.slice(0, 8);
+    });
+
+    const lastReportText = computed(() => {
+      const r = data.value.lastOpsReport;
+      if (!r) return '尚未生成运营简报/报告';
+      return `${r.name || '运营报告'}${r.modified_at ? ' · ' + fmtDateTime(r.modified_at) : ''}`;
     });
 
     const dialSub = computed(() => {
@@ -147,7 +264,11 @@ export const HomeView = {
 
     const incidentSub = computed(() => {
       const o = overview.value;
-      return o.openIncidents ? `监测未闭环事件 ${o.openEvents} 条` : `监测未闭环事件 ${o.openEvents} 条`;
+      if (!o.openIncidents) return '当前没有待处理告警';
+      if (monitorAlertCount.value || dialAlertCount.value) {
+        return `监测 ${monitorAlertCount.value} · 拨测 ${dialAlertCount.value}`;
+      }
+      return `待处理 ${o.openIncidents} 条`;
     });
 
     const moduleMeta = computed(() => ({
@@ -171,45 +292,75 @@ export const HomeView = {
     const go = (hash) => { window.location.hash = hash; };
 
     return {
-      MODULES, QUICK_LINKS, loading, data, overview, dialSub, stressSub, monitorSub, incidentSub, moduleMeta, go,
+      MODULES, QUICK_LINKS, loading, data, overview, monitorAlertCount, dialAlertCount, alertHash,
+      todoItems, lastReportText, dialSub, stressSub, monitorSub, incidentSub, moduleMeta, go, load,
     };
   },
   template: `
   <div class="fade-in home-page">
-    <PageHead title="工作台" desc="模型健康管理系统：拨测、压测、监测三条链路相互独立，各自拥有总览、告警与历史查询。">
+    <PageHead title="工作台" desc="模型运营组件：汇总待处理异常、监测异常、失败拨测/压测与运行状态，三条链路仍相互独立，点击即可进入对应模块处理。">
       <template #actions>
+        <button class="btn" @click="load" :disabled="loading"><span v-if="loading" class="spinner"></span>刷新</button>
         <button class="btn" @click="go('#/targets')">管理模型目标</button>
         <button class="btn btn-primary" @click="go('#/dial-management')">发起拨测</button>
       </template>
     </PageHead>
 
-    <section class="home-hero">
-      <div class="home-hero-main">
-        <div class="home-hero-kicker">LLM OPS WORKBENCH</div>
-        <div class="home-hero-title">让每一次模型调用，都有据可查</div>
-        <p class="home-hero-desc">统一登记 vLLM、SGLang、Ollama、OpenAI、DeepSeek 等 OpenAI 兼容推理服务，在一个本地工作台完成连通性拨测、容量压测与常态健康监测。</p>
-        <div class="home-hero-actions">
-          <button class="btn btn-primary" @click="go('#/targets')">＋ 登记模型目标</button>
-          <button class="btn" @click="go('#/stress')">发起压测</button>
-          <button class="btn btn-ghost" @click="go('#/monitor')">查看健康监测</button>
+    <section class="card card-pad mb16 home-todo">
+      <SectionHead title="今日运营待办" desc="按待处置异常、监测异常、失败拨测与失败压测汇总；空表示当前无需处理。">
+        <template #actions>
+          <button class="btn btn-sm btn-ghost" @click="go('#/operations')">运营报告</button>
+          <button class="btn btn-sm" @click="go('#/monitor-settings')">监测设置</button>
+        </template>
+      </SectionHead>
+      <div class="home-todo-stats">
+        <button class="home-todo-stat" :class="{ 'is-bad': overview.openIncidents > 0 }" @click="go(alertHash)">
+          <span class="home-todo-stat-value">{{ loading ? '—' : overview.openIncidents }}</span>
+          <span class="home-todo-stat-label">待处置告警</span>
+        </button>
+        <button class="home-todo-stat" :class="{ 'is-warn': overview.degraded > 0 }" @click="go('#/monitor')">
+          <span class="home-todo-stat-value">{{ loading ? '—' : overview.degraded }}</span>
+          <span class="home-todo-stat-label">监测待关注</span>
+        </button>
+        <button class="home-todo-stat" :class="{ 'is-bad': data.failedDials.length > 0 }" @click="go('#/history')">
+          <span class="home-todo-stat-value">{{ loading ? '—' : data.failedDials.length }}</span>
+          <span class="home-todo-stat-label">最近失败拨测</span>
+        </button>
+        <button class="home-todo-stat" :class="{ 'is-ok': overview.monitorRunning || overview.runningStress > 0 }" @click="go(overview.monitorRunning ? '#/monitor' : '#/reports')">
+          <span class="home-todo-stat-value">{{ loading ? '—' : ((overview.monitorRunning ? 1 : 0) + overview.runningStress) }}</span>
+          <span class="home-todo-stat-label">运行中（监测/压测）</span>
+        </button>
+        <div class="home-todo-stat home-todo-stat-static">
+          <span class="home-todo-stat-value home-todo-stat-value-sm">{{ loading ? '—' : (data.lastOpsReport ? '已归档' : '未生成') }}</span>
+          <span class="home-todo-stat-label">最近运营报告</span>
         </div>
       </div>
-      <div class="home-hero-side">
-        <div class="home-hero-chip"><span class="pulse-dot"></span>数据仅保存在本机</div>
-        <div class="home-hero-metrics">
-          <div class="home-hero-metric">
-            <span class="home-hero-metric-label">模型目标</span>
-            <span class="home-hero-metric-value">{{ loading ? '—' : overview.targets }}</span>
-          </div>
-          <div class="home-hero-metric">
-            <span class="home-hero-metric-label">监测中</span>
-            <span class="home-hero-metric-value">{{ loading ? '—' : overview.monitored }}</span>
-          </div>
-          <div class="home-hero-metric">
-            <span class="home-hero-metric-label">待处理告警</span>
-            <span class="home-hero-metric-value" :class="{ 'is-bad': overview.openIncidents > 0 }">{{ loading ? '—' : overview.openIncidents }}</span>
-          </div>
+      <div v-if="loading" class="home-todo-empty small muted">正在汇总各模块待办…</div>
+      <div v-else-if="!todoItems.length" class="home-todo-empty">
+        <div class="home-todo-empty-title">当前没有待处理事项</div>
+        <div class="small muted">可以查看运营报告，或按计划进行拨测/压测验证；异常出现时会自动出现在这里。</div>
+        <div class="home-todo-empty-actions">
+          <button class="btn btn-sm btn-primary" @click="go('#/dial-management')">发起拨测</button>
+          <button class="btn btn-sm" @click="go('#/stress')">发起压测</button>
+          <button class="btn btn-sm btn-ghost" @click="go('#/operations')">查看运营报告</button>
         </div>
+      </div>
+      <div v-else class="home-todo-list">
+        <button v-for="item in todoItems" :key="item.key" class="home-todo-item" @click="go(item.hash)">
+          <span class="home-todo-dot" :class="'is-' + item.tone"></span>
+          <span class="home-todo-main">
+            <span class="home-todo-title">{{ item.title }}</span>
+            <span class="home-todo-desc">{{ item.desc }}</span>
+          </span>
+          <span class="home-todo-time">{{ item.time }}</span>
+          <span class="home-todo-arrow" aria-hidden="true">→</span>
+        </button>
+      </div>
+      <div class="home-todo-foot small muted">
+        最近运营报告：{{ lastReportText }}
+        <span class="home-todo-foot-sep">·</span>
+        监测{{ overview.monitorRunning ? '运行中' : '未开启' }}
+        <span v-if="overview.runningStress"> · 压测运行中 {{ overview.runningStress }} 个</span>
       </div>
     </section>
 
@@ -223,7 +374,7 @@ export const HomeView = {
         <Kpi label="监测中" :value="loading ? null : overview.monitored" unit="个"
           :sub="monitorSub" :tone="overview.degraded > 0 ? 'warn' : (overview.monitored ? 'ok' : '')" />
       </a>
-      <a class="home-kpi-link" href="#/incidents?status=open" title="前往告警处置">
+      <a class="home-kpi-link" :href="alertHash" title="前往模块告警页处置">
         <Kpi label="待处理告警" :value="loading ? null : overview.openIncidents" unit="个"
           :sub="incidentSub" :tone="overview.openIncidents > 0 ? 'bad' : 'ok'" />
       </a>
@@ -257,7 +408,7 @@ export const HomeView = {
             <div class="home-step-title">开启健康监测</div>
             <div class="small muted">按需开启常态监测或压测容量评估，异常会进入告警处置。</div>
           </div>
-          <button class="btn btn-sm" @click="go('#/monitor')">去监测</button>
+          <button class="btn btn-sm" @click="go('#/monitor-settings')">去配置监测</button>
         </div>
       </div>
     </div>
