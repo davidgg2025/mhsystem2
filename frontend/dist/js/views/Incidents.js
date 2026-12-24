@@ -893,6 +893,12 @@ export const IncidentsView = {
       window.location.hash = '#/monitor';
     }
 
+    function goAllAlerts() {
+      const qs = new URLSearchParams();
+      if (filters.status) qs.set('status', filters.status);
+      window.location.hash = '#/incidents' + (qs.toString() ? '?' + qs.toString() : '');
+    }
+
     const SAMPLE_STATUS_LABEL = {
       healthy: '健康',
       degraded: '亚健康',
@@ -980,7 +986,7 @@ export const IncidentsView = {
       loadList, applyFilters, resetFilters, switchSource, showResolvedIncidents, changePage, openDetail, closeDetail, submit,
       selectedIds, selectableItems, selectedItems, allSelected, toggleOne, toggleAll, clearSelection,
       batch, runBatchAck, runBatchSilence, SILENCE_OPTIONS, silenceLabel, store,
-      goVerifyDial, goSampling, sampleNow,
+      goVerifyDial, goSampling, goAllAlerts, sampleNow,
       hasNum, fmtValue, fmtTime, lockedSource, pageTitle, pageDesc,
     };
   },
@@ -994,6 +1000,7 @@ export const IncidentsView = {
           <button type="button" :class="{ active: filters.source === 'dial' }" :aria-pressed="filters.source === 'dial' ? 'true' : 'false'"
                   @click="switchSource('dial')">拨测告警</button>
         </div>
+        <button v-if="lockedSource" class="btn btn-sm btn-ghost" @click="goAllAlerts">全部告警</button>
         <button class="btn" @click="loadList(true)" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
       </template>
     </PageHead>

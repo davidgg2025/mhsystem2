@@ -1,6 +1,6 @@
 const { ref, computed, onMounted } = window.Vue;
 import { api } from '../api.js';
-import { Kpi, PageHead, SectionHead } from '../ui.js';
+import { Kpi, PageHead, SectionHead, StBadge } from '../ui.js';
 import { fmtTime } from '../utils.js';
 
 const MODULES = [
@@ -59,7 +59,7 @@ function asList(res) {
 }
 
 export const HomeView = {
-  components: { Kpi, PageHead, SectionHead },
+  components: { Kpi, PageHead, SectionHead, StBadge },
   setup() {
     const loading = ref(true);
     const data = ref({
@@ -147,7 +147,38 @@ export const HomeView = {
 
     const incidentSub = computed(() => {
       const o = overview.value;
-      return o.openIncidents ? `监测未闭环事件 ${o.openEvents} 条` : `监测未闭环事件 ${o.openEvents} 条`;
+      if (o.openIncidents > 0) return `待处理 ${o.openIncidents} 条 · 点击进入告警中心`;
+      return o.openEvents > 0 ? `监测未闭环事件 ${o.openEvents} 条` : '当前无待处理告警';
+    });
+
+    const attentionItems = computed(() => {
+      const o = overview.value;
+      const items = [];
+      if (o.openIncidents > 0) {
+        items.push({
+          key: 'incidents', status: 'failed', badge: '待处理',
+          title: `${o.openIncidents} 条告警尚未闭环`,
+          desc: '认领、处置、静默或填写关闭原因',
+          hash: '#/incidents?status=open', action: '处理告警',
+        });
+      }
+      if (o.degraded > 0) {
+        items.push({
+          key: 'monitor', status: 'warn', badge: '关注',
+          title: `${o.degraded} 个目标处于亚健康或异常`,
+          desc: '查看健康分依据、阈值对比与事件时间线',
+          hash: '#/monitor', action: '查看监测',
+        });
+      }
+      if (o.abnormal > 0) {
+        items.push({
+          key: 'dials', status: 'warn', badge: '关注',
+          title: `${o.abnormal} 个目标最近一次拨测异常`,
+          desc: '核对成功率、TTFT 与错误分类',
+          hash: '#/history', action: '查看拨测',
+        });
+      }
+      return items;
     });
 
     const moduleMeta = computed(() => ({
@@ -171,7 +202,7 @@ export const HomeView = {
     const go = (hash) => { window.location.hash = hash; };
 
     return {
-      MODULES, QUICK_LINKS, loading, data, overview, dialSub, stressSub, monitorSub, incidentSub, moduleMeta, go,
+      MODULES, QUICK_LINKS, loading, data, overview, dialSub, stressSub, monitorSub, incidentSub, attentionItems, moduleMeta, go,
     };
   },
   template: `
@@ -230,6 +261,20 @@ export const HomeView = {
       <a class="home-kpi-link" href="#/reports" title="前往压测总览">
         <Kpi label="压测任务" :value="loading ? null : overview.stressTotal" unit="个" :sub="stressSub" />
       </a>
+    </div>
+
+    <div v-if="!loading && attentionItems.length" class="card card-pad mb16">
+      <SectionHead title="需要关注" desc="根据当前告警、监测状态与最近拨测自动汇总；处理完成后会从列表消失" />
+      <div class="flex-col" style="gap:10px">
+        <div v-for="it in attentionItems" :key="it.key" class="flex between" style="gap:12px;align-items:center;flex-wrap:wrap">
+          <div class="flex" style="gap:8px;align-items:center;min-width:0;flex:1">
+            <StBadge :status="it.status" :label="it.badge" />
+            <span class="cell-strong">{{ it.title }}</span>
+            <span class="small muted">{{ it.desc }}</span>
+          </div>
+          <button class="btn btn-sm" @click="go(it.hash)">{{ it.action }}</button>
+        </div>
+      </div>
     </div>
 
     <div v-if="!loading && overview.targets === 0" class="card card-pad home-onboard mb16">
