@@ -223,3 +223,10 @@ def test_reports_list_endpoint(client, auth):
     assert item["format"] == "html"
     assert item["size_bytes"] > 0
     assert item["modified_at"]
+
+    download = client.get("/api/reports/download?name=stress-demo.html", headers=auth)
+    assert download.status_code == 200
+    assert b"demo" in download.content
+    assert "stress-demo.html" in download.headers["content-disposition"]
+    assert client.get("/api/reports/download?name=../app.db", headers=auth).status_code == 400
+    assert client.get("/api/reports/download?name=missing.html", headers=auth).status_code == 404

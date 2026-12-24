@@ -5,10 +5,12 @@ import logging
 import re
 from datetime import datetime
 
-from fastapi import APIRouter, Body, Query, Request
-from fastapi.responses import Response
+from pathlib import Path
 
-from ..core.errors import bad_request
+from fastapi import APIRouter, Body, Query, Request
+from fastapi.responses import FileResponse, Response
+
+from ..core.errors import bad_request, not_found
 from ..services.operations_report import render_operations_csv, render_operations_html
 
 log = logging.getLogger(__name__)
@@ -175,6 +177,32 @@ async def audit_list(
 
 
 # ---------------- P1-5 运营概览（SLA / 可用性 / MTTR / 容量） ----------------
+@router.get("/reports/download")
+async def report_download(request: Request, name: str = Query(...)):
+    """下载 data/reports 下的归档报告；只接受目录内单层文件名。"""
+    cfg = _st(request).cfg
+    raw = str(name or "").strip()
+    if not raw or raw != Path(raw).name or raw in {".", ".."} or "/" in raw or "\\" in raw:
+        raise bad_request("报告文件名不合法", "INVALID_REPORT_NAME")
+
+    def _resolve() -> Path:
+        try:
+            root = cfg.reports_dir.resolve()
+            target = (cfg.reports_dir / raw).resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise not_found("报告文件不存在")
+        if target.parent != root or not target.is_file():
+            raise not_found("报告文件不存在")
+        return target
+
+    target = await asyncio.to_thread(_resolve)
+    suffix = target.suffix.lower()
+    media = "text/html; charset=utf-8" if suffix == ".html" else (
+        "text/csv; charset=utf-8" if suffix == ".csv" else "application/octet-stream"
+    )
+    return FileResponse(target, media_type=media, filename=raw)
+
+
 @router.get("/reports")
 async def reports_list(request: Request, limit: int = Query(50, ge=1, le=200)):
     """列出 data/reports 下已生成的压测报告文件（按修改时间倒序）。"""

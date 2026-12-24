@@ -2,7 +2,7 @@ const { ref, computed, onMounted } = window.Vue;
 import { api } from '../api.js';
 import { ChartBox, EmptyState, LoadingBlock } from '../components.js';
 import { Kpi, PageHead, SectionHead, StBadge, Callout, statusTone } from '../ui.js';
-import { fmtMs, fmtNum, fmtTime, fmtDateTime, errorText } from '../utils.js';
+import { fmtBytes, fmtMs, fmtNum, fmtTime, fmtDateTime, errorText } from '../utils.js';
 import { toast } from '../store.js';
 
 function hasNum(v) {
@@ -39,13 +39,16 @@ export const OperationsView = {
     const settings = ref(null);
     const operations = ref(null);
     const versionCompare = ref(null);
+    const reports = ref([]);
+    const reportsError = ref('');
+    const downloadingReport = ref('');
 
     async function load(silent = false) {
       if (!silent) loading.value = true;
       refreshing.value = true;
       error.value = '';
       try {
-        const [tRes, dRes, timeRes, mRes, sRes, incRes, setRes, verRes] = await Promise.all([
+        const [tRes, dRes, timeRes, mRes, sRes, incRes, setRes, verRes, repRes] = await Promise.all([
           api.get('/api/targets'),
           api.get('/api/dials?limit=200&view=summary'),
           api.get('/api/system/time'),
@@ -54,6 +57,7 @@ export const OperationsView = {
           api.get('/api/incidents?limit=200').catch(() => null),
           api.get('/api/settings').catch(() => null),
           api.get('/api/reports/model-versions?days=30').catch(() => null),
+          api.get('/api/reports?limit=20').catch(() => ({ items: [] })),
         ]);
         targets.value = tRes.items || [];
         dials.value = dRes.items || [];
@@ -63,6 +67,8 @@ export const OperationsView = {
         incidents.value = toArray(incRes);
         settings.value = setRes;
         versionCompare.value = verRes;
+        reports.value = (repRes && repRes.items) || [];
+        reportsError.value = '';
         api.get('/api/reports/operations?days=30')
           .then((res) => { operations.value = res; })
           .catch(() => { operations.value = null; });
@@ -262,12 +268,39 @@ export const OperationsView = {
     }
 
     function go(hash) { window.location.hash = hash; }
+    async function loadReports() {
+      try {
+        const res = await api.get('/api/reports?limit=20');
+        reports.value = (res && res.items) || [];
+        reportsError.value = '';
+      } catch (e) {
+        reportsError.value = errorText(e);
+      }
+    }
+    function reportKind(item) {
+      return String((item && item.name) || '').startsWith('mh-ops-') ? '运营报告' : '压测报告';
+    }
+    async function downloadReport(item) {
+      if (!item || !item.name || downloadingReport.value) return;
+      downloadingReport.value = item.name;
+      try {
+        const name = await api.download('/api/reports/download?name=' + encodeURIComponent(item.name), {
+          fallbackName: item.name,
+        });
+        toast(`已下载 ${name}`);
+      } catch (e) {
+        toast(errorText(e), 'error');
+      } finally {
+        downloadingReport.value = '';
+      }
+    }
     async function exportReport(days, format) {
       try {
         const name = await api.download(`/api/reports/operations/export?days=${days}&format=${format}`, {
           fallbackName: `mh-ops-${format}.${format}`,
         });
         toast(`已导出并归档 ${name}`);
+        await loadReports();
       } catch (e) {
         toast(errorText(e), 'error');
       }
@@ -277,10 +310,11 @@ export const OperationsView = {
 
     return {
       loading, refreshing, error, load, go, exportReport,
+      reports, reportsError, downloadingReport, loadReports, reportKind, downloadReport,
       availability, availabilityRows, incidentTrendTotal, incidentTrendOption,
       capacityRows, capacityAvgPerGpu, opsSummary, slaRows,
       versionRows, versionMeta, versionDeltas,
-      fmtNum, fmtMs, fmtTime, fmtDateTime,
+      fmtBytes, fmtNum, fmtMs, fmtTime, fmtDateTime,
     };
   },
   template: `
@@ -332,6 +366,38 @@ export const OperationsView = {
             :sub="opsSummary.kvHeadroom === null ? '暂无监测样本' : (opsSummary.idleOnly ? '仅空载样本，仅供参考' : '取最紧张目标')" />
         </div>
         <div class="small muted">{{ opsSummary.note }}</div>
+      </div>
+
+      <div class="card card-pad mb16">
+        <SectionHead title="归档报告" desc="已保存在数据目录 reports 下的报告文件；导出后会自动归档并出现在这里">
+          <template #actions>
+            <button class="btn btn-sm btn-ghost" @click="loadReports" :disabled="refreshing">刷新列表</button>
+          </template>
+        </SectionHead>
+        <Callout v-if="reportsError" tone="bad" title="归档报告加载失败">
+          <div>原因：{{ reportsError }}</div>
+          <div class="mt8"><button class="btn btn-sm" @click="loadReports">重试</button></div>
+        </Callout>
+        <EmptyState v-else-if="!reports.length" title="暂无归档报告" desc="导出运营周报/月报或生成压测报告后，文件会自动出现在这里，便于下载与留档。" />
+        <div v-else class="table-wrap">
+          <table class="table dense">
+            <thead><tr><th>文件</th><th>类型</th><th>格式</th><th class="num">大小</th><th class="num">生成时间</th><th class="num">操作</th></tr></thead>
+            <tbody>
+              <tr v-for="item in reports" :key="item.name">
+                <td class="cell-strong" style="word-break:break-all">{{ item.name }}</td>
+                <td><span class="badge badge-muted">{{ reportKind(item) }}</span></td>
+                <td><span class="badge badge-info">{{ item.format }}</span></td>
+                <td class="num mono">{{ fmtBytes(item.size_bytes) }}</td>
+                <td class="num nowrap small">{{ fmtTime(item.modified_at) }}</td>
+                <td class="num">
+                  <button class="btn btn-sm" @click="downloadReport(item)" :disabled="!!downloadingReport">
+                    <span v-if="downloadingReport === item.name" class="spinner"></span>下载
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="grid g2 mb12" style="align-items:start">
