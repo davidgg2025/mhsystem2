@@ -179,7 +179,7 @@ backend/app/
   core/         配置、安全中间件、日志脱敏、本地时间、错误模型
   db/           SQLite 单连接封装、顺序迁移与迁移前备份
   repositories/ targets / dial_records / stress / monitor / plans / chat / settings / images /
-                 incidents / audit / target_changes / usage 仓储
+                 incidents / audit / target_changes 仓储
   clients/      OpenAI 兼容客户端（流式/非流式/多模态/逐块事件）、接入类型预设（providers.py）、vLLM Prometheus 解析
   services/     目标、拨测、并发拨测、压测引擎、任务组规划、诊断、报告、监测、异常、
                 建议/基线/审计、计划、日历、体验对话、模板、维护、设置、备份
@@ -192,7 +192,7 @@ frontend/dist/  无构建前端（index.html、styles.css、js/、vendor/）
   js/app.js      全局外壳（侧栏折叠与收藏、顶栏、命令面板、通知中心、后台任务条）
   js/ui.js       设计系统 v2 组件（StBadge/Kpi/PageHead/SectionHead/FilterBar/Callout/Drawer/术语抽屉）
   js/shell.js    命令面板、通知中心、后台任务条与通知派生
-  js/views/     页面视图（含 P0 的 Incidents 与角色化 Dashboard）
+  js/views/     页面视图（工作台、模型目标、模型体验、拨测、压测、监测、告警、运营报告、时间日历、设置）
   js/store.js    全局状态（toast、收藏、通知已读、持久化到 localStorage）
 scripts/        start_platform.sh / stop_platform.sh（WSL）与 build_package.ps1（绿色包组装）
 start.bat       Windows 启动脚本（便携 Python / .venv / 本机 Python 自动选择）
