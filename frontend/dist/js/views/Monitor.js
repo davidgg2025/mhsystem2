@@ -486,15 +486,15 @@ export const MonitorView = {
       eventScrolledFor = '';
     }
 
-    // 事件 → 异常：事件落库时已写入处置单编号，点一下直接进入该异常的处置抽屉
+    // 事件 → 监测告警：事件落库时已写入处置单编号，点一下直接进入该异常的处置抽屉
     function openIncident(e) {
       if (!e || !e.incidentId) return;
-      window.location.hash = '#/incidents?id=' + encodeURIComponent(e.incidentId);
+      window.location.hash = '#/monitor-alerts?id=' + encodeURIComponent(e.incidentId);
     }
     // 事件已不在最近 50 条时退化为「看该目标的异常」，避免给出一个点不动的提示
     function openTargetIncidents() {
       const id = selectedId.value;
-      window.location.hash = id ? '#/incidents?target_id=' + encodeURIComponent(id) : '#/incidents';
+      window.location.hash = id ? '#/monitor-alerts?target_id=' + encodeURIComponent(id) : '#/monitor-alerts';
     }
     const focusEvent = computed(() => eventRows.value.find((e) => String(e.id) === focusEventId.value) || null);
 
@@ -1071,7 +1071,7 @@ export const MonitorView = {
                 <span v-else-if="focusedEvent">它不在当前筛选结果内（可能被类型/状态筛掉或早于当前页），已在下方单独展示，可据此调整筛选。</span>
                 <span v-else>高亮条目即通知中的事件，滚动已定位到该条，其余事件仍按时间线完整展示。</span>
                 <div class="flex" style="gap:6px">
-                  <button v-if="!eventFocusMissing && !focusedEvent && focusEvent && focusEvent.incidentId" class="btn btn-sm btn-primary" @click="openIncident(focusEvent)">在异常处置查看</button>
+                  <button v-if="!eventFocusMissing && !focusedEvent && focusEvent && focusEvent.incidentId" class="btn btn-sm btn-primary" @click="openIncident(focusEvent)">在监测告警查看</button>
                   <button v-else-if="eventFocusMissing" class="btn btn-sm" @click="openTargetIncidents">查看该目标的异常</button>
                   <button class="btn btn-sm btn-ghost" @click="clearEventFocus">取消定位</button>
                 </div>
@@ -1087,7 +1087,7 @@ export const MonitorView = {
               </div>
               <div class="flex flex-wrap" style="gap:5px;margin-top:4px">
                 <StBadge :status="focusedEvent.status === 'open' ? 'error' : 'ok'" :label="focusedEvent.status === 'open' ? '进行中' : '已恢复'" />
-                <button v-if="focusedEvent.incident_id" class="btn btn-sm btn-ghost" style="margin-left:auto" @click="openIncident({ incidentId: focusedEvent.incident_id })">在异常处置查看</button>
+                <button v-if="focusedEvent.incident_id" class="btn btn-sm btn-ghost" style="margin-left:auto" @click="openIncident({ incidentId: focusedEvent.incident_id })">在监测告警查看</button>
               </div>
             </div>
             <EmptyState v-if="!eventRows.length" title="暂无异常事件" desc="当前筛选条件下没有事件；可切回「全部类型 / 全部状态」或翻页查看。" />
@@ -1108,7 +1108,7 @@ export const MonitorView = {
                 <div class="flex flex-wrap" style="gap:5px;margin-top:4px">
                   <StBadge :status="e.statusLabel === '进行中' ? 'error' : 'ok'" :label="e.statusLabel" />
                   <span class="badge" :class="slotBadgeClass(e.timeSlot)" v-if="e.timeSlot">{{ e.timeSlot }}</span>
-                  <button v-if="e.incidentId" class="btn btn-sm btn-ghost" style="margin-left:auto" @click="openIncident(e)">在异常处置查看</button>
+                  <button v-if="e.incidentId" class="btn btn-sm btn-ghost" style="margin-left:auto" @click="openIncident(e)">在监测告警查看</button>
                 </div>
               </div>
             </div>

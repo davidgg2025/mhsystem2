@@ -1304,13 +1304,13 @@ async function browserChecks() {
     await waitFor(`document.querySelector('.event-focus')`, 15000);
     const jumpInc = await evaluate(`(async () => {
       const box = document.querySelector('.event-focus');
-      const btn = box ? [...box.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '在异常处置查看') : null;
+      const btn = box ? [...box.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '在监测告警查看') : null;
       if (!btn) return 'no-button';
       btn.click();
       await new Promise((r) => setTimeout(r, 900));
       return window.location.hash;
     })()`);
-    record('监测事件可跳到对应异常处置单', typeof jumpInc === 'string' && jumpInc.includes('/incidents?id=INC-1'), `hash=${jumpInc}`);
+    record('监测事件可跳到对应监测告警单', typeof jumpInc === 'string' && jumpInc.includes('/monitor-alerts?id=INC-1'), `hash=${jumpInc}`);
     const incDrawer = await waitFor(`(() => { const d = document.querySelector('.drawer'); return !!d && d.innerText.includes('TTFT P95 持续高于基线'); })()`, 12000);
     record('事件跳转后打开异常详情抽屉', incDrawer);
     const snapshot = await waitFor(`(() => {
