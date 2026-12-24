@@ -355,7 +355,7 @@ def main() -> int:
             print(f"    ✗ {name}")
         print()
         print("  这份代码目前不要交付、不要发布。")
-        print("  若刚改过代码，用 git 回滚到上一个可用版本（见 docs/ROLLBACK.md）。")
+        print("  若刚改过代码，用 git 回滚到上一个可用版本（见 docs/OPERATIONS.md）。")
         print(BAR)
         return 1
 
