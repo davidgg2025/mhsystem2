@@ -29,12 +29,12 @@
 
 ## 3. 模型目标
 
-- `GET /api/targets` 列表（支持 `view=summary` 轻量视图与 `latest_dial`）；`POST /api/targets`、`GET/PUT/DELETE /api/targets/{id}`；`POST /api/targets/{id}/clone`、`probe`、`test-vision`；`GET /api/targets/{id}/diagnostics`。
+- `GET /api/targets` 列表（支持 `view=summary` 轻量视图与 `latest_dial`）；`POST /api/targets`、`GET/PUT/DELETE /api/targets/{id}`；`POST /api/targets/{id}/clone`、`POST /api/targets/{id}/probe`、`POST /api/targets/{id}/test-vision`；`GET /api/targets/{id}/diagnostics`、`GET /api/targets/{id}/baseline`、`GET /api/targets/{id}/changes`。
 - **接入类型**：`provider` 取 `auto|vllm|sglang|ollama|openai|deepseek|custom`；存于 `capabilities.provider`（用户选择）与 `capabilities.provider_effective`（探测生效）；引擎差异集中在 `clients/providers.py`。
 - **能力探测**：`/health`、`/version`、`/metrics`、`/tokenize`、`/v1/models`、前缀缓存；检测结果写入 `capabilities` 并缓存到目标记录；不支持的能力明确降级。
 - **GPU 语义**：`gpu_count_confirmed` 由显式 `gpu_count` 置真；未确认时不要伪装成 1 卡。
 - **图片测试**：`POST /api/targets/{id}/test-vision` 使用设置中的多模态模型或目标模型，按接入类型能力决定是否发送 `image_url`；失败要给出可读原因（不支持多模态/模型名缺失/服务端报错）。
-- **批量导入导出（仅 JSON）**：`POST /api/targets/export` 返回备份（`include_api_key` 显式选择是否含密钥）；`GET /api/targets/import/template` 返回固定模板（含 `format_version=1`）；`POST /api/targets/import/preview` 与 `/commit`（`conflict_strategy` 跳过/覆盖）；预览必须逐行标注错误，提交在单事务内原子写入。当前不支持 xlsx/csv 表格导入导出。
+- **批量导入导出（仅 JSON）**：`POST /api/targets/export` 返回备份（`include_api_key` 显式选择是否含密钥）；`GET /api/targets/import/template` 返回固定模板（含 `format_version=1`）；`POST /api/targets/import/preview` 与 `POST /api/targets/import/commit`（`conflict_strategy` 跳过/覆盖）；预览必须逐行标注错误，提交在单事务内原子写入。当前不支持 xlsx/csv 表格导入导出。
 - 目标日志中敏感字段统一脱敏；错误消息不得包含密钥或原始鉴权头。
 
 ## 4. 拨测（单轮 / 并发 / 策略 / 计划）
@@ -52,7 +52,7 @@
 
 - `GET /api/monitor/status`：`running`、`started_at`、`configured_targets`、`running_targets`、`interval_sec`、`inference_probe_sec`、`learning_samples`、`active_window`、`auto_start`。
 - `PUT /api/monitor/config`：更新采样间隔（≥5s）、推理探活间隔（0=关闭）、学习期样本数、活跃起止、自动启动、监测目标（多选）；写入设置后调用 `monitor.refresh_config()` 即时生效。当前监测总览与监测设置均可触达该接口（双入口，见 ARCHITECTURE）。
-- `POST /api/monitor/start` / `stop` / `sample/{target_id}`；`GET /api/monitor/overview`、`/history`、`/events`、`/events.csv`、`/events/{event_id}`、`/thresholds/{target_id}`。
+- `POST /api/monitor/start`、`POST /api/monitor/stop`、`POST /api/monitor/sample/{target_id}`；`GET /api/monitor/overview`、`GET /api/monitor/history`、`GET /api/monitor/events`、`GET /api/monitor/events.csv`、`GET /api/monitor/events/{event_id}`、`GET /api/monitor/thresholds/{target_id}`。
 - **采样与派生**：按间隔采集 `/health` 与 `/metrics`（可选推理探活，按活跃时段）；原始样本写入 `monitor_samples`，历史图读取 1 分钟降采样 `monitor_rollups`；QPS/吞吐由计数器增量派生，非 Prometheus 引擎按 0/未知处理并标注口径。
 - **健康分**：五维权重 `可用性 25 / 延迟 25 / 服务端压力 20 / 错误 15 / 吞吐稳定性 15`；可用维度归一化后加权；缺失维度不参与评分并显式标注；空闲样本（`load_state=idle`）不参与性能评分，无法判断负载时标 `unknown`。
 - **状态与学习期**：启动后样本数达到学习期阈值前为冷启动，不评分、不生成异常事件；之后按连续异常确认（默认连续 3 次）进入亚健康/异常/离线，恢复后自动收尾；离线只开 1 条异常。
@@ -61,11 +61,11 @@
 
 ## 6. 压测与任务组
 
-- `POST /api/stress/estimate` 预估；`POST/GET /api/stress/tasks`、`GET/DELETE /api/stress/tasks/{id}`；`POST .../cancel`（≤2 秒）；`POST .../rerun`；`GET .../similar`（同配置记录）；`GET .../report?format=html|csv` 与 `report/info`。
+- `POST /api/stress/estimate` 预估；`POST/GET /api/stress/tasks`、`GET/DELETE /api/stress/tasks/{id}`；`POST /api/stress/tasks/{id}/cancel`（≤2 秒）；`POST /api/stress/tasks/{id}/rerun`；`GET /api/stress/tasks/{id}/similar`（同配置记录）；`GET /api/stress/tasks/{id}/report?format=html|csv` 与 `GET /api/stress/tasks/{id}/report/info`。
 - **任务参数**：并发 1–200、QPS 限速、ramp-up、时长/请求数上限、超时、流式开关、预热剔除、错误注入、图片等；任务状态 `pending/running/ok/limited/failed/stopped/cancelled`（以实际返回/前端映射为准）。
 - **实时采集**：每 1 秒桶聚合，经 `/api/ws` 推送进度/指标；`GET /api/running` 返回当前互斥/运行状态。
-- **任务组矩阵**：`POST /api/stress/groups/preview` 与 `/groups`；矩阵维度为并发 × 输入长度 × 输出长度 × 理论命中率；按每组样本阈值（单组 ≥30 请求且 ≥100 总请求或 ≥30s）判有效性，输出最佳并发/安全并发等建议；无效样本给原因。
-- **报告**：`GET /api/stress/tasks/{id}/report?format=html|csv` 生成自包含 HTML（内联 CSS/SVG）或 UTF-8 BOM CSV，写入 `data/reports/`；`report/info` 读已有报告元信息；`GET /api/stress/compare` 2–4 任务对比（结论/归因/配置差异/指标并列），`GET /api/stress/compare.csv`、`GET /api/stress/tasks.csv` 导出。
+- **任务组矩阵**：`POST /api/stress/groups/preview` 与 `POST /api/stress/groups`；矩阵维度为并发 × 输入长度 × 输出长度 × 理论命中率；按每组样本阈值（单组 ≥30 请求且 ≥100 总请求或 ≥30s）判有效性，输出最佳并发/安全并发等建议；无效样本给原因。
+- **报告**：`GET /api/stress/tasks/{id}/report?format=html|csv` 生成自包含 HTML（内联 CSS/SVG）或 UTF-8 BOM CSV，写入 `data/reports/`；`GET /api/stress/tasks/{id}/report/info` 读已有报告元信息；`GET /api/stress/compare` 2–4 任务对比（结论/归因/配置差异/指标并列），`GET /api/stress/compare.csv`、`GET /api/stress/tasks.csv` 导出。
 - **熔断**：按错误率/延迟熔断，进入状态与通知；熔断/任务组失败当前只进通知，不进入 `incidents` 异常闭环。
 - **互斥**：压测与任务组共享压测锁，运行中压测阻塞新压测/任务组；冲突返回 409 `STRESS_BUSY`。
 
@@ -73,7 +73,7 @@
 
 - `GET /api/incidents`：过滤 `source=monitor|dial`、`status`、`severity`、`target_id`、`deteriorating`、分页/排序；`GET /api/incidents/{id}` 详情含证据、基线、规则建议、目标变更、时间线；`GET /api/incidents/{id}/events` 时间线。
 - **状态**：`open / acknowledged / in_progress / resolved / ignored / false_positive`；关闭必须提供 `close_reason`；已关闭不可再静默；关闭时同步关闭同目标同类型开放事件；复发新建事件并带 `previous_incident_id`。
-- **动作**：`POST /api/incidents/{id}/ack`（认领）；`POST .../status`（状态流转/处理备注，关闭需 `close_reason`）；`POST .../silence`（静默 `until` + 说明）；`POST .../verify`（关闭后验证：对目标立即采样并写回事件流）；`POST .../notify`（手动补推）；状态变更写入 `incident_events`。批量处置由前端调用单条接口完成。
+- **动作**：`POST /api/incidents/{id}/ack`（认领）；`POST /api/incidents/{id}/status`（状态流转/处理备注，关闭需 `close_reason`）；`POST /api/incidents/{id}/silence`（静默 `until` + 说明）；`POST /api/incidents/{id}/verify`（关闭后验证：对目标立即采样并写回事件流）；`POST /api/incidents/{id}/notify`（手动补推）；状态变更写入 `incident_events`。批量处置由前端调用单条接口完成。
 - **验证**：`verify` 当前走监测 `sample_now(target_id)` 并把采样结果写回异常时间线；不绑定原始拨测记录/原目标，属于已知偏差（见 ARCHITECTURE）。
 - **默认 SLO**：`settings.default_slo` 与目标级 `slo` 用 `effective_slo` 合并（目标字段为空则继承默认）；`services/slo_watch.py` 对每次拨测评估连续未达标（默认阈值取 `consecutive_fail_threshold`），达到阈值开 `source=dial, kind=slo` 异常（关闭原因固定“SLO 重新达标”），重新达标自动关闭；缺失指标不参与判定。
 

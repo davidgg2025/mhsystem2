@@ -2,7 +2,7 @@
 """项目一键体检。
 
 用法：
-    python scripts/check.py --quick  秒级自检（构建/迁移/前端语法/路由契约，开发中随手跑）
+    python scripts/check.py --quick  秒级自检（构建/迁移/前端语法/路由与文档契约，开发中随手跑）
     python scripts/check.py          快检（后端测试 + 前端语法，约 1 分钟，提交前必跑）
     python scripts/check.py --full   全检（额外跑浏览器冒烟，约 2–3 分钟，前端合并前必跑）
 
@@ -150,6 +150,16 @@ def check_frontend_routes() -> tuple[bool, str]:
     return code == 0, tail
 
 
+def check_contract_docs() -> tuple[bool, str]:
+    """文档接口契约：docs/CONTRACTS.md 与 FastAPI OpenAPI 路由双向一致。"""
+    code, out = run(
+        [PY, "-m", "pytest", "tests/test_contract_docs.py", "-p", "no:warnings", "-q", "--tb=line"],
+        timeout=120,
+    )
+    tail = "\n".join(out.strip().splitlines()[-4:])
+    return code == 0, tail
+
+
 def check_migrations() -> tuple[bool, str]:
     """只读校验：迁移定义可加载，且现有数据库版本不高于代码支持版本。
 
@@ -251,6 +261,7 @@ CHECKS_QUICK = [
     ("数据库迁移可用", check_migrations),
     ("前端语法检查", check_frontend_syntax),
     ("前后端路由契约", check_frontend_routes),
+    ("文档与接口契约", check_contract_docs),
 ]
 
 CHECKS_FAST = [
@@ -280,7 +291,7 @@ def main() -> int:
     _ensure_utf8_stdio()
     ap = argparse.ArgumentParser(description="mhsystem 一键体检")
     ap.add_argument("--full", action="store_true", help="包含前端浏览器冒烟（较慢）")
-    ap.add_argument("--quick", action="store_true", help="秒级自检：构建/迁移/前端语法/路由契约（开发中随手跑）")
+    ap.add_argument("--quick", action="store_true", help="秒级自检：构建/迁移/前端语法/路由与文档契约（开发中随手跑）")
     args = ap.parse_args()
 
     if args.quick:

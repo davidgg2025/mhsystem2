@@ -16,6 +16,7 @@
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | 当前接口与数据口径契约 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构现状、数据所有权、运行路径、设计系统与交互规范 |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | 启停、升级迁移、备份恢复、代码回滚、排障、打包发布 |
+| [CHANGELOG.md](CHANGELOG.md) | 破坏性变更、数据迁移、接口移除与行为变化 |
 
 > 本地访问令牌由后端启动时生成并注入 `index.html`，页面内写操作自动携带，无需手工登录。
 

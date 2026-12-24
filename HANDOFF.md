@@ -1,6 +1,6 @@
 # HANDOFF — 给 AI / 接手者的开工说明
 
-> 每次接手先读本文件，再按需查 [README.md](README.md)（产品/快速开始/验收）、[docs/CONTRACTS.md](docs/CONTRACTS.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（架构现状 + 设计规范）、[docs/OPERATIONS.md](docs/OPERATIONS.md)（启停/升级/回滚/排障）。
+> 每次接手先读本文件，再按需查 [README.md](README.md)（产品/快速开始/验收）、[docs/CONTRACTS.md](docs/CONTRACTS.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（架构现状 + 设计规范）、[docs/OPERATIONS.md](docs/OPERATIONS.md)（启停/升级/回滚/排障）、[CHANGELOG.md](CHANGELOG.md)（破坏性变更与迁移）。
 
 ## 0. 一句话现状
 
