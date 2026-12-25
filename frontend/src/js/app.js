@@ -14,7 +14,7 @@ import { StressView } from './views/Stress.js';
 import { ReportsView } from './views/Reports.js';
 import { MonitorView } from './views/Monitor.js';
 
-import { ChatView } from './views/Chat.js';
+import ChatView from './views/Chat.vue';
 import HistoryView from './views/History.vue';
 import { SettingsView } from './views/Settings.js';
 import { IncidentsView } from './views/Incidents.js';
