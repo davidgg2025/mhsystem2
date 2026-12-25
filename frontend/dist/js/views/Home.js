@@ -44,14 +44,6 @@ const MODULES = [
   },
 ];
 
-const QUICK_LINKS = [
-  { label: '模型目标', desc: '登记与探测 OpenAI 兼容服务', hash: '#/targets' },
-  { label: '模型体验', desc: '多轮对话与图片输入验证', hash: '#/chat' },
-  { label: '运营报告', desc: 'SLA、可用性与版本对比', hash: '#/operations' },
-  { label: '时间日历', desc: '节假日与工作时段配置', hash: '#/calendar' },
-  { label: '系统设置', desc: '平台共性配置：通知、备份与清理', hash: '#/settings' },
-];
-
 const OPEN_INCIDENT_STATUSES = ['open', 'acknowledged', 'in_progress'];
 const MONITOR_FILTER = ['degraded', 'warn', 'abnormal', 'unhealthy', 'offline'];
 const STRESS_BAD = ['failed', 'circuit_open', 'interrupted'];
@@ -280,7 +272,7 @@ export const HomeView = {
     const go = (hash) => { if (hash) window.location.hash = hash; };
 
     return {
-      MODULES, QUICK_LINKS, loading, data, overview, alertHash, todoStats, todoItems,
+      MODULES, loading, data, overview, alertHash, todoStats, todoItems,
       dialSub, stressSub, monitorSub, incidentSub, moduleMeta, go,
     };
   },
@@ -390,17 +382,6 @@ export const HomeView = {
           <button class="btn btn-sm btn-primary" @click="go(m.primary.hash)">{{ m.primary.label }}</button>
           <button v-for="l in m.links" :key="l.hash" class="btn btn-sm btn-ghost" @click="go(l.hash)">{{ l.label }}</button>
         </div>
-      </div>
-    </div>
-
-    <div class="card card-pad mt16">
-      <SectionHead title="其他入口" desc="基础配置与辅助工具" />
-      <div class="home-quick-grid">
-        <button v-for="q in QUICK_LINKS" :key="q.hash" class="home-quick" @click="go(q.hash)">
-          <span class="home-quick-label">{{ q.label }}</span>
-          <span class="home-quick-desc">{{ q.desc }}</span>
-          <span class="home-quick-arrow" aria-hidden="true">→</span>
-        </button>
       </div>
     </div>
   </div>`,
