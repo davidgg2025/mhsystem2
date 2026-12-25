@@ -2,7 +2,7 @@ const { ref, reactive, computed, watch, onMounted, onBeforeUnmount } = window.Vu
 import { api } from './api.js';
 import { ToastStack } from './components.js';
 import { slotClass, fmtDuration, statusInfo } from './utils.js';
-import { store, isFavorite, toggleFavorite, pushRecent } from './store.js';
+import { store, isFavorite, toggleFavorite, pushRecent, cycleTheme, THEME_LABELS } from './store.js';
 import { GlossaryDrawer } from './ui.js';
 import { CommandPalette, NotificationCenter, TaskBar, refreshNotifications } from './shell.js';
 import { HomeView } from './views/Home.js';
@@ -229,6 +229,11 @@ const App = {
       const g = NAV_GROUPS.find((x) => x.keys.includes(route.name));
       return g ? g.title : NAV_GROUPS[0].title;
     });
+    const themeTitle = computed(() => {
+      const cur = THEME_LABELS[store.theme] || '跟随系统';
+      const next = { system: '浅色', light: '深色', dark: '跟随系统' }[store.theme] || '浅色';
+      return `外观：${cur}（点击切换为${next}）`;
+    });
     const slotChipClass = computed(() => {
       if (!timeInfo.value) return 'topbar-chip';
       return 'topbar-chip ' + slotClass(timeInfo.value.time_slot);
@@ -424,6 +429,7 @@ const App = {
         { id: 'act:operations', group: '操作', label: '打开运营报告', keywords: '运营 报告 SLA 可用性 容量 周报', hint: '运营报告', run: () => go('operations') },
         { id: 'act:refresh', group: '操作', label: '刷新当前页面与状态', keywords: '刷新 reload', hint: 'F5 亦可', run: () => refreshView() },
         { id: 'act:help', group: '操作', label: '打开术语与口径速查', keywords: '术语 口径 帮助 说明', hint: '帮助', run: () => { store.helpOpen = true; } },
+        { id: 'act:theme', group: '操作', label: `切换外观主题（当前：${THEME_LABELS[store.theme] || '跟随系统'}）`, keywords: '外观 主题 暗黑 深色 浅色 跟随系统 dark light theme', hint: '切换', run: () => cycleTheme() },
       );
       paletteTargets.value.slice(0, 20).forEach((t) => {
         items.push({
@@ -506,7 +512,7 @@ const App = {
 
     return {
       navGroups, favItems, route, timeInfo, health, healthy, clock, refreshing, currentView, meta, currentGroup,
-      slotChipClass, nextSwitchText, running, runningCount, monitorCount, runningHash, isNavRunning, go, refreshView,
+      slotChipClass, nextSwitchText, running, runningCount, monitorCount, runningHash, isNavRunning, go, refreshView, themeTitle, cycleTheme,
       store, isFavorite, toggleFavorite, openPalette, paletteItems, searchRecords, runPaletteItem, skipToContent,
     };
   },
@@ -601,6 +607,11 @@ const App = {
           </div>
           <span class="topbar-divider"></span>
           <NotificationCenter :go="go" />
+          <button class="icon-btn theme-toggle" @click="cycleTheme" :title="themeTitle" :aria-label="themeTitle" :data-theme-mode="store.theme">
+            <svg v-if="store.theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+            <svg v-else-if="store.theme === 'light'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M7 10a5 5 0 0 1 10 0"/></svg>
+          </button>
           <button class="icon-btn" @click="store.helpOpen = true" title="术语与口径速查" aria-label="术语与口径速查">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7"/><path d="M12 17h.01"/></svg>
           </button>

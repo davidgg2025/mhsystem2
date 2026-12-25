@@ -88,6 +88,53 @@
   --st-unknown: #5f636b;   --st-unknown-bg: #f3f4f5; --st-unknown-line: #e2e3e6;
 }
 
+/* 暗黑模式令牌：跟随系统或手动切换（html[data-theme="dark"]） */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --surface: #161a21;
+  --surface-soft: #1c212a;
+  --surface-2: #242b36;
+  --ink: #f4f6fa;
+  --text: #dfe4ec;
+  --text-2: #bfc7d4;
+  --muted: #95a0b2;
+  --muted-2: #858fa1;
+  --line: rgba(255, 255, 255, .08);
+  --border: #2b3340;
+  --border-soft: #222934;
+  --border-strong: #3d485a;
+  --sidebar-1: #12151b;
+  --sidebar-2: #12151b;
+  --sidebar-3: #12151b;
+  --primary: #8b93f8;
+  --primary-600: #a6adff;
+  --primary-50: #1d2140;
+  --primary-soft: #252a52;
+  --accent: #a5a4ff;
+  --accent-soft: #25234a;
+  --success: #4ade80;
+  --success-bg: rgba(34, 197, 94, .14);
+  --warning: #fbbf24;
+  --warning-bg: rgba(245, 158, 11, .14);
+  --danger: #f87171;
+  --danger-bg: rgba(239, 68, 68, .14);
+  --info: #a5b4fc;
+  --info-bg: rgba(99, 102, 241, .16);
+  --purple: #c4b5fd;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 12px -6px rgba(0, 0, 0, .5);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -12px rgba(0, 0, 0, .6);
+  --shadow-lg: 0 24px 64px -24px rgba(0, 0, 0, .7);
+  --ring: 0 0 0 3px rgba(139, 147, 248, .32);
+  --st-ok: #4ade80;        --st-ok-bg: rgba(34, 197, 94, .14);      --st-ok-line: rgba(74, 222, 128, .28);
+  --st-warn: #fbbf24;      --st-warn-bg: rgba(245, 158, 11, .14);   --st-warn-line: rgba(251, 191, 36, .30);
+  --st-bad: #f87171;       --st-bad-bg: rgba(239, 68, 68, .14);     --st-bad-line: rgba(248, 113, 113, .30);
+  --st-off: #a3adbd;       --st-off-bg: #1c212a;                    --st-off-line: #2d3644;
+  --st-run: #a5b4fc;       --st-run-bg: rgba(99, 102, 241, .16);    --st-run-line: rgba(165, 180, 252, .30);
+  --st-unknown: #a3adbd;   --st-unknown-bg: #1c212a;                --st-unknown-line: #2d3644;
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
@@ -2265,3 +2312,98 @@ select.input {
   .chat-composer-hint { display: none; }
   .chat-image-select { max-width: 100%; flex: 1 1 160px; }
 }
+
+/* ==========================================================================
+   暗黑模式组件覆盖（html[data-theme="dark"]）
+   组件主体已使用语义变量，这里只补齐仍写死浅色的历史规则与浮层
+   ========================================================================== */
+:root[data-theme="dark"] body {
+  background-image:
+    radial-gradient(1100px 500px at 84% -220px, rgba(94, 106, 210, .12), transparent 64%),
+    radial-gradient(900px 440px at 10% -240px, rgba(45, 212, 191, .07), transparent 62%);
+}
+:root[data-theme="dark"] .sidebar { background: var(--sidebar-1); }
+:root[data-theme="dark"] .topbar {
+  background: rgba(18, 21, 27, .88); border-bottom-color: var(--border); box-shadow: none;
+}
+:root[data-theme="dark"] .brand-logo { background: #2b3350; }
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .target-item,
+:root[data-theme="dark"] .kpi,
+:root[data-theme="dark"] .metric-box,
+:root[data-theme="dark"] .table-wrap,
+:root[data-theme="dark"] .modal,
+:root[data-theme="dark"] .drawer,
+:root[data-theme="dark"] .cmdk,
+:root[data-theme="dark"] .notif-panel {
+  background: var(--surface);
+  border-color: var(--border);
+}
+:root[data-theme="dark"] .topbar-search,
+:root[data-theme="dark"] .icon-btn { background: transparent; }
+:root[data-theme="dark"] .icon-btn:hover { background: var(--surface-2); }
+:root[data-theme="dark"] .btn-danger { border-color: rgba(248, 113, 113, .38); }
+:root[data-theme="dark"] .btn-danger:hover { border-color: rgba(248, 113, 113, .62); }
+:root[data-theme="dark"] .badge { background: var(--surface-2); color: var(--text-2); }
+:root[data-theme="dark"] .badge-success { background: var(--st-ok-bg); color: var(--st-ok); }
+:root[data-theme="dark"] .badge-warning { background: var(--st-warn-bg); color: var(--st-warn); }
+:root[data-theme="dark"] .badge-danger { background: var(--st-bad-bg); color: var(--st-bad); }
+:root[data-theme="dark"] .badge-info { background: var(--st-run-bg); color: var(--st-run); }
+:root[data-theme="dark"] .badge-purple { background: rgba(167, 139, 250, .16); color: var(--purple); }
+:root[data-theme="dark"] .badge-muted { background: var(--surface-2); color: var(--muted); }
+:root[data-theme="dark"] .badge-teal { background: rgba(45, 212, 191, .14); color: #5eead4; }
+:root[data-theme="dark"] .segmented { background: var(--surface-soft); }
+:root[data-theme="dark"] .segmented button.active { background: var(--surface-2); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+:root[data-theme="dark"] .switch-track { background: var(--border-strong); }
+:root[data-theme="dark"] .switch-track::after { background: #e6eaf1; }
+:root[data-theme="dark"] .hero { background: #141923; border-color: var(--border); color: #f4f6fa; }
+:root[data-theme="dark"] .hero .btn-primary { background: #f4f6fa; border-color: #f4f6fa; color: #101113; }
+:root[data-theme="dark"] .hero .btn-primary:hover { background: #e0e5ec; border-color: #e0e5ec; color: #101113; }
+:root[data-theme="dark"] .table thead th,
+:root[data-theme="dark"] .table thead th.actions-col { background: var(--surface-soft); color: var(--muted); }
+:root[data-theme="dark"] .table tbody tr:hover,
+:root[data-theme="dark"] .table tbody tr:hover td.actions-col { background: rgba(255, 255, 255, .035); }
+:root[data-theme="dark"] .table tbody tr.selected { background: var(--primary-50); }
+:root[data-theme="dark"] .table td.actions-col { background: var(--surface); }
+:root[data-theme="dark"] .target-option { background: var(--surface); }
+:root[data-theme="dark"] .target-option.selected { border-color: var(--primary); background: var(--primary-50); box-shadow: 0 0 0 2px rgba(139, 147, 248, .14); }
+:root[data-theme="dark"] .diag-item.warn { background: var(--st-warn-bg); border-color: var(--st-warn-line); color: var(--st-warn); }
+:root[data-theme="dark"] .hit-track,
+:root[data-theme="dark"] .image-thumb { background: var(--surface-2); }
+:root[data-theme="dark"] .chat-toolbar { background: var(--surface); }
+:root[data-theme="dark"] .chat-session:hover { background: var(--surface-soft); border-color: var(--border-strong); }
+:root[data-theme="dark"] .chat-bubble,
+:root[data-theme="dark"] .chat-bubble.assistant { background: var(--surface); }
+:root[data-theme="dark"] .chat-bubble.user { background: var(--primary-50); }
+:root[data-theme="dark"] .chat-role.user { background: var(--surface); }
+:root[data-theme="dark"] .home-todo-tag.is-bad { background: var(--st-bad-bg); color: var(--st-bad); }
+:root[data-theme="dark"] .home-todo-tag.is-warn { background: var(--st-warn-bg); color: var(--st-warn); }
+:root[data-theme="dark"] .modal-foot,
+:root[data-theme="dark"] .drawer-foot,
+:root[data-theme="dark"] .cmdk-foot,
+:root[data-theme="dark"] .notif-foot { background: var(--surface-soft); }
+:root[data-theme="dark"] .modal-close:hover { background: var(--surface-2); }
+:root[data-theme="dark"] .kbd { background: var(--surface-2); }
+:root[data-theme="dark"] .icon-btn .dot-count { border-color: var(--surface); }
+:root[data-theme="dark"] .toast { background: #0c0f15; border-color: #2a3340; color: #f4f6fa; }
+:root[data-theme="dark"] .help:hover::after,
+:root[data-theme="dark"] .help:focus::after { background: #0c0f15; color: #eef4fb; border-color: #303846; }
+:root[data-theme="dark"] .callout.info,
+:root[data-theme="dark"] .alert-info { color: var(--st-run); }
+:root[data-theme="dark"] .callout.info .callout-title { color: #c7d2fe; }
+:root[data-theme="dark"] .callout.warn { color: var(--st-warn); }
+:root[data-theme="dark"] .callout.warn .callout-title { color: #fde68a; }
+:root[data-theme="dark"] .callout.bad { color: var(--st-bad); }
+:root[data-theme="dark"] .callout.bad .callout-title { color: #fecaca; }
+:root[data-theme="dark"] .alert-warn { color: var(--warning); }
+:root[data-theme="dark"] .skeleton { background: linear-gradient(90deg, #1c212a 25%, #262e3b 37%, #1c212a 63%); }
+:root[data-theme="dark"] ::selection { background: rgba(129, 140, 248, .32); }
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #3a4352; }
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: #4b5668; }
+:root[data-theme="dark"] .skip-link { background: #e8ecff; color: #101113; }
+:root[data-theme="dark"] .btn-primary { color: #101113; font-weight: 600; }
+:root[data-theme="dark"] .btn-primary:hover { color: #101113; }
+:root[data-theme="dark"] .btn-primary .spinner { border-color: rgba(16, 17, 19, .3); border-top-color: #101113; }
+:root[data-theme="dark"] .btn-danger-solid { background: #c93838; border-color: #c93838; color: #fff; }
+:root[data-theme="dark"] .btn-danger-solid:hover { background: #b62f2f; border-color: #b62f2f; color: #fff; }
+:root[data-theme="dark"] .incidents-page .table td .btn-primary:hover { color: #101113; }
