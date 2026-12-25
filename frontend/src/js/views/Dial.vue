@@ -95,6 +95,20 @@ const filteredStrategies = computed(() => {
 
 const activePresetDesc = computed(() => (PRESETS.find((p) => p.key === activePreset.value) || { desc: '保守：低并发短输入；推荐：默认基线；激进：长输入高并发' }).desc);
 
+// 套用预设/策略后记录参数快照，用于提示用户是否已手动改过参数
+const appliedSnapshot = ref('');
+function currentParamsSnapshot(): string { return JSON.stringify(buildParams()); }
+const strategyModified = computed(() => !!(appliedStrategyId.value && appliedSnapshot.value && currentParamsSnapshot() !== appliedSnapshot.value));
+const presetModified = computed(() => !!(activePreset.value && appliedSnapshot.value && currentParamsSnapshot() !== appliedSnapshot.value));
+const configSourceLabel = computed(() => {
+  if (appliedStrategy.value) return `策略「${appliedStrategy.value.name}」${strategyModified.value ? '（已修改）' : ''}`;
+  if (activePreset.value) {
+    const preset = PRESETS.find((p) => p.key === activePreset.value);
+    return `预设「${preset ? preset.label : activePreset.value}」${presetModified.value ? '（已修改）' : ''}`;
+  }
+  return '手动配置';
+});
+
 async function loadAll() {
   loading.value = true;
   loadError.value = '';
@@ -143,6 +157,7 @@ async function loadStrategies() {
     strategyLoadError.value = '';
     if (appliedStrategyId.value && !strategies.value.some((s: any) => s.id === appliedStrategyId.value)) {
       appliedStrategyId.value = '';
+      appliedSnapshot.value = '';
     }
   } catch (e) {
     // 保留上次策略并显式提示，成功后自动清除
@@ -173,6 +188,7 @@ function applyPreset(preset: any) {
   Object.assign(form, next);
   appliedStrategyId.value = '';
   activePreset.value = preset.key;
+  appliedSnapshot.value = currentParamsSnapshot();
   formError.value = '';
   toast(`已套用「${preset.label}」预设：${preset.desc}`, 'success', 2800);
 }
@@ -351,6 +367,7 @@ function applyStrategy(s: any, silent = false) {
   form.image_id = images.value.some((i: any) => i.id === img) ? img : '';
   appliedStrategyId.value = s.id;
   activePreset.value = '';
+  appliedSnapshot.value = currentParamsSnapshot();
   formError.value = '';
   if (!silent) toast(`已套用拨测策略「${s.name}」`, 'success', 3000);
 }
@@ -405,7 +422,11 @@ async function submitStrategy() {
     if (strategyModal.id) saved = await api.put('/api/strategies/' + strategyModal.id, payload);
     else saved = await api.post('/api/strategies', payload);
     await loadStrategies();
-    if (!strategyModal.id && saved && saved.id) appliedStrategyId.value = saved.id;
+    if (!strategyModal.id && saved && saved.id) {
+      appliedStrategyId.value = saved.id;
+      activePreset.value = '';
+      appliedSnapshot.value = currentParamsSnapshot();
+    }
     toast(strategyModal.id ? '拨测策略已更新' : '拨测策略已保存，可在「拨测计划」中关联多个模型复用');
     strategyModal.open = false;
   } catch (e) {
@@ -474,7 +495,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
 <template>
   <div class="fade-in">
-    <div v-if="embedded" class="embedded-toolbar">
+    <div v-if="embedded" class="embedded-toolbar" style="justify-content: space-between">
       <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
       <n-button type="primary" @click="startDial" :disabled="running || !form.target_id" :loading="running">{{ running ? '拨测执行中…' : '开始拨测' }}</n-button>
     </div>
@@ -500,28 +521,10 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
     <div v-else class="dial-layout">
       <div class="card card-pad dial-form">
-        <SectionHead title="拨测配置" desc="按场景、请求、缓存、并发分组；可一键套用预设或已有策略" />
+        <SectionHead title="拨测配置" desc="先选目标与模式，再套用预设/策略并微调，最后开始拨测或保存为策略" />
 
         <div class="flex-col" style="gap:14px">
-          <div class="form-row">
-            <label>参数预设</label>
-            <n-radio-group :value="activePreset" @update:value="onPresetChange" style="width:100%">
-              <n-radio-button v-for="p in PRESETS" :key="p.key" :value="p.key">{{ p.label }}</n-radio-button>
-            </n-radio-group>
-            <span class="form-hint">{{ activePresetDesc }}</span>
-          </div>
-
-          <div class="form-row">
-            <label>拨测策略</label>
-            <div class="flex" style="gap:8px">
-              <n-select style="flex:1;min-width:0" :value="appliedStrategyId" :options="strategyOptions" aria-label="选择拨测策略" @update:value="onSelectStrategy" />
-              <n-button size="small" @click="openSaveStrategy" title="将当前配置保存为拨测策略">保存为策略</n-button>
-            </div>
-            <span v-if="appliedStrategy" class="form-hint">已套用「{{ appliedStrategy.name }}」：{{ strategySummary(appliedStrategy) }}</span>
-            <span v-else class="form-hint">选择策略可一键填充下方参数；修改后可另存为新策略</span>
-          </div>
-
-          <SectionHead title="场景" desc="目标与请求模式" />
+          <SectionHead title="目标与模式" desc="先确定要测试的模型与请求方式；目标决定可用上下文与 GPU 口径" />
           <div class="form-row">
             <label>目标 <span style="color:var(--danger)">*</span></label>
             <n-select v-model:value="form.target_id" :options="targetOptions" placeholder="请选择目标" aria-label="选择拨测模型目标" />
@@ -540,7 +543,23 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             </n-radio-group>
           </div>
 
-          <SectionHead title="请求" desc="输入长度、输出长度与采样参数" />
+          <SectionHead title="预设与策略" desc="一键套用参数模板或已有策略，再按需微调；策略不绑定具体模型" />
+          <div class="form-row">
+            <label>参数预设</label>
+            <n-radio-group :value="activePreset" @update:value="onPresetChange" style="width:100%">
+              <n-radio-button v-for="p in PRESETS" :key="p.key" :value="p.key">{{ p.label }}</n-radio-button>
+            </n-radio-group>
+            <span class="form-hint">{{ activePresetDesc }}<template v-if="presetModified"> · 当前参数已修改</template></span>
+          </div>
+
+          <div class="form-row">
+            <label>拨测策略</label>
+            <n-select style="width:100%" :value="appliedStrategyId" :options="strategyOptions" aria-label="选择拨测策略" @update:value="onSelectStrategy" />
+            <span v-if="appliedStrategy" class="form-hint">已套用「{{ appliedStrategy.name }}」：{{ strategySummary(appliedStrategy) }}<template v-if="strategyModified"> · 当前参数已修改</template></span>
+            <span v-else class="form-hint">选择策略可一键填充下方参数；调整完成后可在下方保存为新策略</span>
+          </div>
+
+          <SectionHead title="请求" desc="输入输出长度、采样参数与多模态" />
           <div class="form-grid">
             <div class="form-row">
               <label>输入长度（tokens） <MetricHelp :text="'目标输入 Token 数（含共享前缀与唯一后缀）；实际 prompt_tokens 以响应 usage 为准。'" left /></label>
@@ -558,22 +577,29 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
               <n-input-number v-model:value="form.temperature" :min="0" :max="2" :step="0.1" :input-props="{ 'aria-label': '采样温度' }" />
             </div>
             <div class="form-row">
-              <label>附带图片（可选，多模态拨测）</label>
-              <div class="flex" style="gap:6px;flex-wrap:wrap" v-if="images.length">
-                <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: form.image_id === img.id }"
-                  role="button" tabindex="0" :aria-label="'选择图片 ' + img.filename" :aria-pressed="form.image_id === img.id ? 'true' : 'false'"
-                  @click="form.image_id = (form.image_id === img.id ? '' : img.id)" @keydown.enter.self.prevent="form.image_id = (form.image_id === img.id ? '' : img.id)" @keydown.space.self.prevent="form.image_id = (form.image_id === img.id ? '' : img.id)" :title="img.filename">
-                  <img :src="img.url" :alt="img.filename" />
-                  <span v-if="form.image_id === img.id" class="thumb-x" role="button" tabindex="0" aria-label="移除已选图片"
-                    @click.stop="form.image_id = ''" @keydown.enter.self.prevent.stop="form.image_id = ''" @keydown.space.self.prevent.stop="form.image_id = ''">×</span>
-                </div>
+              <label>输出控制</label>
+              <span class="switch">
+                <n-switch v-model:value="form.ignore_eos" :aria-label="'忽略 EOS'" />
+                <span class="small muted">忽略 EOS（按 max_tokens 完整输出）</span>
+              </span>
+            </div>
+          </div>
+          <div class="form-row">
+            <label>附带图片（可选，多模态拨测）</label>
+            <div class="flex" style="gap:6px;flex-wrap:wrap" v-if="images.length">
+              <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: form.image_id === img.id }"
+                role="button" tabindex="0" :aria-label="'选择图片 ' + img.filename" :aria-pressed="form.image_id === img.id ? 'true' : 'false'"
+                @click="form.image_id = (form.image_id === img.id ? '' : img.id)" @keydown.enter.self.prevent="form.image_id = (form.image_id === img.id ? '' : img.id)" @keydown.space.self.prevent="form.image_id = (form.image_id === img.id ? '' : img.id)" :title="img.filename">
+                <img :src="img.url" :alt="img.filename" />
+                <span v-if="form.image_id === img.id" class="thumb-x" role="button" tabindex="0" aria-label="移除已选图片"
+                  @click.stop="form.image_id = ''" @keydown.enter.self.prevent.stop="form.image_id = ''" @keydown.space.self.prevent.stop="form.image_id = ''">×</span>
               </div>
-              <div class="flex" style="gap:8px">
-                <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" style="display:none" @change="onPickImage" aria-label="上传拨测图片" />
-                <n-button size="small" @click="triggerImagePick" :disabled="uploading" :loading="uploading">{{ uploading ? '上传中' : '上传图片' }}</n-button>
-                <span class="small muted" v-if="selectedImage">已选用：{{ selectedImage.filename }}（{{ (selectedImage.size_bytes / 1024).toFixed(0) }} KB）</span>
-                <span class="small muted" v-else-if="!images.length">仅支持 jpg/png/webp/bmp，单张 ≤ {{ settings.max_image_size_mb || 10 }}MB</span>
-              </div>
+            </div>
+            <div class="flex" style="gap:8px">
+              <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" style="display:none" @change="onPickImage" aria-label="上传拨测图片" />
+              <n-button size="small" @click="triggerImagePick" :disabled="uploading" :loading="uploading">{{ uploading ? '上传中' : '上传图片' }}</n-button>
+              <span class="small muted" v-if="selectedImage">已选用：{{ selectedImage.filename }}（{{ (selectedImage.size_bytes / 1024).toFixed(0) }} KB）</span>
+              <span class="small muted" v-else-if="!images.length">仅支持 jpg/png/webp/bmp，单张 ≤ {{ settings.max_image_size_mb || 10 }}MB</span>
             </div>
           </div>
 
@@ -611,20 +637,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             </div>
           </div>
 
-          <SectionHead title="并发" desc="单轮并发与输出控制" />
-          <div class="form-grid">
-            <div class="form-row">
-              <label>单轮并发 <MetricHelp :text="metricHelp.concurrency" left /></label>
-              <n-input-number v-model:value="form.concurrency" :min="1" :max="settings.max_dial_concurrency || 50" :input-props="{ 'aria-label': '单轮并发数' }" />
-              <span class="form-hint">1–{{ settings.max_dial_concurrency || 50 }}，默认 1</span>
-            </div>
-            <div class="form-row">
-              <label>输出控制</label>
-              <span class="switch">
-                <n-switch v-model:value="form.ignore_eos" :aria-label="'忽略 EOS'" />
-                <span class="small muted">忽略 EOS（按 max_tokens 完整输出）</span>
-              </span>
-            </div>
+          <SectionHead title="并发" desc="单轮并发数" />
+          <div class="form-row">
+            <label>单轮并发 <MetricHelp :text="metricHelp.concurrency" left /></label>
+            <n-input-number v-model:value="form.concurrency" :min="1" :max="settings.max_dial_concurrency || 50" :input-props="{ 'aria-label': '单轮并发数' }" />
+            <span class="form-hint">1–{{ settings.max_dial_concurrency || 50 }}，默认 1</span>
           </div>
 
           <Callout v-if="maxModelLen" :tone="contextExceeded ? 'bad' : 'info'" :title="contextExceeded ? '超出最大上下文' : '上下文占用'">
@@ -704,22 +721,22 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>
           </div>
           <h3>准备开始第一轮拨测</h3>
-          <p>在左侧选择目标与场景。建议先用「保守」预设测基线，再用「推荐」预设验证前缀缓存命中率与 TTFT 改善；拨测完成后可一键保存为拨测策略。</p>
+          <p>按左侧顺序操作：先选目标和请求模式，再套用预设或已有策略并微调参数，最后开始拨测；结果满意后可保存为拨测策略。</p>
           <div class="section-steps mt20">
             <div class="step">
               <div class="step-num">1</div>
-              <div class="step-title">选择目标</div>
+              <div class="step-title">选择目标与模式</div>
               <div class="step-desc">确认模型名、最大上下文与 GPU 卡数快照正确</div>
             </div>
             <div class="step">
               <div class="step-num">2</div>
-              <div class="step-title">设置场景</div>
-              <div class="step-desc">输入长度 512、block 16、预热 1 次，可验证理论/实际命中率</div>
+              <div class="step-title">套用预设或策略</div>
+              <div class="step-desc">一键填入输入长度、缓存、并发等参数，再按需微调</div>
             </div>
             <div class="step">
               <div class="step-num">3</div>
-              <div class="step-title">保存策略</div>
-              <div class="step-desc">将参数组合保存为策略，在拨测计划中关联多个模型定时执行</div>
+              <div class="step-title">执行并沉淀策略</div>
+              <div class="step-desc">先开始拨测看结果；满意后保存为策略，在拨测计划中定时复用</div>
             </div>
           </div>
           <Callout tone="info" title="口径说明">TTFT/TPOT 仅流式可测；非流式仅统计 E2E 与输出吞吐。实际命中率主口径为响应 usage.cached_tokens，Prometheus 指标仅作交叉参考。</Callout>
@@ -727,6 +744,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             <SectionHead title="当前配置摘要" desc="随左侧表单实时更新，便于启动前复核" />
             <div class="kv-list summary-list">
               <div class="kv"><span class="kv-k">目标</span><span class="kv-v truncate" :title="selectedTarget ? selectedTarget.name : ''">{{ selectedTarget ? selectedTarget.name : '未选择' }}</span></div>
+              <div class="kv"><span class="kv-k">参数来源</span><span class="kv-v truncate" :title="configSourceLabel">{{ configSourceLabel }}</span></div>
               <div class="kv"><span class="kv-k">输出模式</span><span class="kv-v">{{ form.stream ? '流式' : '非流式' }}</span></div>
               <div class="kv"><span class="kv-k">输入 / 输出</span><span class="kv-v mono">{{ form.input_tokens }} / {{ form.max_tokens }} tokens</span></div>
               <div class="kv"><span class="kv-k">缓存场景</span><span class="kv-v">{{ form.cache_scenario === 'cold' ? '冷缓存' : (form.cache_scenario === 'hot' ? '热缓存' : ('指定 ' + form.hit_rate + '%')) }}</span></div>
@@ -741,7 +759,6 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
       <SectionHead title="拨测策略库" desc="策略只保存拨测参数，不绑定具体模型；在「拨测计划」中选择策略并关联多个模型，即可统一按固定间隔与生效时段调度">
         <template #actions>
           <n-button size="small" @click="loadStrategies">刷新</n-button>
-          <n-button size="small" type="primary" @click="openSaveStrategy">保存当前配置为策略</n-button>
         </template>
       </SectionHead>
 
@@ -757,7 +774,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
       </FilterBar>
 
-      <EmptyState v-if="!strategies.length && !strategyLoadError" title="还没有拨测策略" desc="完成一次拨测后点击「保存为策略」，或直接保存左侧当前配置；策略可在「拨测计划」中关联多个模型复用。" />
+      <EmptyState v-if="!strategies.length && !strategyLoadError" title="还没有拨测策略" desc="在左侧配置好参数后点击「保存当前配置为策略」，或完成拨测后在结果卡片保存；策略可在「拨测计划」中关联多个模型复用。" />
       <EmptyState v-else-if="strategies.length && !filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
         <n-button @click="clearStrategyKeyword">清空搜索</n-button>
       </EmptyState>
@@ -776,7 +793,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
               <td data-label="更新时间" class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
               <td data-label="操作" class="actions-col">
                 <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
-                  <n-button size="small" quaternary @click="applyStrategy(s)">套用</n-button>
+                  <n-button size="small" quaternary :disabled="s.id === appliedStrategyId && !strategyModified" @click="applyStrategy(s)">{{ s.id === appliedStrategyId ? (strategyModified ? '重新套用' : '已套用') : '套用' }}</n-button>
                   <n-button size="small" quaternary @click="openEditStrategy(s)">编辑</n-button>
                   <n-button size="small" quaternary @click="askDeleteStrategy(s)">删除</n-button>
                 </div>
