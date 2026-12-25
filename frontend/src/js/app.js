@@ -16,7 +16,7 @@ import { MonitorView } from './views/Monitor.js';
 
 import ChatView from './views/Chat.vue';
 import HistoryView from './views/History.vue';
-import { SettingsView } from './views/Settings.js';
+import SettingsView from './views/Settings.vue';
 import { IncidentsView } from './views/Incidents.js';
 import DialAlertsView from './views/DialAlerts.vue';
 import MonitorAlertsView from './views/MonitorAlerts.vue';
