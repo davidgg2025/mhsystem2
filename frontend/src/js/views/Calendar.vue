@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 时间日历：独立维护节假日/调休，查看工作时段、下次切换与未来 14 天时间标签
 import { ref, reactive, computed, onMounted, onBeforeUnmount, type CSSProperties } from 'vue';
+import { NButton, NRadioGroup, NRadioButton } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
 import { Modal, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
@@ -202,7 +203,7 @@ onBeforeUnmount(() => {
   <div class="fade-in calendar-page">
     <PageHead title="时间日历" desc="维护节假日与调休，查看工作时段、下次切换与未来 14 天时间标签；供拨测计划、健康监测与历史记录统一使用。">
       <template #actions>
-        <button class="btn" @click="refresh" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
+        <n-button size="small" @click="refresh" :disabled="refreshing" :loading="refreshing">刷新</n-button>
       </template>
     </PageHead>
 
@@ -216,16 +217,16 @@ onBeforeUnmount(() => {
             <MetricHelp :text="'本地时间判定优先级：节假日 → 特殊工作日（调休）→ 工作日+工作时段 → 非工作时段。点击任意日期可单独设置为节假日或特殊工作日。'" />
           </template>
           <template #actions>
-            <button class="btn btn-sm" @click="shiftMonth(-1)">‹ 上一月</button>
-            <button class="btn btn-sm" @click="backToToday">本月</button>
-            <button class="btn btn-sm" @click="shiftMonth(1)">下一月 ›</button>
+            <n-button size="small" @click="shiftMonth(-1)">‹ 上一月</n-button>
+            <n-button size="small" @click="backToToday">本月</n-button>
+            <n-button size="small" @click="shiftMonth(1)">下一月 ›</n-button>
           </template>
         </SectionHead>
 
         <Callout v-if="calError" tone="bad" title="时间信息加载失败" class="mb12">
           <div>{{ calError }}</div>
           <div class="mt8">建议：确认本机服务仍在运行后重试。</div>
-          <button class="btn btn-sm mt8" @click="loadCalendar">重试</button>
+          <n-button size="small" class="mt8" @click="loadCalendar">重试</n-button>
         </Callout>
 
         <div class="flex between flex-wrap" style="gap:12px;padding:12px 14px;border-radius:13px;background:var(--surface-soft);border:1px solid var(--border-soft)">
@@ -276,7 +277,7 @@ onBeforeUnmount(() => {
         <div class="card card-pad">
           <SectionHead title="工作时段与工作日" desc="只读展示，需修改请前往设置页">
             <template #actions>
-              <button class="btn btn-sm btn-ghost" @click="goSettings">去设置 →</button>
+              <n-button size="small" quaternary @click="goSettings">去设置 →</n-button>
             </template>
           </SectionHead>
           <div class="kv-list" style="grid-template-columns:1fr" v-if="calNow">
@@ -310,18 +311,16 @@ onBeforeUnmount(() => {
 
     <Modal v-if="dayModal.open" title="设置日期类型" :subtitle="dayModal.date + (dayModal.slot ? ' · ' + dayModal.slot : '')" @close="dayModal.open = false">
       <div class="flex-col" style="gap:14px">
-        <div class="segmented" style="width:100%">
-          <button type="button" style="flex:1" :class="{ active: dayModal.day_type === 'normal' }" @click="dayModal.day_type = 'normal'">默认规则</button>
-          <button type="button" style="flex:1" :class="{ active: dayModal.day_type === 'holiday' }" @click="dayModal.day_type = 'holiday'">节假日</button>
-          <button type="button" style="flex:1" :class="{ active: dayModal.day_type === 'special_workday' }" @click="dayModal.day_type = 'special_workday'">特殊工作日</button>
-        </div>
+        <n-radio-group v-model:value="dayModal.day_type" style="width:100%">
+          <n-radio-button value="normal" style="flex:1">默认规则</n-radio-button>
+          <n-radio-button value="holiday" style="flex:1">节假日</n-radio-button>
+          <n-radio-button value="special_workday" style="flex:1">特殊工作日</n-radio-button>
+        </n-radio-group>
         <Callout tone="info">节假日全天按「节假日」标签，不计入工作时段；特殊工作日（调休）按工作日规则判定；选择「默认规则」将清除该日期的自定义设置。</Callout>
       </div>
       <template #footer>
-        <button class="btn" @click="dayModal.open = false" :disabled="dayModal.loading">取消</button>
-        <button class="btn btn-primary" @click="saveDay" :disabled="dayModal.loading">
-          <span v-if="dayModal.loading" class="spinner"></span>保存
-        </button>
+        <n-button @click="dayModal.open = false" :disabled="dayModal.loading">取消</n-button>
+        <n-button type="primary" @click="saveDay" :disabled="dayModal.loading" :loading="dayModal.loading">保存</n-button>
       </template>
     </Modal>
   </div>

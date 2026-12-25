@@ -59,8 +59,11 @@ const REQUIRED_SOURCE = [
   'js/views/Home.vue',
   'js/views/Operations.vue',
   'js/views/Settings.vue',
-  'js/views/Incidents.js',
+  'js/views/Incidents.vue',
   'js/views/Calendar.vue',
+  'js/views/Targets.vue',
+  'js/views/Monitor.vue',
+  'js/views/Stress.vue',
 ];
 
 function walk(dir, out = []) {
@@ -1184,32 +1187,27 @@ async function browserChecks() {
     consoleErrors = [];
     await evaluate(`window.location.hash = '#/monitor?target=T1'`);
     await waitFor(settleExpr({ title: '监测总览' }), 15000);
-    await waitFor(`!!document.querySelector('select[aria-label="按事件类型筛选"]')`, 12000);
-    const setEventKind = (value) => evaluate(`(async () => {
-      const sel = document.querySelector('select[aria-label="按事件类型筛选"]');
+    await waitFor(`!!document.querySelector('[aria-label="按事件类型筛选"]')`, 12000);
+    const pickEventOption = (ariaLabel, optionText) => evaluate(`(async () => {
+      const sel = document.querySelector('[aria-label="${ariaLabel}"]');
       if (!sel) return 'no-select';
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-      setter.call(sel, ${JSON.stringify(value)});
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 1000));
+      (sel.querySelector('.n-base-selection') || sel).click();
+      await new Promise((r) => setTimeout(r, 400));
+      const opts = [...document.querySelectorAll('.n-base-select-option')];
+      const hit = opts.find((o) => (o.innerText || '').trim() === ${JSON.stringify(optionText)});
+      if (!hit) return 'no-option:' + opts.map((o) => o.innerText).join(',');
+      hit.click();
+      await new Promise((r) => setTimeout(r, 1100));
       return window.location.hash;
     })()`);
-    const kindHash = await setEventKind('threshold_kv');
+    const kindHash = await pickEventOption('按事件类型筛选', '阈值 · KV');
     record('事件类型筛选写入地址栏', String(kindHash).includes('ekind=threshold_kv'), `hash=${kindHash}`);
     const listed = await evaluate(`[...document.querySelectorAll('[id^="monitor-event-"]')].map((el) => el.innerText)`);
     record('类型筛选只保留匹配事件', Array.isArray(listed) && listed.length === 1 && listed[0].includes('KV Cache'), JSON.stringify(listed));
-    await setEventKind('');
+    await pickEventOption('按事件类型筛选', '全部类型');
     const allAgain = await evaluate(`[...document.querySelectorAll('[id^="monitor-event-"]')].length`);
     record('清空类型筛选恢复全部事件', allAgain === 2, `条数=${allAgain}`);
-    const sevHash = await evaluate(`(async () => {
-      const sel = document.querySelector('select[aria-label="按事件级别筛选"]');
-      if (!sel) return 'no-select';
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-      setter.call(sel, 'critical');
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 1000));
-      return window.location.hash;
-    })()`);
+    const sevHash = await pickEventOption('按事件级别筛选', '严重');
     record('事件级别筛选写入地址栏', String(sevHash).includes('eseverity=critical'), `hash=${sevHash}`);
     const sevListed = await evaluate(`[...document.querySelectorAll('[id^="monitor-event-"]')].map((el) => el.innerText)`);
     record('级别筛选只保留严重事件', Array.isArray(sevListed) && sevListed.length === 1 && sevListed[0].includes('KV Cache'), JSON.stringify(sevListed));
@@ -1348,10 +1346,10 @@ async function browserChecks() {
     record('目标深链还原详情抽屉', tgtRestored, tgtRestored ? '' : `hash=${await evaluate('window.location.hash')} drawer=${await evaluate(`document.querySelectorAll('.drawer').length`)} title=${await evaluate(`(document.querySelector('.drawer .drawer-title') || {}).innerText || 'no-title'`)} sub=${await evaluate(`(document.querySelector('.drawer .drawer-sub') || {}).innerText || ''`)}`);
     const tgtFilterRestored = await evaluate(`(async () => {
       const input = document.querySelector('input[placeholder^="搜索目标"]');
-      const select = document.querySelector('select[aria-label="按拨测状态筛选目标"]');
-      return (input ? input.value : '') + '|' + (select ? select.value : '');
+      const select = document.querySelector('[aria-label="按拨测状态筛选目标"]');
+      return (input ? input.value : '') + '|' + (select ? (select.innerText || '').trim() : '');
     })()`);
-    record('目标深链还原筛选条件', tgtFilterRestored === '目标|unprobed', `实际=${tgtFilterRestored}`);
+    record('目标深链还原筛选条件', tgtFilterRestored === '目标|未探测', `实际=${tgtFilterRestored}`);
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('目标深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
@@ -1471,14 +1469,14 @@ async function browserChecks() {
     requests.length = 0;
     const batchUi = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const boxes = () => [...document.querySelectorAll('tbody input[type="checkbox"]')];
+      const boxes = () => [...document.querySelectorAll('tbody [role="checkbox"]')];
       for (let i = 0; i < 40 && boxes().length < 2; i++) await sleep(100);
-      const all = document.querySelector('thead input[type="checkbox"]');
+      const all = document.querySelector('thead [role="checkbox"]');
       if (!all) return 'no-all';
       all.click();
       await sleep(200);
       const bar1 = document.body.innerText.includes('已选 2 / 2 条可处置异常');
-      const rowChecked = boxes().every((b) => b.checked);
+      const rowChecked = boxes().every((b) => b.getAttribute('aria-checked') === 'true');
       all.click();
       await sleep(150);
       const cleared = !document.body.innerText.includes('已选 ');
@@ -1527,7 +1525,7 @@ async function browserChecks() {
     postUrls = [];
     const silCancel = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const all = document.querySelector('thead input[type="checkbox"]');
+      const all = document.querySelector('thead [role="checkbox"]');
       if (all) all.click();
       await sleep(200);
       const open = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '批量静默');

@@ -201,7 +201,7 @@ backend/app/
   mock_vllm.py  本地 Mock 大模型服务（断网联调/测试）
 frontend/       前端工程（Vite + TypeScript + Vue SFC + Naive UI）
   index.html     Vite 入口模板（保留 __LOCAL_TOKEN__ 注入位与首屏主题脚本）
-  src/          前端源码（main.ts、App.vue、js/ 存量视图与共享模块，逐步迁入 SFC/TS）
+  src/          前端源码（Vite + TS + Vue SFC + Naive UI：main.ts、App.vue、js/views/*.vue 与 js/ 共享模块）
   dist/         构建产物（index.html + assets/，需提交入库；运行期由后端直接托管）
 scripts/        start_platform.sh / stop_platform.sh（WSL）与 build_package.ps1（绿色包组装）
 start.bat       Windows 启动脚本（便携 Python / .venv / 本机 Python 自动选择）

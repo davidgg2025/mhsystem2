@@ -50,7 +50,7 @@
 | `backend/app/services` | 业务：目标管理与导入导出、拨测（含并发拨测）、压测引擎 `stressor`、任务组矩阵与推荐 `planner`、诊断 `diagnostics`、报告 `report`、实时通道 `ws`、监测 `monitor`、异常闭环 `incidents`、规则建议 `recommendations`、基线 `baseline`、审计 `audit`、本地埋点 `usage`、拨测策略与计划调度 `schedule`、体验对话 `chat`、模板 `templates`、维护（导出/恢复/清理）`maintenance`、设置、日历、图片库、备份（周期拨测已融合到 `schedule` 计划调度） | 密钥/请求头对外必须经 `mask_secret` / `mask_headers` 脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
 | `backend/app/api/routes.py` / `routes_ops.py` | `/api/*` REST 路由；`routes_ops.py` 承载异常、基线、目标变更、审计与本地使用分析 | 统一返回 JSON；错误由 `AppError` 处理器输出 `{"error": {"code","message","details"}}` |
 | `backend/app/main.py` | `create_app` 应用工厂、lifespan、异常处理器、静态托管与令牌注入 | lifespan 内执行迁移、启动复位、启动备份 |
-| `frontend/dist` | Vue 3（全局构建）+ ESM 模块页面，无构建步骤；主题与布局集中在 `styles.css`（Midnight Instrument 设计变量见 `:root`，末尾追加「设计系统 v2」与 P0 增量层）；P0 页面包括 `views/Incidents.js`、`views/Onboarding.js`、`views/Telemetry.js` 与角色化 `views/Dashboard.js`；`views/Calendar.js` 为独立时间日历页（`#/calendar`），`views/CalendarPlans.js` 只负责拨测计划 | 所有写请求通过 `js/api.js` 自动附带令牌头；静态资源（JS/CSS）由 `FreshScriptMiddleware` 返回 `Cache-Control: no-store` 并丢弃 `If-None-Match`/`If-Modified-Since`（保证每次都是完整体，页面刷新即用新代码；本机文件小，代价可忽略），`/vendor/` 下的第三方库为例外（约 1.2MB 且不随业务变更，仍 `no-cache` + ETag 校验可回 304），其余静态资源仍 `no-cache`（按 ETag 校验），`index.html` 为 `no-store`；视图状态（筛选、时间范围、页码、正在查看的异常）用 `history.replaceState` 同步到 hash 查询串（如 `#/incidents?deteriorating=1&severity=critical&offset=20&id=<异常编号>`、`#/monitor?days=30`），刷新/收藏可还原，且不使用 `location.hash` 赋值以避免路由重挂载；新增模板请复用既有 class 或补充对应响应式样式 |
+| `frontend/src`（源码）/ `frontend/dist`（产物，入库） | 2026-12-25 起为 Vite + TypeScript + Vue SFC + Naive UI：视图在 `frontend/src/js/views/*.vue`（如 `Incidents.vue`、`Calendar.vue`、`CalendarPlans.vue`、`ModuleSettings.vue`、`Settings.vue`），壳/状态/接口/共享组件在 `frontend/src/js/`；`styles.css` 为全局设计变量与遗留样式层；构建产物 `frontend/dist/assets/*` 提交入库 | 所有写请求通过 `js/api.ts` 自动附带令牌头；静态资源由后端托管 `frontend/dist`（`index.html` 为 `no-store` 并注入本地令牌）；视图状态（筛选、时间范围、页码、正在查看的异常）用 `history.replaceState` 同步到 hash 查询串（如 `#/incidents?deteriorating=1&severity=critical&offset=20&id=<异常编号>`、`#/monitor?days=30`），刷新/收藏可还原，且不使用 `location.hash` 赋值以避免路由重挂载；新样式优先写在 SFC `<style scoped>`，复用既有 class，不继续加全局覆盖层 |
 | `frontend/dist/js/ui.js` | 设计系统 v2 组件：`statusTone` / `StBadge` / `Kpi` / `PageHead` / `SectionHead` / `FilterBar` / `Callout` / `Drawer` / `GlossaryDrawer` | 状态语义色全站统一（健康/亚健康/异常/离线/运行中/未知），与托盘、通知共用同一套词 |
 | `frontend/dist/js/shell.js` | `CommandPalette` / `NotificationCenter` / `TaskBar` / `deriveNotifications` / `refreshNotifications` | 通知与托盘告警同源；`deriveNotifications` 为纯函数，只读接口失败时静默降级 |
 | `frontend/dist/js/store.js` | 全局状态：toast、收藏、通知已读、外壳开关（localStorage 持久化） | localStorage 不可用时仅影响持久化，不影响功能 |
@@ -193,8 +193,8 @@ curl -s http://127.0.0.1:8765/api/health
 
 ## 拨测管理模块（2026-12-20 合并，2026-12-22 时间日历拆出）
 
-- 左侧导航一级模块「拨测管理」，内部使用「拨测策略 / 拨测计划」两个页签；`frontend/dist/js/views/DialManagement.js` 为容器页，`Dial.js` 与 `CalendarPlans.js` 支持 `embedded` 模式（嵌入时隐藏各自页面标题，仅保留操作工具栏）。
-- 「时间日历」已拆为独立页面 `views/Calendar.js`（`#/calendar`，导航「系统 → 时间日历」），拨测计划页不再包含日历页签；旧链接 `#/dial-management?tab=calendar` 在 `app.js` 的 `parseHash()` 中自动重定向到 `#/calendar`。
+- 左侧导航一级模块「拨测管理」，内部使用「拨测策略 / 拨测计划」两个页签；`frontend/src/js/views/DialManagement.vue` 为容器页，`Dial.vue` 与 `CalendarPlans.vue` 支持 `embedded` 模式（嵌入时隐藏各自页面标题，仅保留操作工具栏）。
+- 「时间日历」已拆为独立页面 `views/Calendar.vue`（`#/calendar`，导航「系统 → 时间日历」），拨测计划页不再包含日历页签；旧链接 `#/dial-management?tab=calendar` 在 `app.js` 的 `parseHash()` 中自动重定向到 `#/calendar`。
 - 旧链接 `#/dial` 自动规范化为 `#/dial-management?tab=strategies`；命令面板、通知与运行中 chip 跳转同步指向 `dial-management?tab=plans`。
 - 验证：旧链接跳转、模块高亮、页签切换、唯一 `h1` 均通过；10 路由冒烟 `danger=0`、运行时错误 0；axe 桌面/移动 20 页 **0 violations**；`pytest` **93 通过**。
 
@@ -242,5 +242,5 @@ curl -s http://127.0.0.1:8765/api/health
 - **定位与命名**：拨测 = 连通性/首 Token/缓存命中（总览 `#/history`、任务 `#/dial-management`、告警 `#/dial-alerts`、设置 `#/dial-settings`）；压测 = 容量/吞吐/横向对比（总览 `#/reports`、任务 `#/stress`、对比 `#/stress-compare`、设置 `#/stress-settings`）；监测 = 健康分/采样/事件闭环（总览 `#/monitor`、告警 `#/monitor-alerts`、设置 `#/monitor-settings`）。
 - **告警功能**：拨测 SLO 告警（`services/slo_watch.py`）与监测事件告警均落入 `/api/incidents?source=dial|monitor`；独立告警页复用 `Incidents.js` 并传 `lockedSource`，锁定来源、标题与写回路由，不再提供来源切换。
 - **对比分析**：压测对比独立成页，支持勾选 2–4 个任务、同配置匹配、结论归因、关键差异/配置差异/指标并列、复制结论与导出 CSV；压测总览保留快捷对比弹窗入口。
-- **设置边界**：模块专属设置由 `ModuleSettings.js` 承载（拨测默认值/SLO/保留；压测上限/任务组/对比阈值/模板/报告保留；监测采样/活跃时段/阈值/保留/目标）；`Settings.js` 只保留平台共性配置（工作时间、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息）。`PUT /api/settings` 支持局部字段提交，`default_slo` 局部提交与现有值合并。
+- **设置边界**：模块专属设置由 `ModuleSettings.vue` 承载（拨测默认值/SLO/保留；压测上限/任务组/对比阈值/模板/报告保留；监测采样/活跃时段/阈值/保留/目标）；`Settings.vue` 只保留平台共性配置（工作时间、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息）。`PUT /api/settings` 支持局部字段提交，`default_slo` 局部提交与现有值合并。
 - **路由同步防护**：各视图 `syncHash` 仅在当前地址仍属于本视图时 `replaceState`，且页面卸载后异步回调不再写地址栏，避免跨页异步竞态回退旧路由。

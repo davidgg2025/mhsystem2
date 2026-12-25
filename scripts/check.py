@@ -106,7 +106,7 @@ def check_backend_tests() -> tuple[bool, str]:
 
 
 def check_frontend_syntax() -> tuple[bool, str]:
-    """前端类型检查 + 构建产物存在性（开发期工具链：Vite + TypeScript + Vue SFC）。
+    """前端类型检查、单元测试与构建产物存在性（开发期工具链：Vite + TypeScript + Vue SFC）。
 
     前端已不再通过单个 JS 文件的 `node --check` 校验；缺少 Node 或
     `frontend/node_modules` 时明确失败并给出修复命令，不再静默跳过。
@@ -122,6 +122,10 @@ def check_frontend_syntax() -> tuple[bool, str]:
     if code != 0:
         lines = [line.strip() for line in out.splitlines() if line.strip()]
         return False, "\n".join(lines[-8:])
+    code, out = run([npm, "test"], cwd=frontend, timeout=180)
+    if code != 0:
+        lines = [line.strip() for line in out.splitlines() if line.strip()]
+        return False, "vitest 失败：\n" + "\n".join(lines[-8:])
     dist = frontend / "dist"
     assets = dist / "assets"
     if not (dist / "index.html").exists() or not assets.exists():
@@ -130,7 +134,7 @@ def check_frontend_syntax() -> tuple[bool, str]:
     css_count = len(list(assets.glob("*.css")))
     if js_count == 0 or css_count == 0:
         return False, f"构建产物不完整（js={js_count}, css={css_count}）；请执行 cd frontend && npm run build"
-    return True, f"vue-tsc 通过；构建产物 index.html + {js_count} 个 JS + {css_count} 个 CSS"
+    return True, f"vue-tsc + vitest 通过；构建产物 index.html + {js_count} 个 JS + {css_count} 个 CSS"
 
 
 def check_frontend_routes() -> tuple[bool, str]:

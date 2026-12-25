@@ -15,7 +15,7 @@
 
 ```
 backend/app/   core(配置/安全/时间/错误) · db(单连接+迁移) · repositories · clients · services · api · main · tray · launch
-frontend/      package.json · index.html · src/(main.ts · App.vue · js/ 存量模块与视图) · dist/(构建产物，入库)
+frontend/      package.json · index.html · src/(main.ts · App.vue · js/(views/*.vue 视图 · 壳/状态/接口/共享组件)) · dist/(构建产物，入库)
 tests/         pytest(不依赖真实 vLLM) · frontend_smoke.mjs(Chromium CDP) · test_frontend_routes.py(前端↔后端路由契约)
 docs/          README(索引) · CONTRACTS(接口口径详细版) · MAP.html · ROLLBACK.md · product/(边界/路线/设计取舍)
 ```
@@ -40,7 +40,7 @@ docs/          README(索引) · CONTRACTS(接口口径详细版) · MAP.html ·
 
 | 想改什么 | 入口文件 |
 |---|---|
-| 页面/交互 | `frontend/src/js/views/<Page>.vue/.js` + 复用组件（逐步迁移到 Naive UI 与 `<style scoped>`） |
+| 页面/交互 | `frontend/src/js/views/<Page>.vue`（SFC + TS + Naive UI）+ `frontend/src/js/` 共享组件；改完 `cd frontend && npm run build` 并提交 `frontend/dist` |
 | 样式/主题 | `frontend/src/styles.css` 顶部 `:root` 令牌（唯一来源，禁止行内色值）；新组件样式随 SFC scoped |
 | 接口 | `backend/app/api/routes.py`（主）/ `routes_ops.py`（异常/报告/通知/审计） |
 | 业务口径 | `backend/app/services/*`；指标口径在 `metrics.py`、`observation.py`、`operations.py` |

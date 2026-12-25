@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IncidentsView } from './Incidents.js';
+import IncidentsView from './Incidents.vue';
 
 const props = defineProps<{ query?: Record<string, string> }>();
 </script>

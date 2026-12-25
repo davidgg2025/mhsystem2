@@ -31,6 +31,7 @@
 ## 一·六、架构模型与健康度（architecture-visualization 生成）
 
 > 生成基线：commit `748bc0b`（2026-12-22）。代码结构变更后按 `architecture/living-architecture-checks.md` 刷新。
+> **注意（2026-12-25）**：前端已迁移到 Vite + TypeScript + Vue SFC + Naive UI（源码 `frontend/src`、产物 `frontend/dist`），基线中所有涉及前端目录/零构建 JS 视图的结论已过时，仅后端/数据/安全结论仍可参考；下次刷新架构模型时一并更新。
 
 | 文档 | 内容 | 何时读 |
 |---|---|---|
