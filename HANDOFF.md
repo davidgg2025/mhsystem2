@@ -56,10 +56,10 @@ Python FastAPI + SQLite + Vue 3 前端（现状为零构建；2026-12-25 起按�
 - **控制面与测量面共用事件循环**：新增同步阻塞 IO/重计算必须 `asyncio.to_thread`，否则污染 TTFT/TPOT。
 - **三层观测存储未统一**（拨测散列列 / 压测 summary_json / 监测 JSON）；跨链路聚合各自实现，新聚合先看 `services/observation.py`、`operations.py`、`version_compare.py`。
 - **`styles.css` 分层堆叠有重复选择器**：改界面优先复用既有 class，不要继续加覆盖层；2026-12-25 起前端迁移到 Vite + TypeScript + Vue SFC（路线 2：SFC 化完成后按模块整体切换 Naive UI），视图样式随迁移进 `<style scoped>`，重复规则随迁移删除。
-- **前端迁移进行中**：迁移落地前 `frontend/dist/js/*.js` 仍是手写零构建源码；落地后 `frontend/src` 是唯一源码、`frontend/dist` 仅作构建产物提交入库。
+- **前端迁移进行中**：`frontend/src` 是唯一源码（Vite + TS + Naive UI，存量视图仍在 `src/js/views/*.js` 逐步迁 SFC），`frontend/dist` 仅作构建产物提交入库，改源码后必须 `npm run build` 并连同产物提交。
 - **模型解耦约定**：引擎差异只写在 `backend/app/clients/providers.py`（metrics/tokenize/version/health/扩展参数），客户端与服务层按能力开关与降级；业务代码不要再写 `if vllm` 之类的引擎分支，新增引擎只需补一个 provider 预设。
 - **模块设置边界**：模块专属参数（拨测默认值/SLO/保留、压测上限/模板/对比阈值/报告保留、监测采样/阈值/保留/目标）只放在各模块设置页（`ModuleSettings.js`）；`Settings.js` 只保留平台共性配置。`PUT /api/settings` 支持局部提交，`default_slo` 按分区合并。
-- 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败仅走通知与托盘（设计取舍待定）。
+- 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败已通过 Webhook 直接通知（`notify_event` 事件 `stress` / `plan`，计划失败在恢复或重跑成功前只推一次），但不进入异常工单与告警页（轻量取舍）。
 
 ## 6. 硬约束（绝对不能破坏）
 

@@ -387,3 +387,20 @@ def test_notify_escalation_api(client, auth):
     bad = client.put("/api/notify/escalation", headers=auth, json={"after_minutes": 1})
     assert bad.status_code == 400
     assert bad.json()["error"]["code"] == "INVALID_ESCALATION"
+
+
+async def test_notify_event_filters_by_subscription(db, monkeypatch):
+    svc = _service(db, monkeypatch)
+    await svc.save_channels(
+        [
+            {"name": "压测群", "type": "generic", "url": "https://example.com/a", "enabled": True, "events": ["stress"]},
+            {"name": "计划群", "type": "generic", "url": "https://example.com/b", "enabled": True, "events": ["plan"]},
+            {"name": "全部群", "type": "generic", "url": "https://example.com/c", "enabled": True, "events": []},
+        ]
+    )
+    results = await svc.notify_event("stress", "压测任务已自动熔断", "任务：A")
+    assert len(results) == 2
+    assert all(item["ok"] for item in results)
+    urls = [url for url, _ in _FakeClient.calls]
+    assert "https://example.com/a" in urls and "https://example.com/c" in urls
+    assert "https://example.com/b" not in urls
