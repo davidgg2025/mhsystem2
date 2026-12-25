@@ -1,4 +1,4 @@
-const { ref, reactive, computed, watch, onMounted, onBeforeUnmount } = window.Vue;
+const { ref, reactive, computed, watch, onMounted, onBeforeUnmount, h } = window.Vue;
 import { api } from './api';
 import { ToastStack } from './components.js';
 import { slotClass, fmtDuration, statusInfo } from './utils';
@@ -20,8 +20,12 @@ import { SettingsView } from './views/Settings.js';
 import { IncidentsView } from './views/Incidents.js';
 import DialAlertsView from './views/DialAlerts.vue';
 import MonitorAlertsView from './views/MonitorAlerts.vue';
-import { DialSettingsView, StressSettingsView, MonitorSettingsView } from './views/ModuleSettings.js';
+import ModuleSettingsView from './views/ModuleSettings.vue';
 import StressCompareView from './views/StressCompare.vue';
+
+const DialSettingsView = { render: () => h(ModuleSettingsView, { moduleKey: 'dial' }) };
+const StressSettingsView = { render: () => h(ModuleSettingsView, { moduleKey: 'stress' }) };
+const MonitorSettingsView = { render: () => h(ModuleSettingsView, { moduleKey: 'monitor' }) };
 
 const ICONS = {
   dial: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>',
