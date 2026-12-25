@@ -15,7 +15,7 @@ import { ReportsView } from './views/Reports.js';
 import { MonitorView } from './views/Monitor.js';
 
 import { ChatView } from './views/Chat.js';
-import { HistoryView } from './views/History.js';
+import HistoryView from './views/History.vue';
 import { SettingsView } from './views/Settings.js';
 import { IncidentsView } from './views/Incidents.js';
 import DialAlertsView from './views/DialAlerts.vue';
