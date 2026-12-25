@@ -1680,10 +1680,6 @@ details.adv { border-color: var(--border); border-radius: 8px; background: var(-
 .nav { gap: 2px; }
 .nav-item { min-height: 35px; padding: 7px 10px 7px 18px; }
 .nav-item.active { background: var(--primary-50); color: var(--ink); box-shadow: none; }
-.nav-item.active::before {
-  content: ""; position: absolute; left: 5px; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 18px; border-radius: 999px; background: var(--primary);
-}
 .nav-item.active .nav-label { font-weight: 600; }
 .nav-item:hover { background: var(--surface-2); }
 .sidebar-footer { padding: 12px 4px 2px; }
