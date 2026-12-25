@@ -1629,10 +1629,14 @@ details.adv { border-color: var(--border); border-radius: 8px; background: var(-
 .sidebar { width: 244px; padding: 16px 10px 12px; background: #fafafb; }
 .brand { padding: 4px 8px 14px; gap: 10px; }
 .brand-logo { background: linear-gradient(140deg, #1e1f24 0%, #33353c 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
-.nav-group-title { padding: 14px 10px 5px; letter-spacing: .8px; }
+.nav-group-title { padding: 14px 10px 5px 18px; letter-spacing: .8px; }
 .nav { gap: 2px; }
-.nav-item { min-height: 35px; padding: 7px 10px; }
-.nav-item.active { background: var(--primary-50); color: var(--ink); box-shadow: inset 2px 0 0 0 var(--primary); }
+.nav-item { min-height: 35px; padding: 7px 10px 7px 18px; }
+.nav-item.active { background: var(--primary-50); color: var(--ink); box-shadow: none; }
+.nav-item.active::before {
+  content: ""; position: absolute; left: 5px; top: 50%; transform: translateY(-50%);
+  width: 3px; height: 18px; border-radius: 999px; background: var(--primary);
+}
 .nav-item.active .nav-label { font-weight: 600; }
 .nav-item:hover { background: var(--surface-2); }
 .sidebar-footer { padding: 12px 4px 2px; }
