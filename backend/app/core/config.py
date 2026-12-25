@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 APP_ID = "mhsystem"
-APP_NAME = "模型健康管理系统"
+APP_NAME = "模型运营组件"
 VERSION = "0.2.0"
 ALLOWED_BIND_HOSTS = {"127.0.0.1"}
 

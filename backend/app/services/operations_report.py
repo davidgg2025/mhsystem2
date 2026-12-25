@@ -27,7 +27,37 @@ def _fmt(value, digits: int = 2, suffix: str = "") -> str:
 
 def _title(data: dict) -> str:
     days = int(data.get("days") or 7)
+    if days <= 1:
+        return "简报"
     return "周报" if days <= 7 else ("月报" if days <= 31 else f"{days} 天报告")
+
+
+def render_brief_text(data: dict) -> str:
+    """每日运营简报的纯文本摘要，用于前端展示与 Webhook 推送。"""
+    sla = data.get("sla") or {}
+    incidents = data.get("incidents") or {}
+    capacity = data.get("capacity") or {}
+    date_str = str(data.get("generated_at") or now_iso())[:10]
+    availability = sla.get("availability_pct")
+    pct = f"{float(availability):.2f}%" if availability is not None else "—"
+    mttr = incidents.get("mttr_hours")
+    mttr_text = f"{float(mttr):.1f} 小时" if mttr is not None else "—"
+    headroom = capacity.get("kv_headroom_pct")
+    headroom_text = f"{float(headroom):.1f}%" if headroom is not None else "—"
+    if capacity.get("idle_only"):
+        headroom_text += "（仅空载样本，仅供参考）"
+    lines = [
+        f"日期：{date_str}",
+        f"可用性：{pct}（有效样本 {sla.get('counted_samples') if sla.get('counted_samples') is not None else '—'} 条）",
+        f"异常：新增 {incidents.get('total') if incidents.get('total') is not None else '—'}，待处理 {incidents.get('open') if incidents.get('open') is not None else '—'}，MTTR {mttr_text}",
+        f"容量余量：{headroom_text}",
+    ]
+    if availability is None and sla.get("note"):
+        lines.append(f"说明：{sla.get('note')}")
+    quality_note = (data.get("data_quality") or {}).get("note")
+    if quality_note:
+        lines.append(f"数据质量：{quality_note}")
+    return "\n".join(lines)
 
 
 def render_operations_csv(data: dict) -> str:
@@ -35,7 +65,7 @@ def render_operations_csv(data: dict) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     title = _title(data)
-    writer.writerow(["mhsystem 运营" + title])
+    writer.writerow(["模型运营组件 运营" + title])
     writer.writerow(["生成时间", data.get("generated_at") or now_iso()])
     writer.writerow(["统计天数", data.get("days")])
     scope = data.get("scope") or {}
@@ -105,7 +135,7 @@ def render_operations_html(data: dict) -> str:
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mhsystem 运营{title}</title>
+<title>模型运营组件 运营{title}</title>
 <style>
   body{{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1e293b;background:#f8fafc;margin:0;padding:32px;line-height:1.6}}
   .wrap{{max-width:960px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px}}
@@ -119,7 +149,7 @@ def render_operations_html(data: dict) -> str:
   .note{{background:#f8fafc;border-left:3px solid #cbd5e1;padding:10px 14px;font-size:12px;color:#475569;margin:8px 0}}
   .muted{{color:#94a3b8}} .foot{{margin-top:32px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:12px}}
 </style></head><body><div class="wrap">
-<h1>mhsystem 运营{title}</h1>
+<h1>模型运营组件 运营{title}</h1>
 <div class="meta">统计范围：{html.escape(scope_text)} · 近 {days} 天 · 生成于 {html.escape(str(data.get('generated_at') or now_iso()))}</div>
 
 <h2>关键指标</h2>
@@ -144,5 +174,5 @@ def render_operations_html(data: dict) -> str:
 <div class="note">容量：{note(capacity.get('note'))}</div>
 <div class="note">数据质量：{note(quality.get('note'))}</div>
 
-<div class="foot">本报告由本机 mhsystem 生成，数据保存在本地。「—」代表样本不足或无数据，不代表 0。</div>
+<div class="foot">本报告由本机模型运营组件生成，数据保存在本地。「—」代表样本不足或无数据，不代表 0。</div>
 </div></body></html>"""

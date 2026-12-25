@@ -39,6 +39,8 @@ export const OperationsView = {
     const settings = ref(null);
     const operations = ref(null);
     const versionCompare = ref(null);
+    const briefBusy = ref(false);
+    const briefResult = ref(null);
 
     async function load(silent = false) {
       if (!silent) loading.value = true;
@@ -273,10 +275,27 @@ export const OperationsView = {
       }
     }
 
+    async function generateBrief() {
+      if (briefBusy.value) return;
+      briefBusy.value = true;
+      try {
+        const res = await api.post('/api/reports/operations/brief', { push: true });
+        briefResult.value = res || null;
+        const files = (res && res.files) || [];
+        const pushText = res && res.pushed > 0 ? `，已推送 ${res.delivered}/${res.pushed} 个渠道` : '，未配置推送渠道';
+        toast(`已生成今日简报：${files[0] || '已归档'}${pushText}`);
+        load(true);
+      } catch (e) {
+        toast(errorText(e), 'error');
+      } finally {
+        briefBusy.value = false;
+      }
+    }
+
     onMounted(() => load());
 
     return {
-      loading, refreshing, error, load, go, exportReport,
+      loading, refreshing, error, load, go, exportReport, briefBusy, briefResult, generateBrief,
       availability, availabilityRows, incidentTrendTotal, incidentTrendOption,
       capacityRows, capacityAvgPerGpu, opsSummary, slaRows,
       versionRows, versionMeta, versionDeltas,
@@ -285,11 +304,20 @@ export const OperationsView = {
   },
   template: `
   <div class="fade-in">
-    <PageHead title="运营报告" desc="面向业务负责人的只读汇总：SLA、可用性、异常趋势、容量摘要与模型版本对比；指标口径随页展示，缺失不按 0 处理。">
+    <PageHead title="运营报告" desc="面向模型运营项目组的只读汇总：SLA、可用性、异常趋势、容量摘要、模型版本对比与每日运营简报；指标口径随页展示，缺失不按 0 处理。">
       <template #actions>
+        <button class="btn btn-primary" @click="generateBrief" :disabled="briefBusy">
+          <span v-if="briefBusy" class="spinner"></span>生成今日简报
+        </button>
         <button class="btn" @click="load(true)" :disabled="refreshing"><span v-if="refreshing" class="spinner"></span>刷新</button>
       </template>
     </PageHead>
+
+    <div v-if="briefResult" class="card card-pad mb16">
+      <SectionHead title="今日运营简报"
+        :desc="'归档文件：' + ((briefResult.files || []).join('、')) + (briefResult.pushed > 0 ? ' · 已推送 ' + briefResult.delivered + '/' + briefResult.pushed + ' 个渠道' : ' · 未配置推送渠道')" />
+      <pre class="brief-text">{{ briefResult.text }}</pre>
+    </div>
 
     <Callout v-if="error" tone="bad" title="运营报告数据加载失败">
       <div>原因：{{ error }}</div>

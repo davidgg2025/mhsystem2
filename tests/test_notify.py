@@ -72,6 +72,20 @@ async def test_masked_url_keeps_previous_value(db, monkeypatch):
     assert (await svc.channels(masked=False))[0]["url"] == _URL
 
 
+async def test_notify_brief_only_sends_to_subscribed_channels(db, monkeypatch):
+    svc = _service(db, monkeypatch)
+    await svc.save_channels([
+        {"name": "简报群", "type": "wecom", "url": _URL, "enabled": True, "events": ["brief"]},
+        {"name": "仅告警群", "type": "wecom", "url": _URL, "enabled": True, "events": ["open"]},
+    ])
+    results = await svc.notify_brief("日期：2026-12-24\n可用性：99.5%")
+    assert len(results) == 1
+    assert results[0]["ok"] is True
+    assert len(_FakeClient.calls) == 1
+    payload = _FakeClient.calls[0][1]
+    assert "每日运营简报" in str(payload.get("text", "")) or "每日运营简报" in str(payload)
+
+
 async def test_test_send_records_delivery_without_url(db, monkeypatch):
     svc = _service(db, monkeypatch)
     await svc.save_channels([{"name": "值班群", "type": "wecom", "url": _URL}])
