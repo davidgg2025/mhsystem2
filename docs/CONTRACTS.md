@@ -17,7 +17,7 @@
 > 开工前**必须**先读完 **`HANDOFF.md`**，它规定了：
 > - 改完必须运行 `python scripts/check.py`，退出码 0 才算完成
 > - 禁止在未实际运行验证的情况下报告"已完成"
-> - 一次只改一件事，每改一次提交一次 commit（这是所有者的撤销键）
+> - 允许一次处理多件事并合并提交；提交说明按事项分类列明（这是所有者的撤销键）
 > - 风险分级表、已知架构问题清单（不要当成新 bug 去修）、汇报格式
 >
 > 所有者不懂代码，无法靠阅读判断你的工作真假，**只能靠你的诚实和 `check.py` 的退出码**。
@@ -92,7 +92,7 @@
 ```powershell
 # Windows 原生开发（PowerShell，仓库根目录）
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 .\.venv\Scripts\python.exe -m pytest
 
 # 启动平台（仅监听 127.0.0.1:8765；可先设置 $env:PLATFORM_NO_BROWSER = "1"）

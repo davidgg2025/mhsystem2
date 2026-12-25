@@ -5,7 +5,7 @@ import { api } from '../api';
 import { toast } from '../store';
 import { Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../components.js';
 import { StBadge, Kpi, PageHead, SectionHead, Callout, Drawer } from '../ui.js';
-import { fmtTime, slotBadgeClass, errorText } from '../utils';
+import { fmtTime, slotBadgeClass, errorText, strategySummary } from '../utils';
 
 const props = defineProps<{ query?: Record<string, string>; embedded?: boolean }>();
 
@@ -53,6 +53,8 @@ const strategies = ref<any[]>([]);
 const plans = ref<any[]>([]);
 const formError = ref('');
 const targetFilter = ref('');
+// 行内操作防连点：planId -> 'toggle' | 'run'
+const actionBusy = ref<Record<string, string>>({});
 
 const planModal = reactive({ open: false, id: '', saving: false });
 const runsDrawer = reactive<{ open: boolean; plan: any; items: any[]; total: number; loading: boolean; error: string; slot: string }>({ open: false, plan: null, items: [], total: 0, loading: false, error: '', slot: '' });
@@ -129,20 +131,6 @@ async function refreshAll() {
 function targetName(id: string): string {
   const found = targets.value.find((t: any) => t.id === id);
   return found ? found.name : '已删除目标';
-}
-
-function scenarioLabel(p: any): string {
-  if (p.cache_scenario === 'target') return '指定命中 ' + (p.hit_rate ?? 0) + '%';
-  if (p.cache_scenario === 'hot') return '热缓存';
-  return '冷缓存 0%';
-}
-
-function strategySummary(s: any): string {
-  const p = (s && s.params) || {};
-  const stream = p.stream !== false ? '流式' : '非流式';
-  return (p.concurrency || 1) + ' 并发 · ' + stream + ' · ' + scenarioLabel(p)
-    + ' · 输入 ' + (p.input_tokens || 512) + ' / 输出 ' + (p.max_tokens || 32)
-    + ' · block ' + (p.block_size || 16) + ' · 预热 ' + (p.warmup_count || 0);
 }
 
 const selectedStrategy = computed(() => strategies.value.find((s: any) => s.id === planForm.strategy_id) || null);
@@ -391,6 +379,8 @@ async function submitPlan() {
 }
 
 async function togglePlan(p: any) {
+  if (actionBusy.value[p.id]) return;
+  actionBusy.value[p.id] = 'toggle';
   try {
     if (p.enabled) {
       await api.post('/api/plans/' + p.id + '/pause', {});
@@ -402,16 +392,22 @@ async function togglePlan(p: any) {
     await loadPlans();
   } catch (e) {
     toast(errorText(e), 'error', 5000);
+  } finally {
+    delete actionBusy.value[p.id];
   }
 }
 
 async function runNow(p: any) {
+  if (actionBusy.value[p.id]) return;
+  actionBusy.value[p.id] = 'run';
   try {
     await api.post('/api/plans/' + p.id + '/run-now', {});
     toast('已触发一次执行');
     await loadPlans();
   } catch (e) {
     toast(errorText(e), 'error', 5000);
+  } finally {
+    delete actionBusy.value[p.id];
   }
 }
 
@@ -590,8 +586,8 @@ onBeforeUnmount(() => {
                   </td>
                   <td class="actions-col" data-label="操作">
                     <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap">
-                      <n-button size="small" quaternary @click="togglePlan(p)">{{ p.enabled ? '暂停' : '恢复' }}</n-button>
-                      <n-button size="small" quaternary :disabled="p.running" @click="runNow(p)">立即执行</n-button>
+                      <n-button size="small" quaternary :loading="actionBusy[p.id] === 'toggle'" :disabled="!!actionBusy[p.id]" @click="togglePlan(p)">{{ p.enabled ? '暂停' : '恢复' }}</n-button>
+                      <n-button size="small" quaternary :loading="actionBusy[p.id] === 'run'" :disabled="p.running || !!actionBusy[p.id]" @click="runNow(p)">立即执行</n-button>
                       <details class="adv target-more plan-more">
                         <summary>更多</summary>
                         <div class="adv-body flex flex-wrap" style="gap:6px">
@@ -637,7 +633,7 @@ onBeforeUnmount(() => {
         <div class="form-grid">
           <div class="form-row">
             <label>执行间隔（秒，≥5）</label>
-            <n-input-number v-model:value="planForm.interval_sec" :min="5" />
+            <n-input-number v-model:value="planForm.interval_sec" :min="5" :input-props="{ 'aria-label': '执行间隔（秒）' }" />
             <span class="form-hint">按上一轮结束时刻 + 间隔触发；单轮内按关联模型依次执行</span>
           </div>
           <div class="form-row">
@@ -696,7 +692,7 @@ onBeforeUnmount(() => {
       @close="closeRuns">
       <div v-if="runsDrawer.plan" class="meta mb12">运行 {{ runsDrawer.plan.runCount }} · 错过 {{ runsDrawer.plan.missedCount }} · 跳过 {{ runsDrawer.plan.skippedCount }}</div>
       <div class="flex between flex-wrap mb12" style="gap:10px">
-        <div class="small muted">共 {{ runsDrawer.total }} 条，展示最近 100 条</div>
+        <div class="small muted">共 {{ runsDrawer.total }} 条，展示最近 100 条<template v-if="runsDrawer.slot">（当前筛选 {{ runRows.length }} 条）</template></div>
         <n-select style="width:150px" v-model:value="runsDrawer.slot" :options="slotFilterOptions" />
       </div>
       <div v-if="runsDrawer.loading"><LoadingBlock :rows="4" /></div>

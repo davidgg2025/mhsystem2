@@ -11,7 +11,7 @@
 | ID | 标签 | 类型 | sourceRefs | 置信度 |
 |---|---|---|---|---|
 | `actor.operator` | 模型运营工程师（第一用户） | actor | `AGENTS.md:6-7`、`backend/app/launch.py:62-105`、`backend/app/tray.py:478-482` | high |
-| `actor.business-owner` | 业务负责人（第二用户，只读运营报告） | actor | `AGENTS.md:6-7`、`frontend/dist/js/app.js:57`、`backend/app/api/routes_ops.py:212-275` | medium（产品约定，非强制权限） |
+| `actor.business-owner` | 业务负责人（第二用户，只读运营报告） | actor | `AGENTS.md:6-7`、`frontend/src/js/app.js`、`backend/app/api/routes_ops.py:212-275` | medium（产品约定，非强制权限） |
 | `ext.vllm` | vLLM 模型服务（OpenAI 兼容 + Prometheus 指标） | external-system | `backend/app/clients/openai_client.py:1-30`、`backend/app/clients/vllm_metrics.py:1-20`、`backend/app/services/target_service.py:404` | high |
 | `ext.webhook` | Webhook 接收方（告警推送目标） | external-system | `backend/app/services/notify.py:53,193-231`、`backend/app/api/routes_ops.py:280-331` | high（本系统侧）/ unknown（接收端） |
 
@@ -19,7 +19,7 @@
 
 | ID | 标签 | 类型 | sourceRefs | 置信度 |
 |---|---|---|---|---|
-| `container.web` | 浏览器前端 SPA（Vue 3 + ECharts，零构建） | container | `frontend/dist/index.html:7-13`、`frontend/dist/js/app.js:46-97`、`frontend/dist/js/api.js:1-7` | high |
+| `container.web` | 浏览器前端 SPA（Vue 3 + Naive UI + ECharts，Vite 构建，源码 `frontend/src`，产物 `frontend/dist`） | container | `frontend/src/js/app.js`、`frontend/src/js/api.ts`、`frontend/vite.config.ts`、`frontend/dist/index.html` | high |
 | `container.api` | FastAPI 后端应用（单进程单 worker） | container | `backend/app/launch.py:84-92`、`backend/app/main.py:102-373` | high |
 | `container.tray` | Windows 系统托盘（可选） | container | `backend/app/tray.py:478-482`、`backend/app/launch.py:99-105` | high |
 | `data.sqlite` | SQLite `app.db`（WAL，schema v4，17 业务表） | database | `backend/app/db/database.py:11-38`、`backend/app/db/migrations.py:11-407` | high |
@@ -29,11 +29,11 @@
 
 | ID | 模块 | sourceRefs | 置信度 |
 |---|---|---|---|
-| `web.app-shell` | `app.js`：PAGE_META + VIEWS + hash 路由 | `frontend/dist/js/app.js:46-97` | high |
-| `web.views` | 14 个页面视图（`views/*.js`，含 `Home.js` 工作台 `Operations.js` 运营报告） | `frontend/dist/js/app.js:8-20,62-75`、`frontend/dist/js/views/`（14 个文件） | high |
-| `web.home` | 工作台仅入口，无 API 调用 | `frontend/dist/js/views/Home.js:1-87` | high |
-| `web.api-client` | `api.js` 自动附带 `X-Local-Token` | `frontend/dist/js/api.js:1-7` | high |
-| `web.shell` | `shell.js` 命令面板/通知中心/任务条；`ui.js` 设计系统；`store.js` 全局状态 | `frontend/dist/js/shell.js`、`frontend/dist/js/ui.js`、`frontend/dist/js/store.js` | high |
+| `web.app-shell` | `app.js`：PAGE_META + VIEWS + hash 路由 | `frontend/src/js/app.js` | high |
+| `web.views` | 18 个页面视图（`views/*.vue`，含 `Home.vue` 工作台 `Operations.vue` 运营报告） | `frontend/src/js/app.js`、`frontend/src/js/views/`（18 个文件） | high |
+| `web.home` | 工作台仅入口，无 API 调用 | `frontend/src/js/views/Home.vue` | high |
+| `web.api-client` | `api.ts` 自动附带 `X-Local-Token` | `frontend/src/js/api.ts` | high |
+| `web.shell` | `shell.js` 命令面板/通知中心/任务条；`ui.js` 设计系统；`store.ts` 全局状态 | `frontend/src/js/shell.js`、`frontend/src/js/ui.js`、`frontend/src/js/store.ts` | high |
 
 ### 1.4 后端核心组件与业务服务
 
@@ -102,7 +102,7 @@
 | ID | from → to | 类型 / 协议 | sourceRefs | 置信度 |
 |---|---|---|---|---|
 | `edge.operator-web` | `actor.operator` → `container.web` | 浏览器访问 `http://127.0.0.1:8765` / HTTP | `launch.py:62-81`、`main.py:358-371` | high |
-| `edge.web-api-rest` | `container.web` → `comp.api.routes` | REST `/api/*`，写请求须 `X-Local-Token` / HTTP | `frontend/dist/js/api.js:1-7`、`core/security.py:59-82` | high |
+| `edge.web-api-rest` | `container.web` → `comp.api.routes` | REST `/api/*`，写请求须 `X-Local-Token` / HTTP | `frontend/src/js/api.ts`、`core/security.py:59-82` | high |
 | `edge.web-api-ws` | `container.web` → `comp.api.routes` | WebSocket `/api/ws?token=`，校验 Host + Origin + token / WS | `api/routes.py:995-1011`、`services/ws.py:10-65` | high |
 | `edge.api-services` | `comp.api.routes` → `comp.api.services` | 路由编排调用 / in-process | `api/routes.py` 全文、`api/routes_ops.py` 全文、`main.py:185-218` | high |
 | `edge.services-repos` | `comp.api.services` → `comp.api.repositories` | 读写领域数据 / in-process | 各服务构造参数，`main.py:115-183` | high |
@@ -143,4 +143,4 @@
 ## 4. 明确假设
 
 - `assumption.boundary`（medium）：`AGENTS.md:33` 的“`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖”按“运行期状态与数据互不依赖、可独立测试”理解；代码中存在 `stressor → planner` 纯函数导入（`stressor.py:19`），不影响数据隔离，但字面边界需更正或说明。
-- `assumption.offline`（high）：前端离线可用由 `frontend/dist/vendor/` 本地脚本证实（`index.html:11-13`），全仓未发现外链 CDN（仅业务输入校验含 `http(s)://` 正则）。
+- `assumption.offline`（high）：前端由 Vite 打包为 `frontend/dist/assets/*` 本地资源并由后端托管（`frontend/vite.config.ts`、`frontend/dist/index.html`），全仓未发现外链 CDN（仅业务输入校验含 `http(s)://` 正则）。

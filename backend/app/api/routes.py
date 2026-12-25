@@ -73,10 +73,11 @@ async def health(request: Request):
 @router.get("/system/info")
 async def system_info(request: Request):
     st = _st(request)
-    backups = list_backups(st.cfg)
+    backups = await asyncio.to_thread(list_backups, st.cfg)
     plans = await st.schedule.list()
     # disk_usage 内部已包含 data_dir 全量统计（total_bytes），不再重复调用 dir_usage_bytes 遍历第二遍
     usage = await st.maintenance.disk_usage()
+    schema_version = await asyncio.to_thread(current_schema_version, st.cfg.db_path)
     return {
         "app": APP_ID,
         "version": st.cfg.version,
@@ -85,7 +86,7 @@ async def system_info(request: Request):
         "port": st.cfg.port,
         "instance_id": st.cfg.instance_id,
         "uptime_sec": round(time.monotonic() - st.start_time, 1),
-        "schema_version": current_schema_version(st.cfg.db_path),
+        "schema_version": schema_version,
         "data_usage_bytes": usage.get("total_bytes", 0),
         "disk_usage": usage,
         "backups_count": len(backups),
@@ -101,14 +102,15 @@ async def system_info(request: Request):
 
 @router.get("/system/backups")
 async def system_backups(request: Request):
-    return {"items": list_backups(_st(request).cfg)}
+    return {"items": await asyncio.to_thread(list_backups, _st(request).cfg)}
 
 
 @router.post("/system/backup")
 async def system_backup(request: Request):
     st = _st(request)
     created = await manual_backup(st.cfg, "manual")
-    return {"ok": True, "backup": created, "items": list_backups(st.cfg)}
+    items = await asyncio.to_thread(list_backups, st.cfg)
+    return {"ok": True, "backup": created, "items": items}
 
 
 @router.get("/system/time")

@@ -12,7 +12,7 @@ Python FastAPI + SQLite + Vue 3 + Naive UI 前端（2026-12-25 已完成 Vite + 
 
 1. **改完必须跑 `python scripts/check.py`，退出码 0 才算完成**（改前端提交前再加 `--full`）。
 2. **不许报告"已完成"而没实际运行验证**；未验证/未运行必须明说。
-3. **一次只改一件事，一次提交一次 commit**——提交是所有者的"撤销键"。
+3. **允许一次处理多件事、合并提交**——提交仍是所有者的"撤销键"，提交说明需按事项分类列明改动，保证可整笔回滚或按文件回退。
 4. **运行期不加运行负担**：运行期仍只依赖 Python，前端零 CDN、零外链、零联网，运行期不依赖 Node；后端不新增运行时第三方依赖；前端开发期允许 Node + Vite + TypeScript + npm（Vue 3 + ECharts + Naive UI），依赖变更必须更新并提交 `frontend/package-lock.json`，改前端源码后必须重新构建并提交 `frontend/dist/`。
 5. **不修改 `data/` 下任何文件**（真实数据）。
 6. **碰高风险模块前先读代码再动手**（见第 4 节）。
@@ -29,7 +29,7 @@ Python FastAPI + SQLite + Vue 3 + Naive UI 前端（2026-12-25 已完成 Vite + 
   | `python scripts/check.py` | **提交前必跑**（后端/文档/配置改动） | ~1 分钟 |
   | `python scripts/check.py --full` | **改前端提交前必跑**（含浏览器冒烟） | ~2–3 分钟 |
 - **流程**：确认起点通过 → 直接在 `main` 上小改（**不再新建分支**）→ 单测/`--quick` → `check.py`（前端加 `--full`；前端源码改动需 `cd frontend && npm run build` 并提交 `frontend/dist`）→ `git commit` → `git push origin main`。所有改动都进 `main`，不建特性分支。
-- **小步标准**：单次改动尽量 ≤3–5 个文件；改完页面逻辑比改前更简单才算合格。
+- **小步标准**：一次可以改多件事，但每件事仍尽量小且边界清晰；改完页面逻辑比改前更简单才算合格。
 
 ## 3. 交付汇报格式
 

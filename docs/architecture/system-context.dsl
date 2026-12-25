@@ -4,8 +4,8 @@ workspace "mhsystem 现状架构" "本地单机大模型服务健康监测平台
     businessOwner = person "业务负责人" "第二用户；使用同一单机界面只读查看运营报告"
 
     mhsystem = softwareSystem "mhsystem 模型健康管理系统" "本地单机、离线的大模型服务健康监测平台（vLLM 拨测/压测/监测/异常闭环/报告）" {
-      frontend = container "浏览器前端 SPA" "Vue 3 + ECharts，零构建，本地 vendor，由后端静态托管" "HTML / CSS / ES Modules" {
-        webViews = component "页面视图（14 个 ESM 视图）" "工作台、目标、拨测管理、拨测总览、压测、压测总览、监测、告警、运营报告、体验、日历、设置" "Vue 3"
+      frontend = container "浏览器前端 SPA" "Vue 3 + Naive UI + ECharts，开发期 Vite + TypeScript + Vue SFC 构建，源码 frontend/src，产物 frontend/dist 由后端静态托管（运行期离线）" "HTML / CSS / ES Modules" {
+        webViews = component "页面视图（18 个 Vue SFC 视图）" "工作台、模型目标、拨测策略/计划/总览/告警/设置、压测任务/总览/对比/设置、监测总览/告警/设置、运营报告、模型体验、时间日历、系统设置" "Vue 3 + Naive UI"
         shellUi = component "全局外壳" "命令面板、通知中心、后台任务条、状态语义色、hash 路由" "Vue 3"
         apiClient = component "API 客户端" "写请求自动附带 X-Local-Token；WebSocket 附带 token" "ES Module"
       }

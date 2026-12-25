@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dialScenarioLabel,
   errorText,
   eventDetailText,
   fmtDuration,
@@ -14,6 +15,7 @@ import {
   scenarioLabel,
   slotBadgeClass,
   statusInfo,
+  strategySummary,
   triggerLabel,
 } from './utils';
 
@@ -66,6 +68,14 @@ describe('状态与语义标签', () => {
     expect(hitBarColor(null)).toBe('badge-muted');
     expect(hitBarColor(5)).toBe('badge-success');
     expect(hitBarColor(-5.1)).toBe('badge-warning');
+  });
+
+  it('拨测策略摘要按参数补齐默认值', () => {
+    expect(dialScenarioLabel({ cache_scenario: 'target', hit_rate: 80 })).toBe('指定命中 80%');
+    expect(dialScenarioLabel(null)).toBe('冷缓存 0%');
+    expect(strategySummary({ params: { cache_scenario: 'hot', concurrency: 4, input_tokens: 512, max_tokens: 64, stream: true } }))
+      .toBe('4 并发 · 流式 · 热缓存 · 输入 512 / 输出 64 · block 16 · 预热 0');
+    expect(strategySummary(null)).toBe('1 并发 · 流式 · 冷缓存 0% · 输入 512 / 输出 32 · block 16 · 预热 0');
   });
 });
 

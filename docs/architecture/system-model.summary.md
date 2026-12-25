@@ -14,14 +14,14 @@
 
 ## 1. 一句话模型
 
-`mhsystem` 是一个**模型运营组件**（辅助模型运营工程师日常工作的本地单机、离线组件）：单进程 FastAPI 应用托管零构建的 Vue 3 前端，通过 OpenAI 兼容客户端与引擎 `/metrics` 探测外部模型服务，把拨测、压测、常态监测、异常闭环、报告与运营汇总的全部状态持久化到一个 SQLite 文件（schema v4，17 张业务表）和 `data/` 文件目录中；Windows 托盘作为可选的本机伴随进程（同进程内线程）轮询健康状态并提供菜单动作。
+`mhsystem` 是一个**模型运营组件**（辅助模型运营工程师日常工作的本地单机、离线组件）：单进程 FastAPI 应用托管 Vue 3 + Naive UI + ECharts 前端（源码 `frontend/src`，Vite 构建产物 `frontend/dist`），通过 OpenAI 兼容客户端与引擎 `/metrics` 探测外部模型服务，把拨测、压测、常态监测、异常闭环、报告与运营汇总的全部状态持久化到一个 SQLite 文件（schema v4，17 张业务表）和 `data/` 文件目录中；Windows 托盘作为可选的本机伴随进程（同进程内线程）轮询健康状态并提供菜单动作。
 
 ## 2. 系统边界与外部参与者
 
 | 参与者 / 外部系统 | 关系 | 证据 | 置信度 |
 |---|---|---|---|
 | 模型运营工程师（第一用户） | 通过本机浏览器访问 `http://127.0.0.1:8765`，并通过 Windows 托盘执行快捷动作 | `AGENTS.md:6-7`、`backend/app/launch.py:62-105`、`backend/app/tray.py:478-482` | high |
-| 业务负责人（第二用户） | 使用同一单机界面只读查看「运营报告」页并导出周报/月报；系统不做多用户权限/角色隔离 | `AGENTS.md:6-7`、`frontend/dist/js/app.js:57`、`backend/app/api/routes_ops.py:212-275` | medium（角色是产品约定，不是代码强制权限） |
+| 业务负责人（第二用户） | 使用同一单机界面只读查看「运营报告」页并导出周报/月报；系统不做多用户权限/角色隔离 | `AGENTS.md:6-7`、`frontend/src/js/app.js`、`backend/app/api/routes_ops.py:212-275` | medium（角色是产品约定，不是代码强制权限） |
 | OpenAI 兼容模型服务（外部） | 被监测/拨测/压测的目标；兼容接口 + 可选 `/metrics`、`/health`、`/version`、`/tokenize`、`/v1/models`（引擎差异由接入类型预设处理） | `backend/app/clients/openai_client.py`、`backend/app/clients/vllm_metrics.py`、`backend/app/services/target_service.py:404` | high |
 | Webhook 接收方（外部） | 异常/告警推送目标 | `backend/app/services/notify.py:193-231`、`backend/app/api/routes_ops.py:280-331` | high（本系统侧）；接收端行为 unknown |
 
@@ -31,7 +31,7 @@
 
 | 容器 | 形态 | 职责 | 关键证据 |
 |---|---|---|---|
-| 浏览器前端 SPA | Vue 3 全局构建 + ECharts，本地 `vendor/`，零构建，静态托管 | 14 个 ESM 页面视图、hash 路由、全局外壳（命令面板/通知中心/后台任务条）、API 客户端自动附带令牌 | `frontend/dist/index.html:7-13`、`frontend/dist/js/app.js:46-97`、`frontend/dist/js/api.js:1-7` |
+| 浏览器前端 SPA | Vue 3 + Naive UI + ECharts，开发期 Vite + TypeScript + Vue SFC 构建（源码 `frontend/src`，产物 `frontend/dist` 静态托管） | 18 个 Vue SFC 页面视图（`views/*.vue`）、hash 路由、全局外壳（命令面板/通知中心/后台任务条）、API 客户端自动附带令牌 | `frontend/src/js/app.js`、`frontend/src/js/api.ts`、`frontend/vite.config.ts`、`frontend/dist/index.html` |
 | FastAPI 后端应用 | 单进程单 worker（`workers=1, reload=False`） | `create_app` 装配全部仓储、服务、路由；lifespan 内执行迁移、复位中断任务、异常回填、监测/计划自动启动、启动备份、告警升级循环 | `backend/app/launch.py:84-92`、`backend/app/main.py:102-289` |
 | Windows 系统托盘 | Python 进程内辅助线程（`pystray`，可选） | 轮询 `/api/health`、`/api/running`、`/api/monitor/overview`、`/api/stress/tasks`、`/api/plans`，告警去重与菜单动作；异常/非 Windows 时整体降级 | `backend/app/tray.py:478-482`、`backend/app/launch.py:99-105` |
 | SQLite `app.db` | 单文件，WAL、`busy_timeout=5000`、`foreign_keys=ON`，单连接 + 可重入事务锁 | 全部业务状态持久化，schema v4（17 张业务表 + `schema_version`） | `backend/app/db/database.py:11-98`、`backend/app/db/migrations.py:407` |
@@ -68,7 +68,7 @@
 
 | 能力 | 前端入口（hash） | 后端入口 | 核心模块 |
 |---|---|---|---|
-| 工作台（模块入口） | `#/dashboard`（`Home.js`，无 API 调用） | — | `frontend/dist/js/views/Home.js` |
+| 工作台（模块入口） | `#/dashboard`（`Home.vue`，无 API 调用） | — | `frontend/src/js/views/Home.vue` |
 | 模型目标 | `#/targets` | `/api/targets*` | `target_service`、`target_changes`、`images` |
 | 拨测与拨测总览 | `#/dial-management`、`#/history` | `/api/dials*`、`/api/strategies*`、`/api/plans*`、`/api/calendar*` | `dialer`、`schedule`、`slo_watch`、`calendar_service` |
 | 压测与压测总览 | `#/stress`、`#/reports` | `/api/stress*`、`/api/reports*` | `stressor`、`planner`、`diagnostics`、`report` |

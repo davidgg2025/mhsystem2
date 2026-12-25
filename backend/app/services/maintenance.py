@@ -94,6 +94,25 @@ def _replace_data_files(cfg: AppConfig, src_db: Path, images_src: Path) -> None:
                 shutil.copy2(path, cfg.images_dir / path.name)
 
 
+def _list_files(directory: Path) -> list[Path]:
+    """列出目录下的文件（纯同步，调用方负责放进线程池）。"""
+    return sorted(directory.glob("*")) if directory.exists() else []
+
+
+def _schema_version_of(db_path: Path) -> int:
+    """读取备份库中的 schema 版本（纯同步，调用方负责放进线程池）。"""
+    source = sqlite3.connect(str(db_path))
+    try:
+        has_table = source.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'"
+        ).fetchone() is not None
+        if not has_table:
+            return 0
+        return int(source.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0])
+    finally:
+        source.close()
+
+
 def _purge_old_files(directory: Path, threshold: float) -> int:
     """删除目录中修改时间早于阈值（unix 时间戳）的文件，返回删除数量。"""
     removed = 0
@@ -137,7 +156,7 @@ class MaintenanceService:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_db = Path(tmp) / APP_DB_MEMBER
             await backup_database(self.cfg.db_path, tmp_db)
-            images = sorted(self.cfg.images_dir.glob("*")) if include_images and self.cfg.images_dir.exists() else []
+            images = await asyncio.to_thread(_list_files, self.cfg.images_dir) if include_images else []
             manifest = {
                 "app": "llm-dial-platform",
                 "format_version": 1,
@@ -197,26 +216,19 @@ class MaintenanceService:
                 await asyncio.to_thread(_safe_extract, zf, tmp_dir / "extract")
             src_db = tmp_dir / "extract" / APP_DB_MEMBER
             await asyncio.to_thread(_check_sqlite, src_db)
-            source = sqlite3.connect(str(src_db))
-            try:
-                version = source.execute(
-                    "SELECT COALESCE(MAX(version),0) FROM schema_version"
-                ).fetchone()[0] if source.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'"
-                ).fetchone() else 0
-            finally:
-                source.close()
+            version = await asyncio.to_thread(_schema_version_of, src_db)
             images_src = tmp_dir / "extract" / "images"
             await self.db.close()
             try:
                 await asyncio.to_thread(_replace_data_files, self.cfg, src_db, images_src)
             finally:
                 await self.db.connect()
+            images_restored = len(await asyncio.to_thread(_list_files, self.cfg.images_dir))
             return {
                 "ok": True,
                 "restored_from_version": int(version),
                 "pre_restore_backup": pre_backup,
-                "images_restored": len(list(self.cfg.images_dir.glob("*"))),
+                "images_restored": images_restored,
                 "note": "恢复完成，页面将自动刷新；如结构版本较旧，重启平台会执行顺序迁移。",
             }
 
@@ -278,9 +290,10 @@ class MaintenanceService:
     async def disk_usage(self) -> dict:
         # 全目录遍历是同步磁盘 IO，压测期间放在事件循环里会污染该窗口的 TTFT 测量
         stats = await asyncio.to_thread(_disk_usage_sync, self.cfg)
+        images_count = len(await asyncio.to_thread(_list_files, self.cfg.images_dir))
         return {
             "data_dir": str(self.cfg.data_dir),
             **stats,
             "reports_dir": str(self.cfg.reports_dir),
-            "images_count": len(list(self.cfg.images_dir.glob("*"))) if self.cfg.images_dir.exists() else 0,
+            "images_count": images_count,
         }

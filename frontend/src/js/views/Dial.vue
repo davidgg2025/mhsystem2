@@ -7,7 +7,7 @@ import { MetricHelp, Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../c
 import { DialResultPanel } from '../components-result.js';
 import { Kpi, PageHead, SectionHead, FilterBar, StBadge, Callout } from '../ui.js';
 import {
-  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtTime, fmtDateTime, hitSourceLabel, metricHelp,
+  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtTime, fmtDateTime, hitSourceLabel, metricHelp, strategySummary,
 } from '../utils';
 
 const props = defineProps<{ query?: Record<string, string>; embedded?: boolean }>();
@@ -61,6 +61,7 @@ const strategyError = ref('');
 const strategyKeyword = ref('');
 const activePreset = ref('');
 let pollTimer: any = null;
+let formInitialized = false;
 
 const strategyModal = reactive<any>({ open: false, id: '', name: '', description: '', saving: false });
 const delStrategy = reactive<any>({ open: false, strategy: null, loading: false });
@@ -93,20 +94,6 @@ const strategyOptions = computed(() => [
   ...strategies.value.map((s: any) => ({ value: s.id, label: s.name })),
 ]);
 
-function scenarioLabel(p: any): string {
-  if (p.cache_scenario === 'target') return '指定命中 ' + (p.hit_rate ?? 0) + '%';
-  if (p.cache_scenario === 'hot') return '热缓存';
-  return '冷缓存 0%';
-}
-
-function strategySummary(s: any): string {
-  const p = (s && s.params) || {};
-  const stream = p.stream !== false ? '流式' : '非流式';
-  return (p.concurrency || 1) + ' 并发 · ' + stream + ' · ' + scenarioLabel(p)
-    + ' · 输入 ' + (p.input_tokens || 512) + ' / 输出 ' + (p.max_tokens || 32)
-    + ' · block ' + (p.block_size || 16) + ' · 预热 ' + (p.warmup_count || 0);
-}
-
 const strategyModalPreview = computed(() => strategySummary({ params: buildParams() }));
 
 const filteredStrategies = computed(() => {
@@ -133,21 +120,23 @@ async function loadAll() {
     images.value = iRes.items || [];
     timeInfo.value = timeRes;
     strategies.value = stRes.items || [];
-    if (!form.block_size) form.block_size = settings.value.default_block_size || 16;
-    form.max_tokens = settings.value.default_dial_max_tokens || 32;
-    form.concurrency = settings.value.default_dial_concurrency || 1;
-    form.warmup_count = settings.value.default_warmup_requests ?? 1;
-    form.ignore_eos = settings.value.default_ignore_eos !== false;
-    form.block_size = settings.value.default_block_size || 16;
+    if (!formInitialized) {
+      form.max_tokens = settings.value.default_dial_max_tokens || 32;
+      form.concurrency = settings.value.default_dial_concurrency || 1;
+      form.warmup_count = settings.value.default_warmup_requests ?? 1;
+      form.ignore_eos = settings.value.default_ignore_eos !== false;
+      form.block_size = settings.value.default_block_size || 16;
+    }
     if (props.query && props.query.target && targets.value.some((t: any) => t.id === props.query!.target)) {
       form.target_id = props.query.target;
     } else if (!form.target_id && targets.value.length) {
       form.target_id = targets.value[0].id;
     }
-    if (props.query && props.query.strategy) {
+    if (!formInitialized && props.query && props.query.strategy) {
       const found = strategies.value.find((s: any) => s.id === props.query!.strategy);
       if (found) applyStrategy(found, true);
     }
+    formInitialized = true;
   } catch (e) {
     loadError.value = errorText(e);
   } finally {
@@ -168,8 +157,9 @@ async function loadStrategies() {
 watch(() => form.target_id, () => {
   formError.value = '';
 });
-watch(() => form.max_tokens, () => {
-  if (contextExceeded.value) formError.value = `输入长度 + max_tokens 超过最大上下文 ${maxModelLen.value}`;
+watch([() => form.max_tokens, () => form.input_tokens], () => {
+  if (contextExceeded.value) formError.value = validateParams();
+  else if (formError.value.includes('超过最大上下文')) formError.value = '';
 });
 
 function setScenario(value: string) {
@@ -351,12 +341,14 @@ function applyStrategy(s: any, silent = false) {
   form.stream = p.stream !== false;
   form.cache_scenario = p.cache_scenario || 'cold';
   form.hit_rate = p.hit_rate !== undefined && p.hit_rate !== null ? p.hit_rate : 50;
-  form.input_tokens = p.input_tokens || 512;
   form.block_size = p.block_size || 16;
   form.warmup_count = p.warmup_count !== undefined && p.warmup_count !== null ? p.warmup_count : 0;
   form.max_tokens = p.max_tokens || 32;
   form.temperature = p.temperature !== undefined && p.temperature !== null ? p.temperature : 0;
-  form.concurrency = p.concurrency || 1;
+  const maxC = Number(settings.value.max_dial_concurrency || 50);
+  form.concurrency = Math.min(p.concurrency || 1, maxC);
+  form.input_tokens = p.input_tokens || 512;
+  if (inputMaxAllowed.value !== null) form.input_tokens = Math.max(1, Math.min(form.input_tokens, inputMaxAllowed.value));
   form.ignore_eos = p.ignore_eos !== false;
   const img = (p.image_ids || [])[0] || '';
   form.image_id = images.value.some((i: any) => i.id === img) ? img : '';
@@ -554,18 +546,18 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
           <div class="form-grid">
             <div class="form-row">
               <label>输入长度（tokens） <MetricHelp :text="'目标输入 Token 数（含共享前缀与唯一后缀）；实际 prompt_tokens 以响应 usage 为准。'" left /></label>
-              <n-input-number v-model:value="form.input_tokens" :min="1" :max="inputMaxAllowed || undefined" aria-label="输入长度 tokens" />
+              <n-input-number v-model:value="form.input_tokens" :min="1" :max="inputMaxAllowed === null ? undefined : inputMaxAllowed" :input-props="{ 'aria-label': '输入长度 tokens' }" />
               <div class="flex" style="gap:4px;margin-top:2px">
                 <n-button v-for="v in [256,512,1024,2048]" :key="v" size="tiny" quaternary @click="form.input_tokens = v">{{ v }}</n-button>
               </div>
             </div>
             <div class="form-row">
               <label>max_tokens</label>
-              <n-input-number v-model:value="form.max_tokens" :min="1" :max="8192" aria-label="最大输出 tokens" />
+              <n-input-number v-model:value="form.max_tokens" :min="1" :max="8192" :input-props="{ 'aria-label': '最大输出 tokens' }" />
             </div>
             <div class="form-row">
               <label>temperature</label>
-              <n-input-number v-model:value="form.temperature" :min="0" :max="2" :step="0.1" aria-label="采样温度" />
+              <n-input-number v-model:value="form.temperature" :min="0" :max="2" :step="0.1" :input-props="{ 'aria-label': '采样温度' }" />
             </div>
             <div class="form-row">
               <label>附带图片（可选，多模态拨测）</label>
@@ -596,7 +588,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             <template v-if="form.cache_scenario === 'target'">
               <div class="flex" style="gap:10px;margin-top:4px;align-items:center">
                 <n-slider v-model:value="form.hit_rate" :min="0" :max="100" :step="1" style="flex:1" aria-label="目标缓存命中率" />
-                <n-input-number v-model:value="form.hit_rate" :min="0" :max="100" style="width:96px" aria-label="目标缓存命中率百分比" />
+                <n-input-number v-model:value="form.hit_rate" :min="0" :max="100" style="width:96px" :input-props="{ 'aria-label': '目标缓存命中率百分比' }" />
                 <span class="small muted">%</span>
               </div>
               <div class="flex flex-wrap" style="gap:5px">
@@ -609,12 +601,12 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
           <div class="form-grid">
             <div class="form-row">
               <label>Block 大小 <MetricHelp :text="'前缀缓存 block 对齐大小（默认 16），理论命中率 = floor(P/B)*B/T'" left /></label>
-              <n-input-number v-model:value="form.block_size" :min="1" :max="256" aria-label="缓存 block 大小" />
+              <n-input-number v-model:value="form.block_size" :min="1" :max="256" :input-props="{ 'aria-label': '缓存 block 大小' }" />
               <span class="form-hint">默认 {{ settings.default_block_size || 16 }}</span>
             </div>
             <div class="form-row">
               <label>预热请求数 <MetricHelp :text="metricHelp.warmup" left /></label>
-              <n-input-number v-model:value="form.warmup_count" :min="0" :max="20" aria-label="预热请求数" />
+              <n-input-number v-model:value="form.warmup_count" :min="0" :max="20" :input-props="{ 'aria-label': '预热请求数' }" />
               <span class="form-hint">冷缓存场景默认 0</span>
             </div>
           </div>
@@ -623,7 +615,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
           <div class="form-grid">
             <div class="form-row">
               <label>单轮并发 <MetricHelp :text="metricHelp.concurrency" left /></label>
-              <n-input-number v-model:value="form.concurrency" :min="1" :max="settings.max_dial_concurrency || 50" aria-label="单轮并发数" />
+              <n-input-number v-model:value="form.concurrency" :min="1" :max="settings.max_dial_concurrency || 50" :input-props="{ 'aria-label': '单轮并发数' }" />
               <span class="form-hint">1–{{ settings.max_dial_concurrency || 50 }}，默认 1</span>
             </div>
             <div class="form-row">
@@ -765,19 +757,19 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         <n-button @click="clearStrategyKeyword">清空搜索</n-button>
       </EmptyState>
       <div v-else class="table-wrap">
-        <table class="table dense">
+        <table class="table dense strategies-table" aria-label="拨测策略列表">
           <thead>
-            <tr><th>策略名称</th><th>参数摘要</th><th class="num">更新时间</th><th></th></tr>
+            <tr><th>策略名称</th><th>参数摘要</th><th class="num">更新时间</th><th class="actions-col"></th></tr>
           </thead>
           <tbody>
             <tr v-for="s in filteredStrategies" :key="s.id" :class="{ selected: s.id === appliedStrategyId }">
-              <td>
+              <td data-label="策略名称">
                 <div class="cell-strong">{{ s.name }}</div>
                 <div class="small muted" v-if="s.description">{{ s.description }}</div>
               </td>
-              <td class="small">{{ strategySummary(s) }}</td>
-              <td class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
-              <td>
+              <td data-label="参数摘要" class="small">{{ strategySummary(s) }}</td>
+              <td data-label="更新时间" class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
+              <td data-label="操作" class="actions-col">
                 <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
                   <n-button size="small" quaternary @click="applyStrategy(s)">套用</n-button>
                   <n-button size="small" quaternary @click="openEditStrategy(s)">编辑</n-button>

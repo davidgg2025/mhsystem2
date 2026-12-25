@@ -15,12 +15,12 @@
 
 ## Windows 原生开发（迁移包）
 
-前置要求：Python 3.12 及以上（64 位，当前验证环境为 3.14.3）；改动前端源码还需 Node.js 20.19+ 与 npm（仅开发/构建期需要，运行平台不需要 Node）。依赖版本见 `backend/requirements.lock`，国内网络可使用镜像源（如 `-i https://mirrors.aliyun.com/pypi/simple/`）。
+前置要求：Python 3.12 及以上（64 位，当前验证环境为 3.14.3）；改动前端源码还需 Node.js 20.19+ 与 npm（仅开发/构建期需要，运行平台不需要 Node）。运行期依赖版本见 `backend/requirements.lock`（便携包只装这份，不含测试依赖）；开发与测试环境安装 `backend/requirements-dev.txt`（额外含 pytest），国内网络可使用镜像源（如 `-i https://mirrors.aliyun.com/pypi/simple/`）。
 
 ```powershell
 # 在解压后的项目根目录（PowerShell）
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 
 # 安装前端开发期依赖并构建（改 frontend/src 后必做，frontend/dist 需随源码一起提交）
 cd frontend
@@ -70,7 +70,7 @@ Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/api/health
 ```bash
 cd <项目根目录>
 python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
 
 # 前端开发期依赖与构建（Node 20.19+；改 frontend/src 后重跑，frontend/dist 入库）
 (cd frontend && npm ci && npm run build)

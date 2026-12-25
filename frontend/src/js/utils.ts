@@ -86,6 +86,33 @@ export function scenarioLabel(scenario: string | null | undefined): string {
   return (scenario && map[scenario]) || scenario || '—';
 }
 
+export interface DialParamsLike {
+  stream?: boolean;
+  cache_scenario?: string;
+  hit_rate?: number | null;
+  input_tokens?: number;
+  max_tokens?: number;
+  block_size?: number;
+  warmup_count?: number;
+  concurrency?: number;
+}
+
+// 拨测参数摘要里的缓存场景文案（与总览的 scenarioLabel 区分：这里带命中率）
+export function dialScenarioLabel(p: DialParamsLike | null | undefined): string {
+  if (!p) return '冷缓存 0%';
+  if (p.cache_scenario === 'target') return `指定命中 ${p.hit_rate ?? 0}%`;
+  if (p.cache_scenario === 'hot') return '热缓存';
+  return '冷缓存 0%';
+}
+
+export function strategySummary(s: { params?: DialParamsLike | null } | null | undefined): string {
+  const p = (s && s.params) || {};
+  const stream = p.stream !== false ? '流式' : '非流式';
+  return `${p.concurrency || 1} 并发 · ${stream} · ${dialScenarioLabel(p)}`
+    + ` · 输入 ${p.input_tokens || 512} / 输出 ${p.max_tokens || 32}`
+    + ` · block ${p.block_size || 16} · 预热 ${p.warmup_count ?? 0}`;
+}
+
 export function hitSourceLabel(source: string | null | undefined): string {
   const map: Record<string, string> = {
     response_usage: '响应 usage.cached_tokens',

@@ -61,8 +61,8 @@ async def startup_backup(cfg: AppConfig) -> dict:
         result["daily"] = daily_path.name
         result["created"].append(daily_path.name)
 
-    prune_backups(cfg.backups_dir, "daily-", 7)
-    prune_backups(cfg.backups_dir, "startup-", 7)
+    await asyncio.to_thread(prune_backups, cfg.backups_dir, "daily-", 7)
+    await asyncio.to_thread(prune_backups, cfg.backups_dir, "startup-", 7)
     return result
 
 
@@ -95,11 +95,6 @@ def list_backups(cfg: AppConfig) -> list[dict]:
             }
         )
     return items
-
-
-def restore_backup(cfg: AppConfig, backup_name: str) -> None:
-    """保留接口占位：M1 仅支持备份导出，恢复在 M4 设置模块实现。"""
-    raise NotImplementedError
 
 
 def dir_usage_bytes(path: Path) -> int:

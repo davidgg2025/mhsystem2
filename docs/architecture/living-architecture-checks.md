@@ -12,7 +12,7 @@
 - `backend/app/services/*`（新增/删除服务、跨服务依赖变化）
 - `backend/app/repositories/*`、`backend/app/db/migrations.py`（表所有权、schema 版本）
 - `backend/app/clients/*`（外部集成边界）
-- `frontend/dist/js/app.js`、`frontend/dist/js/views/*`（页面与路由映射）
+- `frontend/src/js/app.js`、`frontend/src/js/views/*.vue`（页面与路由映射）
 - `AGENTS.md`、`HANDOFF.md`、`README.md`、`docs/CONTRACTS.md`（约束与口径变化）
 
 ## 2. 变更影响快速检查（git）
@@ -21,7 +21,7 @@
 # 自架构基线以来是否改过架构敏感路径
 git diff --name-only 748bc0b..HEAD -- \
   backend/app/main.py backend/app/api backend/app/services backend/app/repositories \
-  backend/app/db backend/app/clients frontend/dist/js/app.js frontend/dist/js/views
+  backend/app/db backend/app/clients frontend/src/js/app.js frontend/src/js/views
 
 # 模型/证据文件自身的变更历史
 git log --follow --format="%h %cs %s" -- docs/architecture/system-model.evidence.md
@@ -54,11 +54,11 @@ import re, pathlib, sys
 root = pathlib.Path('.')
 text = pathlib.Path('docs/architecture/system-model.evidence.md').read_text(encoding='utf-8')
 # 匹配反引号中的路径（可带 :行号 或 :起-止）
-pat = re.compile(r'`([A-Za-z0-9_./-]+\.(?:py|js|mjs|md|html|bat|sh|toml|txt|lock))(?::(\d+)(?:-(\d+))?)?`')
+pat = re.compile(r'`([A-Za-z0-9_./-]+\.(?:py|js|mjs|ts|vue|md|html|bat|sh|toml|txt|lock))(?::(\d+)(?:-(\d+))?)?`')
 candidates = [
     root, root/'backend/app', root/'backend/app/api', root/'backend/app/core', root/'backend/app/db',
     root/'backend/app/services', root/'backend/app/repositories', root/'backend/app/clients',
-    root/'frontend/dist/js', root/'frontend/dist/js/views', root/'frontend/dist',
+    root/'frontend/src/js', root/'frontend/src/js/views', root/'frontend/dist', root/'frontend',
     root/'docs', root/'docs/architecture', root/'scripts', root/'tests',
 ]
 problems, checked = [], 0
@@ -84,14 +84,14 @@ PY
 
 ```bash
 # 1) 确认已删除前端文件不再被现行文档引用（docs/MAP.html 为待处理项，预期命中）
-for f in frontend/dist/js/views/Dashboard.js frontend/dist/js/roles.js \
-         frontend/dist/js/views/Onboarding.js frontend/dist/js/views/Telemetry.js; do
+for f in frontend/src/js/views/Dashboard.vue frontend/src/js/roles.js \
+         frontend/src/js/views/Onboarding.vue frontend/src/js/views/Telemetry.vue; do
   test -e "$f" || echo "removed: $f"
 done
-grep -rn "views/Dashboard.js\|js/roles.js\|views/Onboarding.js\|views/Telemetry.js" README.md HANDOFF.md AGENTS.md docs/MAP.html docs/CONTRACTS.md || true
+grep -rn "views/Dashboard\|js/roles.js\|views/Onboarding\|views/Telemetry" README.md HANDOFF.md AGENTS.md docs/MAP.html docs/CONTRACTS.md || true
 
-# 2) 前端 VIEWS 映射与 views 目录的一致性（人工核对 app.js:62-75 与 14 个 views 文件）
-ls frontend/dist/js/views
+# 2) 前端 VIEWS 映射与 views 目录的一致性（人工核对 app.js 与 18 个 views/*.vue 文件）
+ls frontend/src/js/views
 
 # 3) 路由规模基线（当前：routes.py 87 HTTP + 1 WS；routes_ops.py 21 HTTP）
 grep -c "@router\.\(get\|post\|put\|delete\|patch\)" backend/app/api/routes.py backend/app/api/routes_ops.py

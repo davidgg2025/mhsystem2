@@ -774,6 +774,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .dial-layout { grid-template-columns: 1fr; }
   .dial-form { position: static; max-height: none; }
 }
+/* 低视口取消表单内滚，避免与页面滚动形成双层滚动、主按钮沉在卡片底部 */
+@media (max-height: 800px) {
+  .dial-form { position: static; max-height: none; }
+}
 @media (max-width: 900px) {
   .sidebar { width: 76px; padding: 16px 10px; }
   .brand-title, .brand-sub, .nav-group-title, .sidebar-footer { display: none; }
@@ -2422,38 +2426,55 @@ select.input {
 :root[data-theme="dark"] .btn-danger-solid:hover { background: #b62f2f; border-color: #b62f2f; color: #fff; }
 :root[data-theme="dark"] .incidents-page .table td .btn-primary:hover { color: #101113; }
 
-/* 拨测计划列表：中等宽度改为卡片，避免关键列藏在横向滚动与吸附操作列后面 */
+/* 拨测计划 / 策略列表：中等宽度改为卡片，避免关键列藏在横向滚动与吸附操作列后面 */
 @media (max-width: 1360px) {
-  .table-wrap:has(.plans-table) { border: 0; border-radius: 0; background: transparent; overflow: visible; }
-  .plans-table { display: block; min-width: 0; }
-  .plans-table thead { display: none; }
-  .plans-table tbody { display: flex; flex-direction: column; gap: 10px; }
-  .plans-table tbody tr {
+  .table-wrap:has(.plans-table),
+  .table-wrap:has(.strategies-table) { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .plans-table,
+  .strategies-table { display: block; min-width: 0; }
+  .plans-table thead,
+  .strategies-table thead { display: none; }
+  .plans-table tbody,
+  .strategies-table tbody { display: flex; flex-direction: column; gap: 10px; }
+  .plans-table tbody tr,
+  .strategies-table tbody tr {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 16px; padding: 12px 14px;
     border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
   }
-  .plans-table tbody tr:hover { background: var(--surface-soft); }
-  .plans-table tbody td {
+  .plans-table tbody tr:hover,
+  .strategies-table tbody tr:hover { background: var(--surface-soft); }
+  .plans-table tbody td,
+  .strategies-table tbody td {
     display: block; min-width: 0; padding: 0; border: 0;
     background: transparent !important; box-shadow: none !important;
   }
-  .plans-table tbody td::before {
+  .plans-table tbody td::before,
+  .strategies-table tbody td::before {
     content: attr(data-label); display: block; margin-bottom: 3px;
     font-size: 11.5px; line-height: 1.3; color: var(--muted);
   }
   .plans-table tbody td:first-child,
-  .plans-table tbody td.actions-col { grid-column: 1 / -1; }
+  .plans-table tbody td.actions-col,
+  .strategies-table tbody td:first-child,
+  .strategies-table tbody td.actions-col { grid-column: 1 / -1; }
   .plans-table tbody td:first-child::before,
-  .plans-table tbody td.actions-col::before { display: none; }
-  .plans-table tbody td.actions-col {
+  .plans-table tbody td.actions-col::before,
+  .strategies-table tbody td:first-child::before,
+  .strategies-table tbody td.actions-col::before { display: none; }
+  .plans-table tbody td.actions-col,
+  .strategies-table tbody td.actions-col {
     position: static; min-width: 0; padding-top: 10px;
     border-top: 1px dashed var(--border);
   }
-  .plans-table tbody td.actions-col .flex { justify-content: flex-end; flex-wrap: wrap !important; }
+  .plans-table tbody td.actions-col .flex,
+  .strategies-table tbody td.actions-col .flex { justify-content: flex-end; flex-wrap: wrap !important; }
   .plans-table tbody td .cell-strong,
-  .plans-table tbody td .truncate { max-width: 100%; }
+  .plans-table tbody td .truncate,
+  .strategies-table tbody td .cell-strong,
+  .strategies-table tbody td .truncate { max-width: 100%; }
 }
 @media (max-width: 620px) {
-  .plans-table tbody tr { grid-template-columns: 1fr; }
+  .plans-table tbody tr,
+  .strategies-table tbody tr { grid-template-columns: 1fr; }
 }
