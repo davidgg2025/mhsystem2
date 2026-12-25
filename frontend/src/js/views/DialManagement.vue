@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import { NButton } from 'naive-ui';
 import { PageHead } from '../ui.js';
 import { DialView } from './Dial.js';
-import { CalendarPlansView } from './CalendarPlans.js';
+import CalendarPlansView from './CalendarPlans.vue';
 
 const props = defineProps<{ query?: Record<string, string> }>();
 
