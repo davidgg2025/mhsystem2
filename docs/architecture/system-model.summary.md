@@ -14,15 +14,15 @@
 
 ## 1. 一句话模型
 
-`mhsystem` 是一个**本地单机、离线运行的大模型服务健康监测平台**：单进程 FastAPI 应用托管零构建的 Vue 3 前端，通过 OpenAI 兼容客户端与 vLLM `/metrics` 探测外部模型服务，把拨测、压测、常态监测、异常闭环、报告与运营汇总的全部状态持久化到一个 SQLite 文件（schema v4，17 张业务表）和 `data/` 文件目录中；Windows 托盘作为可选的本机伴随进程（同进程内线程）轮询健康状态并提供菜单动作。
+`mhsystem` 是一个**模型运营组件**（辅助模型运营项目组日常工作的本地单机、离线组件）：单进程 FastAPI 应用托管零构建的 Vue 3 前端，通过 OpenAI 兼容客户端与引擎 `/metrics` 探测外部模型服务，把拨测、压测、常态监测、异常闭环、报告与运营汇总的全部状态持久化到一个 SQLite 文件（schema v4，17 张业务表）和 `data/` 文件目录中；Windows 托盘作为可选的本机伴随进程（同进程内线程）轮询健康状态并提供菜单动作。
 
 ## 2. 系统边界与外部参与者
 
 | 参与者 / 外部系统 | 关系 | 证据 | 置信度 |
 |---|---|---|---|
-| 模型运维工程师（第一用户） | 通过本机浏览器访问 `http://127.0.0.1:8765`，并通过 Windows 托盘执行快捷动作 | `AGENTS.md:6-7`、`backend/app/launch.py:62-105`、`backend/app/tray.py:478-482` | high |
+| 模型运营项目组 · 运维工程师（第一用户） | 通过本机浏览器访问 `http://127.0.0.1:8765`，并通过 Windows 托盘执行快捷动作 | `AGENTS.md:6-7`、`backend/app/launch.py:62-105`、`backend/app/tray.py:478-482` | high |
 | 业务负责人（第二用户） | 使用同一单机界面只读查看「运营报告」页并导出周报/月报；系统不做多用户权限/角色隔离 | `AGENTS.md:6-7`、`frontend/dist/js/app.js:57`、`backend/app/api/routes_ops.py:212-275` | medium（角色是产品约定，不是代码强制权限） |
-| vLLM 模型服务（外部） | 被监测/拨测/压测的目标；OpenAI 兼容接口 + `/metrics`、`/health`、`/version`、`/tokenize`、`/v1/models` | `backend/app/clients/openai_client.py`、`backend/app/clients/vllm_metrics.py`、`backend/app/services/target_service.py:404` | high |
+| OpenAI 兼容模型服务（外部） | 被监测/拨测/压测的目标；兼容接口 + 可选 `/metrics`、`/health`、`/version`、`/tokenize`、`/v1/models`（引擎差异由接入类型预设处理） | `backend/app/clients/openai_client.py`、`backend/app/clients/vllm_metrics.py`、`backend/app/services/target_service.py:404` | high |
 | Webhook 接收方（外部） | 异常/告警推送目标 | `backend/app/services/notify.py:193-231`、`backend/app/api/routes_ops.py:280-331` | high（本系统侧）；接收端行为 unknown |
 
 **信任边界**：仅监听 `127.0.0.1`（`backend/app/core/config.py:11,67-74`）；HTTP 中间件校验 `Host`/端口与写请求 `X-Local-Token`（`backend/app/core/security.py:59-82`）；WebSocket `/api/ws` 额外校验本机同源 `Origin` 与令牌（`backend/app/api/routes.py:995-1011`）。无租户、无多用户角色、无远程部署形态。

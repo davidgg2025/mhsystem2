@@ -6,15 +6,15 @@
 
 ## 1. 产品定位与系统边界
 
-`mhsystem` 是**本地单机、离线运行的大模型服务健康监测平台**：面向运维 OpenAI 兼容的 vLLM 服务，覆盖拨测、压测、常态监测、异常闭环、压测报告与运营报告。第一用户是模型运维工程师，第二用户是业务负责人；产品**明确不做**多用户权限、远程部署、多租户（`AGENTS.md:6-7`）。
+`mhsystem` 是**模型运营组件**：辅助模型运营项目组日常工作的本地单机、离线组件，面向 OpenAI 兼容服务（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等），覆盖拨测、压测、常态监测、异常闭环、压测报告与运营报告。第一用户是模型运营项目组中的模型运维工程师，第二用户是项目组内的业务负责人；产品**明确不做**多用户权限、远程部署、多租户（`AGENTS.md:6-7`）。
 
-系统边界内只有一个 FastAPI 进程、一个 SQLite 文件与 `data/` 文件目录；外部依赖是 vLLM 服务与可选的 Webhook 接收端（见 `system-model.summary.md` 第 2–3 节）。
+系统边界内只有一个 FastAPI 进程、一个 SQLite 文件与 `data/` 文件目录；外部依赖是 OpenAI 兼容模型服务与可选的 Webhook 接收端（见 `system-model.summary.md` 第 2–3 节）。
 
 ## 2. 业务角色与权限边界
 
 | 角色 | 业务诉求 | 使用入口 | 权限事实 |
 |---|---|---|---|
-| 模型运维工程师 | 登记目标、执行拨测/压测、看监测、处置告警、生成报告 | 本机浏览器 + Windows 托盘（`launch.py:96-105`、`tray.py:478-482`） | 唯一信任域：本机 `Host` 校验 + 写请求 `X-Local-Token` + WS 同源/令牌校验（`core/security.py:59-82`、`api/routes.py:995-1011`） |
+| 模型运营项目组 · 运维工程师 | 登记目标、执行拨测/压测、看监测、处置告警、生成报告 | 本机浏览器 + Windows 托盘（`launch.py:96-105`、`tray.py:478-482`） | 唯一信任域：本机 `Host` 校验 + 写请求 `X-Local-Token` + WS 同源/令牌校验（`core/security.py:59-82`、`api/routes.py:995-1011`） |
 | 业务负责人 | 通过运营报告了解 SLA/可用性/容量/模型版本对比 | 同一界面的「运营报告」页 `#/operations`（`frontend/dist/js/app.js:57`） | **无角色隔离**：“只读”是产品约定而非代码强制；没有 RBAC/租户模型（`AGENTS.md:6-7`） |
 
 > 结论：权限边界是**本机信任边界**而不是业务角色边界；如需“业务负责人只读”，属于尚未实现的产品需求（见 `system-model.evidence.md` 的 `unknown.owner-role`）。
@@ -23,7 +23,7 @@
 
 | 能力 | 业务说明 | 主要实现证据 |
 |---|---|---|
-| 工作台 | 仅做模块入口与快捷配置，不混三类数据 | `frontend/dist/js/views/Home.js:1-87`（无 API 调用）、`README.md:70` |
+| 工作台 | 今日运营待办（待处置告警、监测待关注、最近失败拨测、异常压测、运行状态、最近报告）与三个模块入口；各链路接口独立降级 | `frontend/dist/js/views/Home.js`、`README.md:91` |
 | 模型目标 | 登记/克隆/探测 vLLM 目标、导入导出、图片测试、诊断包（密钥脱敏） | `services/target_service.py:72,404`、`api/routes.py:288-378` |
 | 拨测（单次/策略/计划） | 冷/热缓存场景拨测、分位数与命中率、策略复用、四种计划模式（间隔/每日/每周/一次性）与取消方式 | `services/dialer.py:60`、`services/schedule.py:33,481,713`、`api/routes.py:380-499,880-994` |
 | 压测与任务组 | 单任务压测、参数矩阵展开、熔断、对比与报告 | `services/stressor.py:715,916,1097`、`services/planner.py`、`services/report.py:435-440` |
