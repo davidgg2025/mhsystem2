@@ -343,7 +343,32 @@ function apiFixture(method, pathname, url, body) {
     };
   }
   if (p === '/api/system/backups') return { items: [] };
-  if (p === '/api/templates') return { items: [] };
+  if (p === '/api/templates') {
+    return {
+      items: [
+        {
+          id: 'builtin-quick-check',
+          name: '快速体检',
+          description: '低并发短时压测，快速确认连通性、首 Token 延迟与输出吞吐。',
+          kind: 'single',
+          builtin: true,
+          config: { concurrency: 1, input_tokens: 256, max_tokens: 32, cache_scenario: 'cold', duration_sec: 10, stream: true, warmup_count: 0, qps_limit: 0 },
+        },
+        {
+          id: 'custom-stress-a',
+          name: '夜间容量基线',
+          description: '演示自定义压测策略',
+          kind: 'group',
+          builtin: false,
+          config: {
+            matrix: { concurrency: [1, 4, 8], input_tokens: [512], max_tokens: [64], hit_rates: [0], duration_sec: 30 },
+            cooldown_sec: 2,
+            fail_strategy: 'continue',
+          },
+        },
+      ],
+    };
+  }
   if (p === '/api/settings') {
     return {
       default_dial_max_tokens: 32, dial_interval_min_sec: 5, default_dial_concurrency: 1, max_dial_concurrency: 50,
@@ -415,7 +440,30 @@ function apiFixture(method, pathname, url, body) {
   // 目标详情接口返回完整目标：抽屉标题依赖 name/model/base_url，缺字段会让详情退化成占位标题
   if (p === '/api/targets/' + TARGET.id) return TARGET;
   if (p === '/api/plans') return { items: [] };
-  if (p === '/api/strategies') return { items: [] };
+  if (p === '/api/strategies') {
+    return {
+      items: [
+        {
+          id: 'st-demo',
+          name: '演示拨测策略',
+          description: '演示用拨测参数策略',
+          params: {
+            stream: true,
+            cache_scenario: 'cold',
+            input_tokens: 512,
+            block_size: 16,
+            warmup_count: 0,
+            max_tokens: 32,
+            temperature: 0,
+            concurrency: 1,
+            ignore_eos: true,
+          },
+          created_at: iso(-3600),
+          updated_at: iso(-1800),
+        },
+      ],
+    };
+  }
   if (p === '/api/dials/trend') return { items: [{ target_name: '目标-01', created_at: iso(-60), ttft_p95_ms: 120 }] };
   if (p === '/api/dials') {
     const kw = String(url.searchParams.get('keyword') || '').trim().toLowerCase();
@@ -1015,6 +1063,87 @@ async function browserChecks() {
       record(`路由渲染 #/${route.key}`, problems.length === 0, problems.length ? problems.join(' | ') : (VERBOSE ? `h1=「${info.h1Text}」 请求 ${requests.length} 个` : ''));
     }
 
+    // 策略库中心化：压测/拨测策略库置顶、可直接新增，配置与结果全宽顺序（不再窄左栏）
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/stress'`);
+    await waitFor(settleExpr({ title: '压测任务' }));
+    await sleep(500);
+    const stressLibLayout = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const cards = document.querySelectorAll('.strategy-card').length;
+      const grid = !!document.querySelector('.stress-config-grid');
+      const oldLayout = !!document.querySelector('.dial-layout');
+      const order = (() => {
+        const lib = document.querySelector('.strategy-card');
+        const cfg = document.querySelector('.stress-config-grid');
+        const res = document.querySelector('.dial-result');
+        return !!(lib && cfg && res
+          && (lib.compareDocumentPosition(cfg) & Node.DOCUMENT_POSITION_FOLLOWING)
+          && (cfg.compareDocumentPosition(res) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })();
+      const addBtn = [...document.querySelectorAll('button')].some((b) => (b.innerText || '').trim() === '新增压测策略');
+      return { ok: txt.includes('压测策略库') && cards >= 2 && grid && !oldLayout && order && addBtn,
+        cards, grid, oldLayout, order, addBtn };
+    })()`);
+    record('压测任务页以策略库为中心且配置/结果全宽顺序', stressLibLayout.ok, JSON.stringify(stressLibLayout));
+    const stressModal = await evaluate(`(async () => {
+      const btn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增压测策略');
+      if (!btn) return 'no-button';
+      btn.click();
+      await new Promise((r) => setTimeout(r, 500));
+      const title = (document.querySelector('.modal-title') || {}).textContent || '';
+      const modal = document.querySelector('.n-modal');
+      const cancel = modal ? [...modal.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '取消') : null;
+      const ok = title.trim() === '新增压测策略' && !!modal && (modal.innerText || '').includes('策略名称')
+        && (modal.innerText || '').includes('并发') && !!cancel;
+      if (cancel) cancel.click();
+      await new Promise((r) => setTimeout(r, 300));
+      return ok ? 'ok' : ('bad|title=' + title + '|modal=' + !!modal);
+    })()`);
+    record('压测任务页可直接新增压测策略', stressModal === 'ok', stressModal);
+    if (consoleErrors.length) record('压测策略库交互无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('压测策略库交互无控制台错误', true);
+
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/dial-management'`);
+    await waitFor(settleExpr({ title: '拨测任务' }));
+    await sleep(500);
+    const dialLibLayout = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const grid = !!document.querySelector('.dial-config-grid');
+      const oldLayout = !!document.querySelector('.dial-layout');
+      const table = !!document.querySelector('.strategies-table');
+      const addBtn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增拨测策略');
+      const order = (() => {
+        const lib = addBtn ? addBtn.closest('.card') : null;
+        const cfg = document.querySelector('.dial-config-grid');
+        const res = document.querySelector('.dial-result');
+        return !!(lib && cfg && res
+          && (lib.compareDocumentPosition(cfg) & Node.DOCUMENT_POSITION_FOLLOWING)
+          && (cfg.compareDocumentPosition(res) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })();
+      return { ok: txt.includes('拨测策略库') && grid && !oldLayout && table && !!addBtn && order,
+        grid, oldLayout, table, addBtn: !!addBtn, order };
+    })()`);
+    record('拨测任务页以策略库为中心且配置/结果全宽顺序', dialLibLayout.ok, JSON.stringify(dialLibLayout));
+    const dialModal = await evaluate(`(async () => {
+      const btn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增拨测策略');
+      if (!btn) return 'no-button';
+      btn.click();
+      await new Promise((r) => setTimeout(r, 500));
+      const title = ((document.querySelector('.modal-title') || {}).textContent || '').trim();
+      const modal = document.querySelector('.n-modal');
+      const inputs = modal ? modal.querySelectorAll('input').length : 0;
+      const cancel = modal ? [...modal.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '取消') : null;
+      const ok = title === '新增拨测策略' && inputs >= 8 && !!cancel && (modal.innerText || '').includes('输入长度');
+      if (cancel) cancel.click();
+      await new Promise((r) => setTimeout(r, 300));
+      return ok ? 'ok' : ('bad|title=' + title + '|inputs=' + inputs);
+    })()`);
+    record('拨测任务页可直接新增拨测策略（弹窗含完整参数）', dialModal === 'ok', dialModal);
+    if (consoleErrors.length) record('拨测策略库交互无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('拨测策略库交互无控制台错误', true);
+
     // 深链/刷新直达非总览页时，不应先挂载总览并拉取整套大列表
     consoleErrors = [];
     requests = [];
@@ -1399,7 +1528,7 @@ async function browserChecks() {
     if (consoleErrors.length) record('系统设置无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('系统设置无控制台错误', true);
 
-    // 压测设置页承载对比阈值与任务模板
+    // 压测设置页承载对比阈值，压测策略迁移到压测任务页策略库
     consoleErrors = [];
     await evaluate(`window.location.hash = '#/stress-settings'`);
     await waitFor(settleExpr({ title: '压测设置' }));
@@ -1409,8 +1538,14 @@ async function browserChecks() {
       return ids.map((id) => { const el = document.getElementById(id); return el ? String(el.value) : 'missing'; }).join(' / ');
     })()`);
     record('压测设置页显示对比阈值默认值', cmpInputs === '5 / 0.5 / 1', cmpInputs);
-    const stressTpl = await evaluate(`!!document.getElementById('settings-template-config') ? 'ok' : 'missing'`);
-    record('压测设置页包含任务模板', stressTpl === 'ok', stressTpl);
+    const stressTplMoved = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const noOld = !document.getElementById('settings-template-config');
+      const moved = txt.includes('压测策略（原任务模板）已迁移到压测任务页的策略库');
+      const link = [...document.querySelectorAll('button')].some((b) => (b.innerText || '').trim().startsWith('前往压测任务'));
+      return { ok: noOld && moved && link, noOld, moved, link };
+    })()`);
+    record('压测设置页移除任务模板并提示迁移到策略库', stressTplMoved.ok, JSON.stringify(stressTplMoved));
     if (consoleErrors.length) record('压测设置页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('压测设置页无控制台错误', true);
 

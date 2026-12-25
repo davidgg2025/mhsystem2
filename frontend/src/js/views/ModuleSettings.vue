@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue';
-import { NButton, NCheckbox, NInput, NInputNumber, NSelect, NSwitch, NTimePicker } from 'naive-ui';
+import { NButton, NCheckbox, NInputNumber, NSwitch, NTimePicker } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
-import { ConfirmDialog, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
+import { EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { PageHead, SectionHead, Callout } from '../ui.js';
 import { errorText, metricHelp } from '../utils';
 
@@ -26,7 +26,7 @@ const MODULE_META: Record<string, any> = {
   },
   stress: {
     title: '压测设置',
-    desc: '压测上限、样本与任务组规则、对比分析阈值、报告保留与任务模板；仅作用于压测模块。',
+    desc: '压测上限、样本与任务组规则、对比分析阈值与报告保留；压测策略在压测任务页管理，仅作用于压测模块。',
     saveLabel: '保存压测设置',
     alertHash: '#/stress-compare',
     alertLabel: '压测对比',
@@ -36,7 +36,6 @@ const MODULE_META: Record<string, any> = {
       { id: 'set-stress-limit', label: '上限与样本' },
       { id: 'set-stress-group', label: '任务组规则' },
       { id: 'set-stress-compare', label: '对比阈值' },
-      { id: 'set-templates', label: '任务模板' },
     ],
   },
   monitor: {
@@ -108,18 +107,6 @@ const loading = ref(true);
 const loadError = ref('');
 const saving = ref(false);
 const form = reactive(JSON.parse(JSON.stringify(DEFAULT_FORM)));
-const templates = ref<any[]>([]);
-const templateForm = reactive({
-  name: '',
-  kind: 'single',
-  description: '',
-  config: '{\n  "concurrency": 1,\n  "input_tokens": 512,\n  "max_tokens": 32,\n  "duration_sec": 15\n}',
-});
-const templateKindOptions = [
-  { label: '单任务', value: 'single' },
-  { label: '任务组', value: 'group' },
-];
-const pendingTemplate = ref<any>(null);
 const targets = ref<any[]>([]);
 const activeSection = ref(meta.sections[0].id);
 
@@ -137,31 +124,17 @@ function fillForm(s: any) {
   });
 }
 
-async function loadTemplates() {
-  if (moduleKey !== 'stress') return;
-  try {
-    const res: any = await api.get('/api/templates');
-    templates.value = (res && res.items) || [];
-  } catch (e) {
-    templates.value = [];
-  }
-}
-
 async function load() {
   loading.value = true;
   loadError.value = '';
   try {
     const tasks: Promise<any>[] = [api.get('/api/settings')];
     if (moduleKey === 'monitor') tasks.push(api.get('/api/targets'));
-    if (moduleKey === 'stress') tasks.push(api.get('/api/templates'));
     const results = await Promise.allSettled(tasks);
     if (results[0].status !== 'fulfilled') throw results[0].reason;
     fillForm(results[0].value || {});
     if (moduleKey === 'monitor' && results[1] && results[1].status === 'fulfilled') {
       targets.value = (results[1].value && results[1].value.items) || [];
-    }
-    if (moduleKey === 'stress' && results[1] && results[1].status === 'fulfilled') {
-      templates.value = (results[1].value && results[1].value.items) || [];
     }
   } catch (e) {
     loadError.value = errorText(e);
@@ -252,43 +225,6 @@ async function save() {
     toast(errorText(e), 'error', 6000);
   } finally {
     saving.value = false;
-  }
-}
-
-async function saveTemplate() {
-  let config = null;
-  try {
-    config = JSON.parse(templateForm.config);
-  } catch (e) {
-    return toast('模板配置不是合法 JSON', 'error');
-  }
-  if (!templateForm.name.trim()) return toast('请填写模板名称', 'warn');
-  try {
-    await api.post('/api/templates', {
-      name: templateForm.name.trim(),
-      kind: templateForm.kind,
-      description: templateForm.description,
-      config,
-    });
-    toast('模板已保存');
-    templateForm.name = '';
-    templateForm.description = '';
-    await loadTemplates();
-  } catch (e) {
-    toast(errorText(e), 'error', 5000);
-  }
-}
-
-async function confirmDeleteTemplate() {
-  const item = pendingTemplate.value;
-  if (!item) return;
-  pendingTemplate.value = null;
-  try {
-    await api.del('/api/templates/' + item.id);
-    toast('模板已删除');
-    await loadTemplates();
-  } catch (e) {
-    toast(errorText(e), 'error');
   }
 }
 
@@ -407,26 +343,10 @@ const targetOptions = computed(() => targets.value.map((t: any) => ({ id: t.id, 
           </Callout>
         </div>
 
-        <SectionHead id="set-templates" title="任务模板" desc="内置快速体检 / 容量评估矩阵 / 缓存命中率验证 / 基线对比；自定义模板可在压测页直接套用" />
-        <div class="card card-pad mb16">
-          <div class="flex-col" style="gap:8px" v-if="templates.length">
-            <div v-for="t in templates" :key="t.id" class="flex between" style="gap:10px;border-bottom:1px solid var(--border);padding-bottom:6px">
-              <div style="min-width:0">
-                <div class="small" style="font-weight:600">{{ t.name }} <span class="badge badge-muted">{{ t.kind === 'group' ? '任务组' : '单任务' }}</span> <span v-if="t.builtin" class="badge badge-info">内置</span></div>
-                <div class="small muted">{{ t.description || '无说明' }}</div>
-              </div>
-              <n-button v-if="!t.builtin" size="small" type="error" @click="pendingTemplate = t">删除</n-button>
-            </div>
-          </div>
-          <EmptyState v-else title="暂无模板" desc="可在此创建自定义模板，创建后可在压测页直接套用。" />
-          <div class="form-grid g2 mt16">
-            <div class="form-row"><label for="settings-template-name">模板名称</label><n-input v-model:value="templateForm.name" placeholder="如：夜间容量基线" :input-props="{ id: 'settings-template-name', 'aria-label': '模板名称' }" /></div>
-            <div class="form-row"><label for="settings-template-kind">类型</label><n-select v-model:value="templateForm.kind" :options="templateKindOptions" :input-props="{ id: 'settings-template-kind', 'aria-label': '模板类型' }" /></div>
-            <div class="form-row"><label for="settings-template-description">说明</label><n-input v-model:value="templateForm.description" placeholder="可选" :input-props="{ id: 'settings-template-description', 'aria-label': '模板说明' }" /></div>
-            <div class="form-row span-2"><label for="settings-template-config">配置 JSON</label><n-input type="textarea" :rows="5" v-model:value="templateForm.config" :input-props="{ id: 'settings-template-config', 'aria-label': '模板配置 JSON', style: 'font-family: Consolas, monospace' }" /></div>
-            <div class="form-row span-2" style="flex-direction:row;justify-content:flex-end"><n-button type="primary" size="small" @click="saveTemplate">保存自定义模板</n-button></div>
-          </div>
-        </div>
+        <Callout tone="info" title="压测策略已迁移">
+          <div>压测策略（原任务模板）已迁移到压测任务页的策略库，可直接新增、编辑与套用。</div>
+          <div class="mt8"><n-button size="small" @click="go('#/stress')">前往压测任务 →</n-button></div>
+        </Callout>
       </template>
 
       <!-- ================= 监测设置 ================= -->
@@ -480,7 +400,5 @@ const targetOptions = computed(() => targets.value.map((t: any) => ({ id: t.id, 
       </div>
     </div>
 
-    <ConfirmDialog v-if="pendingTemplate" title="删除自定义模板" :message="'确认删除模板「' + pendingTemplate.name + '」？已使用该模板创建的任务不受影响。'"
-      confirm-text="删除" danger @confirm="confirmDeleteTemplate" @cancel="pendingTemplate = null" />
   </div>
 </template>

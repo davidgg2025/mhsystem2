@@ -57,7 +57,7 @@ def test_templates_crud(client, auth):
     saved = client.post(
         "/api/templates",
         json={
-            "name": "自定义模板A",
+            "name": "自定义压测策略A",
             "description": "测试",
             "kind": "single",
             "config": {"concurrency": 3, "input_tokens": 128, "max_tokens": 8, "duration_sec": 5},
@@ -66,8 +66,41 @@ def test_templates_crud(client, auth):
     )
     assert saved.status_code == 200, saved.text
     template_id = saved.json()["id"]
-    assert client.get(f"/api/templates/{template_id}").json()["name"] == "自定义模板A"
+    assert client.get(f"/api/templates/{template_id}").json()["name"] == "自定义压测策略A"
+
+    # 支持新增多个、同名冲突拒绝
+    second = client.post(
+        "/api/templates",
+        json={"name": "自定义压测策略B", "kind": "group", "config": {"matrix": {"concurrency": [1, 2]}}},
+        headers=auth,
+    )
+    assert second.status_code == 200, second.text
+    dup = client.post(
+        "/api/templates",
+        json={"name": "自定义压测策略A", "kind": "single", "config": {}},
+        headers=auth,
+    )
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "TEMPLATE_EXISTS"
+
+    # 支持修改自定义策略；内置策略不可改
+    updated = client.put(
+        f"/api/templates/{template_id}",
+        json={
+            "name": "自定义压测策略A-改",
+            "description": "已更新",
+            "kind": "single",
+            "config": {"concurrency": 5, "input_tokens": 256, "max_tokens": 16, "duration_sec": 8},
+        },
+        headers=auth,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["name"] == "自定义压测策略A-改"
+    assert updated.json()["config"]["concurrency"] == 5
+    builtin_update = client.put("/api/templates/builtin-quick-check", json={"name": "改名"}, headers=auth)
+    assert builtin_update.status_code == 400
+
     assert client.delete(f"/api/templates/{template_id}", headers=auth).status_code == 200
+    assert client.delete(f"/api/templates/{second.json()['id']}", headers=auth).status_code == 200
     assert client.delete("/api/templates/builtin-quick-check", headers=auth).status_code == 400
 
 

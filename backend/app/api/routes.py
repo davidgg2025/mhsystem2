@@ -237,7 +237,7 @@ async def system_cleanup(request: Request, payload: dict = Body(...)):
     return result
 
 
-# ---------------- 模板（M4） ----------------
+# ---------------- 压测策略（原任务模板，接口兼容 /api/templates） ----------------
 @router.get("/templates")
 async def templates_list(request: Request):
     return await _st(request).templates.list()
@@ -251,6 +251,11 @@ async def templates_get(request: Request, template_id: str):
 @router.post("/templates")
 async def templates_save(request: Request, payload: dict = Body(...)):
     return await _st(request).templates.save(payload)
+
+
+@router.put("/templates/{template_id}")
+async def templates_update(request: Request, template_id: str, payload: dict = Body(...)):
+    return await _st(request).templates.update(template_id, payload)
 
 
 @router.delete("/templates/{template_id}")

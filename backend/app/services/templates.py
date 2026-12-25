@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from ..core.errors import bad_request, not_found
+from ..core.errors import bad_request, conflict, not_found
 from .settings_service import SettingsService
 
 BUILTIN_TEMPLATES = [
@@ -80,10 +80,50 @@ BUILTIN_TEMPLATES = [
 
 
 class TemplateService:
-    """任务模板与场景预设：内置模板 + 自定义模板（保存在设置中）。"""
+    """压测策略库（原任务模板）：内置策略 + 自定义策略（保存在设置中，支持新增、修改、删除多个）。"""
 
     def __init__(self, settings: SettingsService):
         self.settings = settings
+
+    def _builtin_by_id(self, template_id: str) -> dict | None:
+        for item in BUILTIN_TEMPLATES:
+            if item["id"] == template_id:
+                return item
+        return None
+
+    def _validate_payload(self, payload: dict, *, base: dict | None = None) -> dict:
+        if not isinstance(payload, dict):
+            raise bad_request("压测策略应为对象", "INVALID_TEMPLATE")
+        merged = {**(base or {}), **payload}
+        name = str(merged.get("name") or "").strip()
+        if not name:
+            raise bad_request("压测策略名称不能为空", "INVALID_TEMPLATE")
+        if len(name) > 60:
+            raise bad_request("压测策略名称不能超过 60 个字符", "INVALID_TEMPLATE")
+        kind = str(merged.get("kind") or "single")
+        if kind not in ("single", "group"):
+            raise bad_request("压测策略类型应为 single / group", "INVALID_TEMPLATE")
+        config = merged.get("config")
+        if not isinstance(config, dict):
+            raise bad_request("压测策略配置应为对象", "INVALID_TEMPLATE")
+        return {
+            "name": name,
+            "description": str(merged.get("description") or "")[:200],
+            "kind": kind,
+            "config": config,
+        }
+
+    async def _assert_name_available(
+        self,
+        name: str,
+        custom: list[dict],
+        *,
+        exclude_id: str | None = None,
+    ) -> None:
+        if any(item["name"] == name for item in BUILTIN_TEMPLATES):
+            raise conflict(f"已存在同名压测策略「{name}」，请更换名称。", "TEMPLATE_EXISTS")
+        if any(item["name"] == name and item.get("id") != exclude_id for item in custom):
+            raise conflict(f"已存在同名压测策略「{name}」，请更换名称。", "TEMPLATE_EXISTS")
 
     async def list(self) -> dict:
         settings = await self.settings.all()
@@ -93,51 +133,49 @@ class TemplateService:
         return {"items": items}
 
     async def get(self, template_id: str) -> dict:
-        for item in BUILTIN_TEMPLATES:
-            if item["id"] == template_id:
-                return {**item, "builtin": True}
+        builtin = self._builtin_by_id(template_id)
+        if builtin is not None:
+            return {**builtin, "builtin": True}
         settings = await self.settings.all()
         for item in settings.get("custom_templates") or []:
             if item["id"] == template_id:
                 return {**item, "builtin": False}
-        raise not_found("模板不存在")
+        raise not_found("压测策略不存在")
 
     async def save(self, payload: dict) -> dict:
-        if not isinstance(payload, dict):
-            raise bad_request("模板应为对象", "INVALID_TEMPLATE")
-        name = str(payload.get("name") or "").strip()
-        if not name:
-            raise bad_request("模板名称不能为空", "INVALID_TEMPLATE")
-        if len(name) > 60:
-            raise bad_request("模板名称不能超过 60 个字符", "INVALID_TEMPLATE")
-        kind = str(payload.get("kind") or "single")
-        if kind not in ("single", "group"):
-            raise bad_request("模板类型应为 single / group", "INVALID_TEMPLATE")
-        config = payload.get("config")
-        if not isinstance(config, dict):
-            raise bad_request("模板配置应为对象", "INVALID_TEMPLATE")
+        data = self._validate_payload(payload)
         settings = await self.settings.all()
         custom = list(settings.get("custom_templates") or [])
-        existing = next((x for x in custom if x["name"] == name), None)
-        item = {
-            "id": (existing or {}).get("id") or uuid.uuid4().hex[:12],
-            "name": name,
-            "description": str(payload.get("description") or "")[:200],
-            "kind": kind,
-            "config": config,
-        }
-        custom = [x for x in custom if x["name"] != name]
+        await self._assert_name_available(data["name"], custom)
+        item = {"id": uuid.uuid4().hex[:12], **data}
         custom.insert(0, item)
         await self.settings.update({"custom_templates": custom})
         return {**item, "builtin": False}
 
+    async def update(self, template_id: str, payload: dict) -> dict:
+        if self._builtin_by_id(template_id) is not None:
+            raise bad_request("内置压测策略不可修改，可复制为自定义策略", "INVALID_TEMPLATE")
+        settings = await self.settings.all()
+        custom = list(settings.get("custom_templates") or [])
+        existing = next((x for x in custom if x["id"] == template_id), None)
+        if existing is None:
+            raise not_found("压测策略不存在")
+        if not isinstance(payload, dict):
+            raise bad_request("压测策略应为对象", "INVALID_TEMPLATE")
+        data = self._validate_payload(payload, base=existing)
+        await self._assert_name_available(data["name"], custom, exclude_id=template_id)
+        item = {"id": template_id, **data}
+        custom = [item if x["id"] == template_id else x for x in custom]
+        await self.settings.update({"custom_templates": custom})
+        return {**item, "builtin": False}
+
     async def delete(self, template_id: str) -> dict:
-        if any(item["id"] == template_id for item in BUILTIN_TEMPLATES):
-            raise bad_request("内置模板不可删除", "INVALID_TEMPLATE")
+        if self._builtin_by_id(template_id) is not None:
+            raise bad_request("内置压测策略不可删除", "INVALID_TEMPLATE")
         settings = await self.settings.all()
         custom = list(settings.get("custom_templates") or [])
         remaining = [x for x in custom if x["id"] != template_id]
         if len(remaining) == len(custom):
-            raise not_found("模板不存在")
+            raise not_found("压测策略不存在")
         await self.settings.update({"custom_templates": remaining})
         return {"ok": True}

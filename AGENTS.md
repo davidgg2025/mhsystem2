@@ -36,7 +36,7 @@
 | `backend/app/db` | `Database`（单连接 aiosqlite + 可重入锁）、`migrations`（顺序迁移+迁移前备份） | 事务用 `async with db.transaction()` |
 | `backend/app/repositories` | 表读写与 JSON 编解码（targets/dials/stress/monitor/plans/chat/settings/images/incidents/audit/target_changes 等） | 不含业务校验；SQL 参数化 |
 | `backend/app/clients` | OpenAI 兼容客户端、接入类型预设 `providers.py`（引擎差异集中声明）、vLLM `/metrics` 全量解析与命中率计算 | 网络异常转结构化错误；业务层不直接硬编码引擎判断 |
-| `backend/app/services` | 目标/拨测/压测/任务组/诊断/报告/WS/监测/异常/建议/基线/审计/计划/体验对话/模板/维护/设置/日历/图片/备份 | 密钥与请求头对外必须脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
+| `backend/app/services` | 目标/拨测/压测/任务组/诊断/报告/WS/监测/异常/建议/基线/审计/计划/体验对话/压测策略（原模板）/维护/设置/日历/图片/备份 | 密钥与请求头对外必须脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
 | `backend/app/api/routes.py` / `routes_ops.py` | `/api/*` REST 路由 | JSON 返回；错误统一 `{"error":{"code","message","details"}}` |
 | `backend/app/main.py` | `create_app`、lifespan、异常处理、静态托管与令牌注入 | lifespan 内迁移、启动复位、启动备份 |
 | `frontend/src`（源码） / `frontend/dist`（构建产物，入库） | 前端源码与构建产物：Vite + TS + Vue SFC + Naive UI，视图在 `src/js/views/*.vue`，壳/状态/接口/共享组件在 `src/js/`；构建产物 `frontend/dist` 提交入库。令牌头由 API 模块自动附带；状态筛选写回 hash 用 `replaceState`（不用 `location.hash` 赋值） | 运行期零外链/零联网；优先复用既有组件/样式，不新增样式覆盖层；Naive UI 按模块整体切换，不长期混用 |
