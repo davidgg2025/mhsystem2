@@ -1937,24 +1937,6 @@ select.input {
 .home-module-desc { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); flex: 1; }
 .home-module-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-/* ---------- 其他入口 ---------- */
-.home-quick-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-.home-quick {
-  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  padding: 11px 12px; text-align: left; cursor: pointer;
-  background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
-  transition: border-color .14s var(--ease), background .14s var(--ease), box-shadow .14s var(--ease);
-}
-.home-quick:hover { border-color: var(--border-strong); background: var(--surface-soft); box-shadow: var(--shadow-xs); }
-.home-quick:focus-visible { outline: none; box-shadow: var(--ring); }
-.home-quick-label { font-size: 13px; font-weight: 600; color: var(--ink); }
-.home-quick-desc { font-size: 11.5px; color: var(--muted-2); line-height: 1.5; }
-.home-quick-arrow {
-  position: absolute; top: 11px; right: 11px; color: var(--muted-2); font-size: 13px;
-  transition: transform .14s var(--ease), color .14s var(--ease);
-}
-.home-quick:hover .home-quick-arrow { transform: translateX(2px); color: var(--primary); }
-
 /* ---------- 模型目标：接入类型预设 ---------- */
 .provider-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .provider-chip {
@@ -1985,7 +1967,6 @@ select.input {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1180px) {
-  .home-quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .provider-presets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 980px) {
@@ -1998,7 +1979,6 @@ select.input {
 @media (max-width: 620px) {
   .home-hero { padding: 18px 16px; }
   .home-hero-title { font-size: 19px; }
-  .home-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .provider-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .home-hero-metrics { gap: 10px; }
 }
