@@ -7,7 +7,7 @@ from pathlib import Path
 
 APP_ID = "mhsystem"
 APP_NAME = "模型运营组件"
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 ALLOWED_BIND_HOSTS = {"127.0.0.1"}
 
 

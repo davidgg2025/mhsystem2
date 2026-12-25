@@ -620,10 +620,10 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             </div>
             <div class="form-row">
               <label>输出控制</label>
-              <label class="switch">
-                <n-switch v-model:value="form.ignore_eos" aria-label="忽略 EOS" /><span class="switch-track"></span>
-                忽略 EOS（按 max_tokens 完整输出）
-              </label>
+              <span class="switch">
+                <n-switch v-model:value="form.ignore_eos" :aria-label="'忽略 EOS'" />
+                <span class="small muted">忽略 EOS（按 max_tokens 完整输出）</span>
+              </span>
             </div>
           </div>
 
