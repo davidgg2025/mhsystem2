@@ -43,7 +43,7 @@ git log --follow --format="%h %cs %s" -- docs/architecture/system-model.evidence
 ```bash
 python scripts/check.py --quick   # 导入/迁移/前端语法/前后端路由契约（秒级）
 python scripts/check.py           # 提交前快检（+ 升级演练 + 后端全量测试，约 1 分钟）
-python scripts/check.py --full    # 前端合并前全检（+ 浏览器冒烟，约 2–3 分钟）
+python scripts/check.py --full    # 前端提交前全检（+ 浏览器冒烟，约 2–3 分钟）
 ```
 
 ### 4.2 架构证据 sourceRefs 存在性与行号校验（本次新增建议，不依赖第三方库）

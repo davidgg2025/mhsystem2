@@ -60,7 +60,7 @@
 ```bash
 python scripts/check.py --quick     # 秒级开发自检（语法/路由契约/构建/迁移）
 python scripts/check.py             # 快检（提交前必跑，约 1 分钟）
-python scripts/check.py --full      # 全检含浏览器冒烟（改前端合并前必跑，约 2–3 分钟）
+python scripts/check.py --full      # 全检含浏览器冒烟（改前端提交前必跑，约 2–3 分钟）
 .venv/Scripts/python.exe -m pytest tests/test_xxx.py -q   # 单模块测试
 ./start.bat  /  ./stop.bat          # 启动 / 停止平台（仅 127.0.0.1:8765）
 cd frontend && npm ci && npm run build   # 前端构建（vue-tsc + vite；改前端源码后必跑并提交 frontend/dist）
