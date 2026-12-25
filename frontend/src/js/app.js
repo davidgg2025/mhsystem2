@@ -21,7 +21,7 @@ import { IncidentsView } from './views/Incidents.js';
 import DialAlertsView from './views/DialAlerts.vue';
 import MonitorAlertsView from './views/MonitorAlerts.vue';
 import { DialSettingsView, StressSettingsView, MonitorSettingsView } from './views/ModuleSettings.js';
-import { StressCompareView } from './views/StressCompare.js';
+import StressCompareView from './views/StressCompare.vue';
 
 const ICONS = {
   dial: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>',
