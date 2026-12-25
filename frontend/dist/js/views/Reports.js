@@ -476,6 +476,7 @@ export const ReportsView = {
     }
 
     const goStress = () => { window.location.hash = '#/stress'; };
+    const goStressSettings = () => { window.location.hash = '#/stress-settings'; };
 
     onMounted(async () => {
       const q = props.query || {};
@@ -550,7 +551,7 @@ export const ReportsView = {
       detailSummaryRows, detailGroupRows, detailChartOption, detailDiagnostics, detailSuggestions, diagClass,
       loadList, applyFilters, nextPage, prevPage, openDetail, closeDetail, refreshReportPath, retryDetail,
       toggleSelect, clearSelect, compareWithPeer, peerBusy, exportTasks, download, isDownloading, askRerun, confirmRerun, askDelete, confirmDelete,
-      copyText, goComparePage, goStress, fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass,
+      copyText, goComparePage, goStress, goStressSettings, fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass,
       badgeStatus, detailConclusion, detailKpis, statusLabel,
     };
   },
@@ -560,6 +561,7 @@ export const ReportsView = {
       <template #actions>
         <button class="btn" @click="applyFilters">刷新</button>
         <button class="btn" @click="exportTasks">导出 CSV</button>
+        <button class="btn btn-ghost" @click="goStressSettings">压测设置</button>
         <button class="btn btn-primary" :disabled="selected.length < 2" @click="goComparePage">对比分析（{{ selected.length }}）</button>
       </template>
     </PageHead>

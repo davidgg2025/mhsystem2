@@ -37,16 +37,16 @@ const NAV = [
   { key: 'history', label: '拨测总览', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20V10M9 20V4M15 20v-7M21 20V7"/></svg>' },
   { key: 'dial-management', label: '拨测任务', icon: ICONS.dial },
   { key: 'dial-alerts', label: '拨测告警', icon: ICONS.alert },
-  { key: 'dial-settings', label: '拨测设置', icon: ICONS.sliders },
+  { key: 'dial-settings', label: '拨测设置', icon: ICONS.sliders, hidden: true },
 
   { key: 'reports', label: '压测总览', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>' },
   { key: 'stress', label: '压测任务', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l4-6 3 3 4-7 3 4 4-6"/><path d="M3 21h18"/></svg>' },
-  { key: 'stress-compare', label: '压测对比', icon: ICONS.compare },
-  { key: 'stress-settings', label: '压测设置', icon: ICONS.sliders },
+  { key: 'stress-compare', label: '压测对比', icon: ICONS.compare, hidden: true },
+  { key: 'stress-settings', label: '压测设置', icon: ICONS.sliders, hidden: true },
 
   { key: 'monitor', label: '监测总览', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2-5 3 10 2-5h7"/></svg>' },
   { key: 'monitor-alerts', label: '监测告警', icon: ICONS.alert },
-  { key: 'monitor-settings', label: '监测设置', icon: ICONS.sliders },
+  { key: 'monitor-settings', label: '监测设置', icon: ICONS.sliders, hidden: true },
 
   { key: 'operations', label: '运营报告', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 16v-4M12 16V8M17 16v-6"/></svg>' },
   { key: 'calendar', label: '时间日历', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>' },
@@ -244,7 +244,8 @@ const App = {
     });
     const navGroups = computed(() => NAV_GROUPS.map((g) => ({
       title: g.title,
-      items: g.keys.map((key) => NAV.find((n) => n.key === key)).filter(Boolean),
+      // 低频入口（模块设置、压测对比）不占侧栏，仍可从模块页内入口与命令面板直达
+      items: g.keys.map((key) => NAV.find((n) => n.key === key)).filter((n) => n && !n.hidden),
     })));
     const favItems = computed(() => store.favorites.map((key) => NAV.find((n) => n.key === key)).filter(Boolean));
     const stressRunning = computed(() => !!(running.value && running.value.stress && running.value.stress.active));
