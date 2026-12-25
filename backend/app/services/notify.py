@@ -205,6 +205,20 @@ class NotifyService:
             results.append(await self._deliver(channel, title, body, "brief"))
         return results
 
+    async def notify_event(self, event: str, title: str, body: str) -> list[dict]:
+        """通用业务事件推送（如压测熔断、拨测计划失败）；按渠道订阅过滤。"""
+        text = f"[模型运营组件/{event}] {title}\n{body}"
+        rows = await self.channels(masked=False)
+        results = []
+        for channel in rows:
+            if not channel.get("enabled"):
+                continue
+            events = channel.get("events") or []
+            if events and event not in events and "*" not in events:
+                continue
+            results.append(await self._deliver(channel, title, text, event))
+        return results
+
     async def notify_incident(
         self, incident: dict, action: str = "open", *, channel_ids: list[str] | None = None
     ) -> list[dict]:

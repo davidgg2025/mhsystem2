@@ -106,38 +106,35 @@ def check_backend_tests() -> tuple[bool, str]:
 
 
 def check_frontend_syntax() -> tuple[bool, str]:
-    """前端所有 JS 语法检查，不启动浏览器，几秒完成。
+    """前端类型检查、单元测试与构建产物存在性（开发期工具链：Vite + TypeScript + Vue SFC）。
 
-    用 `node --input-type=module --check` 从 stdin 读源码，而不是 `node --check <文件>`：
-    1. 这些文件是 ESM（顶层 import/export），按文件路径解析会走 CommonJS 规则；
-    2. 实测 `node --check <文件>` 对嵌套模板字符串里的写法会漏报（exit=0），
-       同样内容经 stdin 传入能正确报 SyntaxError —— 曾出现整站白屏但语法检查「通过」。
+    前端已不再通过单个 JS 文件的 `node --check` 校验；缺少 Node 或
+    `frontend/node_modules` 时明确失败并给出修复命令，不再静默跳过。
     """
     node = shutil.which("node")
-    if not node:
-        return True, "[跳过] 未安装 node，前端语法检查不可用（不影响后端）"
-    files = sorted(set((ROOT / "frontend" / "dist" / "js").rglob("*.js")))
-
-    def check_one(f: Path) -> str:
-        rel = f.relative_to(ROOT)
-        try:
-            source = f.read_text(encoding="utf-8")
-        except OSError as exc:
-            return f"{rel}: [读取失败] {exc}"
-        code, out = run([node, "--input-type=module", "--check"], timeout=60, stdin=source)
-        if code != 0:
-            lines = [line.strip() for line in out.splitlines() if line.strip()]
-            message = next((line for line in lines if "Error" in line), lines[-1] if lines else "")
-            return f"{rel}: {message}"
-        return ""
-
-    # 每个文件起一个 node 子进程，彼此独立；并行后从「文件数 × 启动开销」降到几批完成
-    workers = max(1, min(8, os.cpu_count() or 4, len(files) or 1))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        bad = [err for err in pool.map(check_one, files) if err]
-    if bad:
-        return False, "\n".join(bad[:8])
-    return True, f"{len(files)} 个 JS 文件语法全部正确"
+    npm = shutil.which("npm") or (shutil.which("npm.cmd") if os.name == "nt" else None)
+    if not node or not npm:
+        return False, "未安装 node/npm；请安装 Node 20.19+ 后在 frontend 目录执行 npm ci"
+    frontend = ROOT / "frontend"
+    if not (frontend / "node_modules").exists():
+        return False, "缺少 frontend/node_modules；请执行 cd frontend && npm ci"
+    code, out = run([npm, "run", "typecheck"], cwd=frontend, timeout=300)
+    if code != 0:
+        lines = [line.strip() for line in out.splitlines() if line.strip()]
+        return False, "\n".join(lines[-8:])
+    code, out = run([npm, "test"], cwd=frontend, timeout=180)
+    if code != 0:
+        lines = [line.strip() for line in out.splitlines() if line.strip()]
+        return False, "vitest 失败：\n" + "\n".join(lines[-8:])
+    dist = frontend / "dist"
+    assets = dist / "assets"
+    if not (dist / "index.html").exists() or not assets.exists():
+        return False, "缺少构建产物 frontend/dist；请执行 cd frontend && npm run build"
+    js_count = len(list(assets.glob("*.js")))
+    css_count = len(list(assets.glob("*.css")))
+    if js_count == 0 or css_count == 0:
+        return False, f"构建产物不完整（js={js_count}, css={css_count}）；请执行 cd frontend && npm run build"
+    return True, f"vue-tsc + vitest 通过；构建产物 index.html + {js_count} 个 JS + {css_count} 个 CSS"
 
 
 def check_frontend_routes() -> tuple[bool, str]:
@@ -249,7 +246,7 @@ def check_git_clean() -> tuple[bool, str]:
 CHECKS_QUICK = [
     ("应用可构建", check_import_clean),
     ("数据库迁移可用", check_migrations),
-    ("前端语法检查", check_frontend_syntax),
+    ("前端类型与语法检查", check_frontend_syntax),
     ("前后端路由契约", check_frontend_routes),
 ]
 
@@ -258,7 +255,7 @@ CHECKS_FAST = [
     ("数据库迁移可用", check_migrations),
     ("升级路径数据保全", check_upgrade_drill),
     ("后端全量测试", check_backend_tests),
-    ("前端语法检查", check_frontend_syntax),
+    ("前端类型与语法检查", check_frontend_syntax),
 ]
 
 CHECKS_FULL = CHECKS_FAST + [("前端浏览器冒烟", check_frontend_smoke)]

@@ -5,7 +5,7 @@
 ## 0. 一句话现状
 
 `mhsystem` 是**模型运营组件**：辅助模型运营工程师日常工作的本地单机、离线组件（OpenAI 兼容服务的拨测 / 压测 / 常态监测 / 异常闭环 / 报告）。
-Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量、可维护、快迭代**为第一原则。
+Python FastAPI + SQLite + Vue 3 + Naive UI 前端（2026-12-25 已完成 Vite + TypeScript + Vue SFC 迁移，视图全部在 `frontend/src/js/views/*.vue`，`frontend/dist` 为构建产物入库），schema v4。当前以**轻量、可维护、快迭代**为第一原则。
 前端按「拨测 / 压测 / 监测」三模块解耦组织：各模块含总览、任务/执行、专属告警（拨测、监测）或对比分析（压测）、模块设置；系统设置只放平台共性配置。
 
 ## 1. 铁律（违反任何一条都算失败）
@@ -13,7 +13,7 @@ Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量�
 1. **改完必须跑 `python scripts/check.py`，退出码 0 才算完成**（改前端合并前再加 `--full`）。
 2. **不许报告"已完成"而没实际运行验证**；未验证/未运行必须明说。
 3. **一次只改一件事，一次提交一次 commit**——提交是所有者的"撤销键"。
-4. **不擅自新增第三方依赖**；不引 CDN、不引构建步骤。
+4. **运行期不加运行负担**：运行期仍只依赖 Python，前端零 CDN、零外链、零联网，运行期不依赖 Node；后端不新增运行时第三方依赖；前端开发期允许 Node + Vite + TypeScript + npm（Vue 3 + ECharts + Naive UI），依赖变更必须更新并提交 `frontend/package-lock.json`，改前端源码后必须重新构建并提交 `frontend/dist/`。
 5. **不修改 `data/` 下任何文件**（真实数据）。
 6. **碰高风险模块前先读代码再动手**（见第 4 节）。
 7. **不确定时先问，不许猜。**
@@ -28,7 +28,7 @@ Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量�
   | `python scripts/check.py --quick` | 开发中每次改动后的秒级自检 | 数秒 |
   | `python scripts/check.py` | **提交前必跑**（后端/文档/配置改动） | ~1 分钟 |
   | `python scripts/check.py --full` | **改前端合并前必跑**（含浏览器冒烟） | ~2–3 分钟 |
-- **流程**：确认起点通过 → `git switch -c fix/xxx` → 小改 → 单测/`--quick` → `check.py`（前端加 `--full`）→ `git commit` → `git switch master && git merge --no-ff` → 删分支。
+- **流程**：确认起点通过 → `git switch -c fix/xxx` → 小改 → 单测/`--quick` → `check.py`（前端加 `--full`；前端源码改动需 `cd frontend && npm run build` 并提交 `frontend/dist`）→ `git commit` → `git switch main && git merge --no-ff` → 删分支。
 - **小步标准**：单次改动尽量 ≤3–5 个文件；改完页面逻辑比改前更简单才算合格。
 
 ## 3. 交付汇报格式
@@ -48,21 +48,22 @@ Python FastAPI + SQLite + Vue 3 无构建前端，schema v4。当前以**轻量�
 | 风险 | 模块 / 文件 |
 |---|---|
 | 🔴 高 | `services/stressor.py`（压测引擎）、`services/schedule.py`（计划调度）、`services/monitor.py`（监测/事件）、`services/incidents.py`（异常闭环）、`db/database.py`（单连接+锁） |
-| 🟡 中 | `services/dialer.py`、`api/routes.py` / `routes_ops.py`、`frontend/dist/js/views/*.js`（改完必须 `--full`）、`tray.py` |
+| 🟡 中 | `services/dialer.py`、`api/routes.py` / `routes_ops.py`、`frontend/src/js/views/*.vue`（改完必须 `--full`）、`tray.py` |
 | 🟢 低 | 纯函数：`metrics.py`、`diagnostics.py`、`recommendations.py`、`planner.py`、`report.py`、`vllm_metrics.py`；文档/样式 |
 
 ## 5. 已知架构问题（不要当新 bug 修）
 
 - **控制面与测量面共用事件循环**：新增同步阻塞 IO/重计算必须 `asyncio.to_thread`，否则污染 TTFT/TPOT。
 - **三层观测存储未统一**（拨测散列列 / 压测 summary_json / 监测 JSON）；跨链路聚合各自实现，新聚合先看 `services/observation.py`、`operations.py`、`version_compare.py`。
-- **`styles.css` 分层堆叠有重复选择器**：改界面优先复用既有 class，不要继续加覆盖层。
+- **`styles.css` 分层堆叠有重复选择器**：改界面优先复用既有 class，不要继续加覆盖层；前端已迁移到 Vite + TypeScript + Vue SFC + Naive UI，新组件样式用 `<style scoped>`，全局遗留重复规则待后续按页面清理（删除前必须实测无视觉回归）。
+- **前端迁移已完成**：`frontend/src` 是唯一源码（Vite + TS + Vue SFC + Naive UI，视图在 `src/js/views/*.vue`，壳/状态/接口/共享组件在 `src/js/`），`frontend/dist` 仅作构建产物提交入库，改源码后必须 `npm run build` 并连同产物提交。
 - **模型解耦约定**：引擎差异只写在 `backend/app/clients/providers.py`（metrics/tokenize/version/health/扩展参数），客户端与服务层按能力开关与降级；业务代码不要再写 `if vllm` 之类的引擎分支，新增引擎只需补一个 provider 预设。
-- **模块设置边界**：模块专属参数（拨测默认值/SLO/保留、压测上限/模板/对比阈值/报告保留、监测采样/阈值/保留/目标）只放在各模块设置页（`ModuleSettings.js`）；`Settings.js` 只保留平台共性配置。`PUT /api/settings` 支持局部提交，`default_slo` 按分区合并。
-- 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败仅走通知与托盘（设计取舍待定）。
+- **模块设置边界**：模块专属参数（拨测默认值/SLO/保留、压测上限/模板/对比阈值/报告保留、监测采样/阈值/保留/目标）只放在各模块设置页（`ModuleSettings.vue`）；`Settings.vue` 只保留平台共性配置。`PUT /api/settings` 支持局部提交，`default_slo` 按分区合并。
+- 异常工单目前只覆盖监测事件 + SLO 看门狗；压测熔断/计划失败已通过 Webhook 直接通知（`notify_event` 事件 `stress` / `plan`，计划失败在恢复或重跑成功前只推一次），但不进入异常工单与告警页（轻量取舍）。
 
 ## 6. 硬约束（绝对不能破坏）
 
-仅监听 `127.0.0.1`；单进程单 worker；本地 naive ISO8601；前端零构建离线；WebSocket `/api/ws`（含 Origin+令牌校验）；写请求 `X-Local-Token`；备份走 SQLite Online Backup API；密钥脱敏；schema v4 只追加迁移。详见 `AGENTS.md`。
+仅监听 `127.0.0.1`；单进程单 worker；本地 naive ISO8601；运行期前端零外链/离线（开发期允许 Vite/TS/npm 构建，`frontend/dist` 入库）；WebSocket `/api/ws`（含 Origin+令牌校验）；写请求 `X-Local-Token`；备份走 SQLite Online Backup API；密钥脱敏；schema v4 只追加迁移。详见 `AGENTS.md`。
 
 ## 7. 常用命令
 
@@ -72,6 +73,8 @@ python scripts/check.py             # 提交前快检
 python scripts/check.py --full      # 全检（改前端合并前）
 .venv/Scripts/python.exe -m pytest tests/test_xxx.py -q   # 单模块测试
 ./start.bat / ./stop.bat            # 启动 / 停止（127.0.0.1:8765）
+cd frontend && npm ci && npm run build   # 前端构建（类型检查 + 打包；产物 frontend/dist 需提交）
+cd frontend && npm test                  # 前端单元测试（vitest）
 git log --oneline -5                # 看最近改动
 ```
 文档：`docs/README.md`（索引）· `docs/CONTRACTS.md`（接口口径详细版）· `docs/MAP.html`（功能地图）· `docs/product/`（边界与取舍）· `docs/ROLLBACK.md`（白话回滚）。

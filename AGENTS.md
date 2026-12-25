@@ -17,7 +17,11 @@
 4. **时间约定**：持久化与接口统一本地 naive ISO8601（`core/timeutil.py`），不用 UTC/时区偏移。
 5. **数据目录**：默认 `<repo>/data`（`PLATFORM_DATA_DIR` 可覆盖）；**不修改、不提交 `data/`**。
 6. **备份**：必须走 SQLite Online Backup API（`services/backup.py` / `db/migrations.py`），禁止直接复制 `app.db`。
-7. **离线可用**：前端零构建、依赖在 `frontend/dist/vendor/`，不引入 CDN/联网/新第三方依赖。
+7. **运行期离线、开发期可构建**（2026-12-25 起）：
+   - **运行期红线**：`start.bat` 启动的服务只依赖 Python，前端所有资源必须由本机静态文件提供，**禁止 CDN、外链、联网资源**；运行期不依赖 Node。
+   - **开发期放开**：允许在 `frontend/` 使用 Node + Vite + TypeScript + npm 依赖（Vue 3 + ECharts + Naive UI）；依赖锁定在 `frontend/package-lock.json`，`frontend/node_modules/` 不入库；后端仍不新增运行时第三方依赖。
+   - **产物入库**：`frontend/dist/` 是构建产物，**必须提交入库**；改前端源码后重新构建，并连同产物一起提交。
+   - **迁移路线（路线 2，2026-12-25 已落地）**：已从零构建 JS 迁到 Vite + TypeScript + Vue SFC，并按模块整体切换 **Naive UI**；视图源码在 `frontend/src/js/views/*.vue`，壳/状态/接口/共享组件在 `frontend/src/js/`。不要再新增零构建 JS 视图或长期混用自有组件与 Naive UI。
 8. **实时通道**：统一 WebSocket `/api/ws`（`services/ws.py`），浏览器不用 SSE。
 9. **schema 版本 4**：只追加迁移（`db/migrations.py` 的 `MIGRATIONS` 列表顺序追加），不改历史迁移；当前允许的简化不删表。
 10. **同步阻塞操作必须 `await asyncio.to_thread(...)`**：压缩、目录遍历、大文件读写、`sqlite3.connect`、图像处理等；控制面与测量面共用事件循环，阻塞会污染 TTFT/TPOT 测量。
@@ -33,10 +37,10 @@
 | `backend/app/services` | 目标/拨测/压测/任务组/诊断/报告/WS/监测/异常/建议/基线/审计/计划/体验对话/模板/维护/设置/日历/图片/备份 | 密钥与请求头对外必须脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
 | `backend/app/api/routes.py` / `routes_ops.py` | `/api/*` REST 路由 | JSON 返回；错误统一 `{"error":{"code","message","details"}}` |
 | `backend/app/main.py` | `create_app`、lifespan、异常处理、静态托管与令牌注入 | lifespan 内迁移、启动复位、启动备份 |
-| `frontend/dist` | Vue 3 全局构建 + ESM 视图，无构建步骤；令牌头由 `js/api.js` 自动附带；状态筛选写回 hash 用 `replaceState`（不用 `location.hash` 赋值） | 优先复用既有 class/组件（`js/ui.js`、`components.js`），不新增样式覆盖层 |
-| `js/ui.js` / `shell.js` / `store.js` | 设计系统组件 / 命令面板·通知·任务条 / 全局状态 | 状态词与语义色全站统一（含 `abnormal`/`unhealthy`） |
+| `frontend/src`（源码） / `frontend/dist`（构建产物，入库） | 前端源码与构建产物：Vite + TS + Vue SFC + Naive UI，视图在 `src/js/views/*.vue`，壳/状态/接口/共享组件在 `src/js/`；构建产物 `frontend/dist` 提交入库。令牌头由 API 模块自动附带；状态筛选写回 hash 用 `replaceState`（不用 `location.hash` 赋值） | 运行期零外链/零联网；优先复用既有组件/样式，不新增样式覆盖层；Naive UI 按模块整体切换，不长期混用 |
+| `frontend/src/js/ui.js` / `shell.js` / `store.ts` | 设计系统组件 / 命令面板·通知·任务条 / 全局状态 | 状态词与语义色全站统一（含 `abnormal`/`unhealthy`）；保持职责划分，不反向依赖视图 |
 | `backend/app/tray.py` | Windows 托盘（轮询 + 菜单动作） | 不得直接操作 asyncio 对象；令牌只在内存；不可用时整体降级 |
-| `tests/` | pytest + `frontend_smoke.mjs`（CDP）+ `test_frontend_routes.py`（前端路径必须命中后端路由；禁止控件同时挂 `v-model` 与 `@change`） | 不依赖真实 vLLM；冒烟不引第三方依赖；筛选控件用 `v-model` + `watch` |
+| `tests/` | pytest + `frontend_smoke.mjs`（CDP）+ `test_frontend_routes.py`（前端路径必须命中后端路由；禁止控件同时挂 `v-model` 与 `@change`） | 不依赖真实 vLLM；冒烟不引第三方依赖；筛选控件用 `v-model` + `watch`；静态契约扫 `frontend/src`，`check.py` 前端检查为 `vue-tsc` + `vitest` + 构建产物存在性，`--full` 跑浏览器冒烟 |
 
 ## 高频口径速查（完整版见 `docs/CONTRACTS.md`）
 
@@ -59,4 +63,5 @@ python scripts/check.py             # 快检（提交前必跑，约 1 分钟）
 python scripts/check.py --full      # 全检含浏览器冒烟（改前端合并前必跑，约 2–3 分钟）
 .venv/Scripts/python.exe -m pytest tests/test_xxx.py -q   # 单模块测试
 ./start.bat  /  ./stop.bat          # 启动 / 停止平台（仅 127.0.0.1:8765）
+cd frontend && npm ci && npm run build   # 前端构建（vue-tsc + vite；改前端源码后必跑并提交 frontend/dist）
 ```

@@ -108,7 +108,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span><b>12</b> 张数据表仓储</span>
     <span><b>15</b> 个页面</span>
     <span><b>126</b> 项后端测试 · <b>76</b> 项前端检查</span>
-    <span>生成于 2026-12-21</span>
+    <span>生成于 2026-12-21 · 2026-12-25 前端路径同步为 SFC/Naive UI（行数为旧基线）</span>
   </div>
 </header>
 
@@ -121,7 +121,7 @@ footer b{color:var(--tx2);font-weight:500}
 </div>
 
 <div class="flow">
-  <span class="step"><b>① 页面</b> frontend/dist/js/views/</span><span class="arw">→</span>
+  <span class="step"><b>① 页面</b> frontend/src/js/views/</span><span class="arw">→</span>
   <span class="step"><b>② 接口</b> api/routes.py</span><span class="arw">→</span>
   <span class="step"><b>③ 服务</b> services/（业务逻辑都在这）</span><span class="arw">→</span>
   <span class="step"><b>④ 数据表</b> repositories/ + db/migrations.py</span>
@@ -135,7 +135,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">最基础 · 一切的起点</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/Targets.js<span class="ln">1070 行</span></span>
+      <span class="f">views/Targets.vue<span class="ln">1070 行</span></span>
       <div class="note">目标列表、增删改、克隆、连通性探测、导入导出、诊断包。</div></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/targets</span><span class="api"><span class="m post">POST</span>/targets</span>
@@ -166,8 +166,8 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">单轮测量 · 数据源头</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/Dial.js<span class="ln">834 行</span></span>
-      <span class="f">views/DialManagement.js<span class="ln">37 行 · 仅页签容器</span></span>
+      <span class="f">views/Dial.vue<span class="ln">834 行</span></span>
+      <span class="f">views/DialManagement.vue<span class="ln">37 行 · 仅页签容器</span></span>
       <div class="note">单轮拨测发起 + 可复用策略库。<b>策略只存参数，不绑定模型</b>——这是刻意的设计。</div></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m post">POST</span>/dials</span><span class="api"><span class="m get">GET</span>/dials</span>
@@ -195,7 +195,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">最复杂 · 1337 行</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/Stress.js<span class="ln">1930 行 · 全项目最大</span></span>
+      <span class="f">views/Stress.vue<span class="ln">1930 行 · 全项目最大</span></span>
       <div class="note">压测发起、1 秒桶实时曲线、任务组矩阵、报告与对比。</div></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m post">POST</span>/stress/tasks</span><span class="api"><span class="m post">POST</span>/stress/tasks/{id}/cancel</span>
@@ -223,7 +223,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">健康分来源 · 状态机</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/Monitor.js<span class="ln">1008 行</span></span>
+      <span class="f">views/Monitor.vue<span class="ln">1008 行</span></span>
       <div class="note">监测启停、健康分五维、事件时间线、服务端指标全览。</div></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/monitor/overview</span><span class="api"><span class="m post">POST</span>/monitor/start</span>
@@ -249,7 +249,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">P0 核心 · 状态机缺陷</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/Incidents.js<span class="ln">899 行</span></span>
+      <span class="f">views/Incidents.vue<span class="ln">899 行</span></span>
       <div class="note">列表 + 详情抽屉（四页签：处置 / 证据 / 基线 / 时间线）。</div></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/incidents</span><span class="api"><span class="m post">POST</span>/incidents/{id}/ack</span>
@@ -275,7 +275,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">1159 行 · 内存状态</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/CalendarPlans.js<span class="ln">747 行</span></span>
+      <span class="f">views/CalendarPlans.vue<span class="ln">747 行</span></span>
       <div class="note">计划 CRUD、四种模式、维护窗口、暂停/恢复/立即执行/取消。</div></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/plans</span><span class="api"><span class="m post">POST</span>/plans/{id}/run-now</span>
@@ -299,8 +299,8 @@ footer b{color:var(--tx2);font-weight:500}
   <div class="ghead"><span class="num">07</span><h2>报告与历史对比<span class="risk r1">低风险</span></h2>
     <span class="tag">纯渲染 · 适合练手</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
-    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Reports.js<span class="ln">865 行</span></span>
-      <span class="f">views/History.js<span class="ln">600 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Reports.vue<span class="ln">865 行</span></span>
+      <span class="f">views/History.vue<span class="ln">600 行</span></span></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/stress/tasks/{id}/report</span><span class="api"><span class="m get">GET</span>/stress/compare</span>
       <div class="note"><b>routes.py</b> 第 479～525 行。注意报告生成<b>已正确放进 to_thread</b>，是好的范例。</div></div></div>
@@ -317,7 +317,7 @@ footer b{color:var(--tx2);font-weight:500}
   <div class="ghead"><span class="num">08</span><h2>时间日历<span class="risk r1">低风险</span></h2>
     <span class="tag">独立小模块</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
-    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Calendar.js<span class="ln">336 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Calendar.vue<span class="ln">336 行</span></span></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/calendar</span><span class="api"><span class="m post">POST</span>/calendar/day</span>
       <div class="note"><b>routes.py</b> 第 528～541 行。</div></div></div>
@@ -334,7 +334,7 @@ footer b{color:var(--tx2);font-weight:500}
   <div class="ghead"><span class="num">09</span><h2>设置与运维<span class="risk r2">中等风险</span></h2>
     <span class="tag">含数据安全操作</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
-    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Settings.js<span class="ln">691 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Settings.vue<span class="ln">691 行</span></span></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/settings</span><span class="api"><span class="m get">GET</span>/system/export</span>
       <span class="api"><span class="m post">POST</span>/system/restore</span><span class="api"><span class="m post">POST</span>/system/cleanup</span>
@@ -359,7 +359,7 @@ footer b{color:var(--tx2);font-weight:500}
     <span class="tag">聚合页 · 无独立表</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
     <div class="lrow"><div class="lkey">① 页面</div><div class="lval">
-      <span class="f">views/Dashboard.js<span class="ln">875 行</span></span>
+      <span class="f">views/Dashboard.vue<span class="ln">875 行</span></span>
       <span class="f">js/roles.js<span class="ln">运维/管理视图切换</span></span></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m get">GET</span>/dials/trend</span><span class="api"><span class="m get">GET</span>/monitor/overview</span>
@@ -378,7 +378,7 @@ footer b{color:var(--tx2);font-weight:500}
   <div class="ghead"><span class="num">11</span><h2>模型体验（对话）<span class="risk r2">中等风险</span></h2>
     <span class="tag">WebSocket 流式</span><span class="chev">▶</span></div>
   <div class="gbody"><div class="chain">
-    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Chat.js<span class="ln">679 行</span></span></div></div>
+    <div class="lrow"><div class="lkey">① 页面</div><div class="lval"><span class="f">views/Chat.vue<span class="ln">679 行</span></span></div></div>
     <div class="lrow"><div class="lkey">② 接口</div><div class="lval">
       <span class="api"><span class="m post">POST</span>/chat/stream</span><span class="api"><span class="m get">GET</span>/chat/sessions</span>
       <div class="note"><b>routes.py</b> 第 136～175 行。流式走 WebSocket <b>/api/ws</b>，不用 SSE。</div></div></div>

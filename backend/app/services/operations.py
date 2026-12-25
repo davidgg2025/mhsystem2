@@ -65,18 +65,26 @@ class OperationsService:
         self.incidents = incidents_repo
         self.monitor = monitor_repo
 
-    async def overview(self, *, days: int = 30, target_id: str | None = None) -> dict:
+    async def overview(
+        self,
+        *,
+        days: int = 30,
+        target_id: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> dict:
         days = max(1, min(int(days or 30), 90))
-        end = now_local()
-        since_dt = end - timedelta(days=days)
+        end_dt = _parse_ts(until) or now_local()
+        since_dt = _parse_ts(since) or (end_dt - timedelta(days=days))
         since = since_dt.isoformat(timespec="seconds")
+        until_iso = end_dt.isoformat(timespec="seconds")
         tid = str(target_id or "") or None
 
         incidents, _ = await self.incidents.list(limit=5000, target_id=tid)
         in_window = []
         for item in incidents:
             first = _parse_ts(item.get("first_seen_at"))
-            if first is not None and first >= since_dt:
+            if first is not None and since_dt <= first < end_dt:
                 in_window.append((item, first))
 
         resolved_hours: list[float] = []
@@ -105,6 +113,10 @@ class OperationsService:
         samples = await self.monitor.list_samples(
             target_id=tid, since=since, limit=20000, order="asc"
         )
+        samples = [
+            s for s in samples
+            if (ts := _parse_ts(s.get("ts"))) is not None and ts < end_dt
+        ]
         excluded_stress = sum(1 for s in samples if s.get("during_stress"))
         normal = [s for s in samples if not s.get("during_stress")]
         counted = [s for s in normal if str(s.get("status") or "") != "learning"]
@@ -151,6 +163,7 @@ class OperationsService:
         return {
             "days": days,
             "since": since,
+            "until": until_iso,
             "generated_at": now_iso(),
             "scope": {"target_id": tid or "", "all_targets": tid is None},
             "sla": {

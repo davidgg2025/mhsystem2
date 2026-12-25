@@ -8,19 +8,25 @@
 本仓库包含：
 
 - **平台后端**：FastAPI + SQLite（WAL），单进程单 worker，仅监听 `127.0.0.1:8765`。
-- **平台前端**：Vue 3 + ECharts 无构建前端（本地 vendor，离线可用），由后端直接托管。
+- **平台前端**：Vue 3 + Naive UI + ECharts，开发期用 Vite + TypeScript + Vue SFC 构建（源码在 `frontend/src`，构建产物 `frontend/dist` 提交入库），由后端直接托管；运行期零外链、离线可用、不依赖 Node。
 - **测试目标模型**：平台面向标准 OpenAI 兼容接口（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等均可接入，差异由接入类型预设自动处理）；**推理引擎运行环境与大模型权重不随本源码包迁移**，需在目标环境单独部署或复用已有服务。
 
 > 本地访问令牌由后端启动时生成并注入 `index.html`，页面内写操作自动携带，无需手工登录。
 
 ## Windows 原生开发（迁移包）
 
-前置要求：Python 3.12 及以上（64 位，当前验证环境为 3.14.3）。依赖版本见 `backend/requirements.lock`，国内网络可使用镜像源（如 `-i https://mirrors.aliyun.com/pypi/simple/`）。
+前置要求：Python 3.12 及以上（64 位，当前验证环境为 3.14.3）；改动前端源码还需 Node.js 20.19+ 与 npm（仅开发/构建期需要，运行平台不需要 Node）。依赖版本见 `backend/requirements.lock`，国内网络可使用镜像源（如 `-i https://mirrors.aliyun.com/pypi/simple/`）。
 
 ```powershell
 # 在解压后的项目根目录（PowerShell）
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+
+# 安装前端开发期依赖并构建（改 frontend/src 后必做，frontend/dist 需随源码一起提交）
+cd frontend
+npm ci
+npm run build
+cd ..
 
 # 运行测试（不依赖真实 vLLM）
 .\.venv\Scripts\python.exe -m pytest
@@ -66,7 +72,10 @@ cd <项目根目录>
 python3 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt
 
-# 自检（不需要真实 vLLM；--full 额外需要 node 与 Chromium）
+# 前端开发期依赖与构建（Node 20.19+；改 frontend/src 后重跑，frontend/dist 入库）
+(cd frontend && npm ci && npm run build)
+
+# 自检（不需要真实 vLLM；--full 额外需要 Chromium）
 .venv/bin/python scripts/check.py --quick
 .venv/bin/python scripts/check.py
 .venv/bin/python scripts/check.py --full
@@ -190,12 +199,10 @@ backend/app/
   launch.py     启动入口（端口占用检测、实例检测、打开浏览器、托盘启动、优雅退出）
   tray.py       Windows 系统托盘（状态轮询、图标、右键菜单、告警去重、降级）
   mock_vllm.py  本地 Mock 大模型服务（断网联调/测试）
-frontend/dist/  无构建前端（index.html、styles.css、js/、vendor/）
-  js/app.js      全局外壳（侧栏折叠与收藏、顶栏、命令面板、通知中心、后台任务条）
-  js/ui.js       设计系统 v2 组件（StBadge/Kpi/PageHead/SectionHead/FilterBar/Callout/Drawer/术语抽屉）
-  js/shell.js    命令面板、通知中心、后台任务条与通知派生
-  js/views/     页面视图（含 P0 的 Incidents 与角色化 Dashboard）
-  js/store.js    全局状态（toast、收藏、通知已读、持久化到 localStorage）
+frontend/       前端工程（Vite + TypeScript + Vue SFC + Naive UI）
+  index.html     Vite 入口模板（保留 __LOCAL_TOKEN__ 注入位与首屏主题脚本）
+  src/          前端源码（Vite + TS + Vue SFC + Naive UI：main.ts、App.vue、js/views/*.vue 与 js/ 共享模块）
+  dist/         构建产物（index.html + assets/，需提交入库；运行期由后端直接托管）
 scripts/        start_platform.sh / stop_platform.sh（WSL）与 build_package.ps1（绿色包组装）
 start.bat       Windows 启动脚本（便携 Python / .venv / 本机 Python 自动选择）
 stop.bat        Windows 停止脚本（按端口/进程命令行结束平台进程并等待端口释放）

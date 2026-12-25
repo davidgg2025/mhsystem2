@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import time
 import uuid
@@ -21,6 +22,8 @@ from .planner import build_group_summary, expand_matrix
 from .prompts import PromptPlan, build_messages, build_prompt_plan, make_request_text, random_marker, recompute_theoretical
 from .settings_service import SettingsService
 from .ws import WsHub
+
+log = logging.getLogger(__name__)
 
 SCENARIO_COLD = "cold"
 SCENARIO_HOT = "hot"
@@ -727,6 +730,7 @@ class StressManager:
         calendar: CalendarService,
         images: ImageService,
         hub: WsHub,
+        notify=None,
     ):
         self.repo = repo
         self.targets = targets
@@ -734,11 +738,13 @@ class StressManager:
         self.calendar = calendar
         self.images = images
         self.hub = hub
+        self.notify = notify
         self._runtimes: dict[str, StressRuntime] = {}
         self._active: dict | None = None
         self._lock = asyncio.Lock()
         self._group_tasks: dict[str, asyncio.Task] = {}
         self._group_state: dict[str, dict] = {}
+        self._circuit_notified: set[str] = set()
 
     # ---------------- 配置 ----------------
     @property
@@ -927,6 +933,14 @@ class StressManager:
             runtime.cancel_reason = runtime.cancel_reason or "任务被取消"
         finally:
             await self._persist_runtime(runtime)
+            if runtime.status == "circuit_open":
+                await self._notify_circuit(
+                    task_id,
+                    title="压测任务已自动熔断",
+                    name=str(runtime.task.get("name") or task_id),
+                    target_name=str(runtime.target.get("name") or ""),
+                    reason=str(runtime.cancel_reason or (runtime.circuit or {}).get("reason") or ""),
+                )
             self._runtimes.pop(task_id, None)
             if self._active and self._active.get("id") == task_id:
                 self._active = None
@@ -934,6 +948,25 @@ class StressManager:
                 {"type": "stress_done", "task_id": task_id, "data": runtime.public(live=False)},
                 channels=[f"task:{task_id}", f"target:{runtime.target.get('id')}"],
             )
+
+    async def _notify_circuit(self, key: str, *, title: str, name: str, target_name: str, reason: str) -> None:
+        """压测熔断主动通知（Webhook），同一任务/任务组只推一次，失败不影响收尾。"""
+        if self.notify is None or key in self._circuit_notified:
+            return
+        self._circuit_notified.add(key)
+        if len(self._circuit_notified) > 500:
+            self._circuit_notified = set(list(self._circuit_notified)[-200:])
+        body = (
+            f"任务：{name}\n"
+            f"目标：{target_name or '—'}\n"
+            f"原因：{reason or '—'}\n"
+            f"任务编号：{key[:8]}\n"
+            f"时间：{now_iso()}"
+        )
+        try:
+            await self.notify.notify_event("stress", title, body)
+        except Exception as exc:
+            log.warning("压测熔断通知失败：%s", exc)
 
     async def _persist_runtime(self, runtime: StressRuntime, *, parent_id: str | None = None, status: str | None = None) -> None:
         summary = dict(runtime.summary or {})
@@ -1104,6 +1137,7 @@ class StressManager:
         target = state["target"]
         children = state["children"]
         group = state["group"]
+        had_circuit = False
         try:
             for index, child in enumerate(children):
                 if state["cancel"]:
@@ -1139,6 +1173,8 @@ class StressManager:
                 finally:
                     await self._persist_runtime(runtime, parent_id=group_id)
                     self._runtimes.pop(child["id"], None)
+                if runtime.status == "circuit_open":
+                    had_circuit = True
                 state["current_id"] = None
                 if state["cancel"]:
                     continue
@@ -1162,6 +1198,14 @@ class StressManager:
                 if index < len(children) - 1 and state["cooldown_sec"] > 0:
                     await asyncio.sleep(state["cooldown_sec"])
             await self._finalize_group(group_id)
+            if had_circuit:
+                await self._notify_circuit(
+                    group_id,
+                    title="压测任务组已自动熔断",
+                    name=str(group.get("name") or group_id),
+                    target_name=str(target.get("name") or ""),
+                    reason="子任务触发自动熔断，任务组已按失败策略结束，请检查目标容量与限流参数。",
+                )
         except asyncio.CancelledError:
             for child in children:
                 current = await self.repo.get(child["id"])

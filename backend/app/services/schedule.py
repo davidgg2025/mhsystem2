@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import datetime, time as dtime, timedelta
 
@@ -20,6 +21,8 @@ from ..repositories.targets import TargetRepository
 from .calendar_service import CalendarService
 from .dialer import Dialer
 from .settings_service import SettingsService
+
+log = logging.getLogger(__name__)
 
 MAX_MISSED_RECORDS = 50
 VALID_SLOTS = (SLOT_WORK_TIME, SLOT_NON_WORK_TIME, SLOT_HOLIDAY, SLOT_SPECIAL_WORKDAY)
@@ -43,6 +46,7 @@ class ScheduleManager:
         settings: SettingsService,
         calendar: CalendarService,
         hub=None,
+        notify=None,
     ):
         self.repo = repo
         self.strategies = strategies
@@ -51,6 +55,8 @@ class ScheduleManager:
         self.settings = settings
         self.calendar = calendar
         self.hub = hub
+        self.notify = notify
+        self._failed_notified: set[str] = set()
         self._loops: dict[str, asyncio.Task] = {}
         self._busy: set[str] = set()
         self._current: dict[str, str] = {}
@@ -660,6 +666,7 @@ class ScheduleManager:
                         "last_error": reason,
                     },
                 )
+                await self._notify_plan_failed(plan, reason)
             else:
                 params = dict(strategy.get("params") or {})
                 concurrency = int(params.get("concurrency") or plan.get("concurrency") or 1)
@@ -772,6 +779,10 @@ class ScheduleManager:
                         "run_count": int(plan.get("run_count") or 0) + executed_count,
                     },
                 )
+                if aggregate == "failed":
+                    await self._notify_plan_failed(plan, errors[0] if errors else "计划内全部目标执行失败")
+                elif aggregate in ("success", "partial"):
+                    self._failed_notified.discard(plan_id)
         except asyncio.CancelledError:
             try:
                 await asyncio.shield(
@@ -795,6 +806,27 @@ class ScheduleManager:
         fresh = await self.repo.get(plan_id)
         if fresh is not None:
             await self._advance(fresh, scheduled_at)
+
+    async def _notify_plan_failed(self, plan: dict, reason: str) -> None:
+        """计划执行失败主动通知（Webhook）；同一计划恢复或手动重跑成功前只推一次。"""
+        if self.notify is None:
+            return
+        plan_id = str(plan.get("id") or "")
+        if not plan_id or plan_id in self._failed_notified:
+            return
+        self._failed_notified.add(plan_id)
+        if len(self._failed_notified) > 500:
+            self._failed_notified = set(list(self._failed_notified)[-200:])
+        body = (
+            f"计划：{plan.get('name') or plan_id}\n"
+            f"原因：{reason or '—'}\n"
+            f"计划编号：{plan_id[:8]}\n"
+            f"时间：{now_iso()}"
+        )
+        try:
+            await self.notify.notify_event("plan", "拨测计划执行失败", body)
+        except Exception as exc:
+            log.warning("拨测计划失败通知异常：%s", exc)
 
     async def _record_skip(self, plan: dict, scheduled_iso: str, reason: str) -> None:
         target_ids = await self._plan_target_ids(plan)

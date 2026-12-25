@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'frontend', 'dist');
+const SRC = path.join(ROOT, 'frontend', 'src');
 const ARGV = new Set(process.argv.slice(2));
 const REQUIRE_BROWSER = ARGV.has('--require-browser');
 const NO_BROWSER = ARGV.has('--no-browser');
@@ -50,17 +51,19 @@ function sleep(ms) {
 // 阶段一：静态检查
 // ============================================================
 
-const REQUIRED_FILES = [
-  'index.html',
-  'styles.css',
+// 前端源码（迁移期仍在 src/js；迁入 Vue SFC 后同步更新）与构建产物
+const REQUIRED_SOURCE = [
   'js/app.js',
   'js/shell.js',
-  'js/store.js',
-  'js/views/Home.js',
-  'js/views/Operations.js',
-  'js/views/Settings.js',
-  'js/views/Incidents.js',
-  'js/views/Calendar.js',
+  'js/store.ts',
+  'js/views/Home.vue',
+  'js/views/Operations.vue',
+  'js/views/Settings.vue',
+  'js/views/Incidents.vue',
+  'js/views/Calendar.vue',
+  'js/views/Targets.vue',
+  'js/views/Monitor.vue',
+  'js/views/Stress.vue',
 ];
 
 function walk(dir, out = []) {
@@ -79,20 +82,40 @@ function staticChecks() {
   }
   record('前端目录存在', true, DIST);
 
-  const missing = REQUIRED_FILES.filter((rel) => !fs.existsSync(path.join(DIST, rel)));
-  record('P0 必需文件齐全', missing.length === 0, missing.length ? `缺失：${missing.join(', ')}` : `${REQUIRED_FILES.length} 个文件`);
+  const indexHtml = path.join(DIST, 'index.html');
+  const assetsDir = path.join(DIST, 'assets');
+  const assetFiles = fs.existsSync(assetsDir) ? walk(assetsDir) : [];
+  const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
+  const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
+  const distReady = fs.existsSync(indexHtml) && jsFiles.length > 0 && cssFiles.length > 0;
+  record(
+    '构建产物齐全',
+    distReady,
+    distReady
+      ? `index.html + ${jsFiles.length} 个 JS + ${cssFiles.length} 个 CSS`
+      : '缺少 dist/index.html 或 dist/assets/（请执行 cd frontend && npm run build）',
+  );
 
-  // 语法检查：全部 JS
-  const jsFiles = walk(path.join(DIST, 'js')).filter((f) => f.endsWith('.js'));
+  const missingSource = REQUIRED_SOURCE.filter((rel) => !fs.existsSync(path.join(SRC, rel)));
+  record(
+    '前端源码文件齐全',
+    missingSource.length === 0,
+    missingSource.length ? `缺失：${missingSource.join(', ')}` : `${REQUIRED_SOURCE.length} 个文件`,
+  );
+
+  // 语法检查：构建产物为 ESM，经 stdin 按 module 解析（Vite 产物没有 package.json 声明时也能识别）
   const broken = [];
   jsFiles.forEach((file) => {
-    const r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--input-type=module', '--check'], {
+      encoding: 'utf8',
+      input: fs.readFileSync(file, 'utf8'),
+    });
     if (r.status !== 0) broken.push(`${path.relative(ROOT, file)}: ${(r.stderr || '').split('\n')[0]}`);
   });
-  record('全部 JS 通过 node --check', broken.length === 0, broken.length ? broken.join(' | ') : `${jsFiles.length} 个文件`);
+  record('全部构建 JS 通过语法检查', broken.length === 0, broken.length ? broken.join(' | ') : `${jsFiles.length} 个文件`);
 
-  // 路由注册（只保留最低限度的契约；页面行为由阶段二真实渲染验证）
-  const app = fs.readFileSync(path.join(DIST, 'js', 'app.js'), 'utf8');
+  // 路由注册（迁移期源码仍在 src/js；只保留最低限度的契约，页面行为由阶段二真实渲染验证）
+  const app = fs.readFileSync(path.join(SRC, 'js', 'app.js'), 'utf8');
   const routeChecks = [
     ['VIEWS 注册 incidents', /incidents:\s*IncidentsView/],
     ['VIEWS 注册 calendar', /calendar:\s*CalendarView/],
@@ -102,26 +125,21 @@ function staticChecks() {
   routeChecks.forEach(([name, re]) => record(name, re.test(app)));
 
   // 无外部依赖（离线可用）
-  // A) P0 文件中出现的 http(s) 地址只允许回环地址或 SVG 命名空间
-  const p0Rel = [
-    'js/app.js', 'js/shell.js', 'js/store.js',
-    'js/views/Home.js', 'js/views/Operations.js', 'js/views/Settings.js', 'js/views/Incidents.js',
-    'styles.css', 'index.html',
-  ];
+  // A) index.html 与构建 CSS 中的 http(s) 地址只允许回环地址或 SVG 命名空间
   const isLocal = (u) => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(u)
     || /^http:\/\/www\.w3\.org\//.test(u);
   const offenders = [];
-  p0Rel.forEach((rel) => {
-    const file = path.join(DIST, rel);
+  [indexHtml, ...cssFiles].forEach((file) => {
     if (!fs.existsSync(file)) return;
+    const rel = path.relative(DIST, file);
     const text = fs.readFileSync(file, 'utf8');
     (text.match(/https?:\/\/[^\s'"`)<>]+/g) || []).forEach((m) => {
       if (!isLocal(m)) offenders.push(`${rel}: ${m}`);
     });
   });
-  record('P0 文件无外部 URL（离线可用）', offenders.length === 0, offenders.slice(0, 5).join(' | '));
+  record('入口与样式无外部 URL（离线可用）', offenders.length === 0, offenders.slice(0, 5).join(' | '));
 
-  // B) 任意文件都不得通过 fetch / import / src / href / url() 加载外部地址
+  // B) 任意产物都不得通过 fetch / import / src / href / url() 加载外部地址
   const loaders = [
     /fetch\(\s*['"`]https?:\/\//,
     /import\s[^'"]*from\s*['"]https?:\/\//,
@@ -145,11 +163,11 @@ function staticChecks() {
   // 无字体文件 / @font-face
   const fontFiles = walk(DIST).filter((f) => ['.woff', '.woff2', '.ttf', '.otf', '.eot'].includes(path.extname(f).toLowerCase()));
   record('无字体文件', fontFiles.length === 0, fontFiles.map((f) => path.relative(ROOT, f)).join(', '));
-  const css = fs.readFileSync(path.join(DIST, 'styles.css'), 'utf8');
-  record('styles.css 无 @font-face', !/@font-face/.test(css));
+  const css = cssFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  record('构建 CSS 无 @font-face', !/@font-face/.test(css));
 
   // index.html 仅本地资源
-  const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  const html = fs.readFileSync(indexHtml, 'utf8');
   record('index.html 无外链脚本/样式', !/<(script|link)[^>]+(src|href)=["']https?:/i.test(html));
 
 }
@@ -1002,7 +1020,7 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击异常行后地址栏写入编号', typeof clickedRow === 'string' && clickedRow.includes('id=INC-1'), `hash=${clickedRow}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const hashCleared = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('id=')`, 6000);
     record('关闭抽屉后地址栏移除编号', hashCleared, `hash=${await evaluate('window.location.hash')}`);
     // 页码深链：请求必须带 offset，页面标签要显示第 2 页
@@ -1024,7 +1042,7 @@ async function browserChecks() {
     const tabCount = drawerOpen ? await evaluate(`document.querySelectorAll('.drawer [role="tab"]').length`) : 0;
     record('抽屉包含处置/证据/基线/时间线页签', tabCount >= 4, `页签数 ${tabCount}`);
     if (drawerOpen) {
-      await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
       const closed = await waitFor(`!document.querySelector('.drawer')`, 6000);
       record('Esc 关闭抽屉', closed);
     }
@@ -1044,7 +1062,7 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击历史记录后地址栏写入记录编号', typeof histClicked === 'string' && histClicked.includes('open=D1'), `hash=${histClicked}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const histClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('open=')`, 6000);
     record('关闭历史抽屉后地址栏移除编号', histClosed, `hash=${await evaluate('window.location.hash')}`);
     // 带筛选 + 页码 + 记录编号的深链：请求要带筛选与 offset，抽屉要直接还原
@@ -1054,7 +1072,7 @@ async function browserChecks() {
     record('历史深链还原详情抽屉', histRestored);
     const histQuerySent = requests.some((u) => u.includes('/api/dials?') && u.includes('status=success') && u.includes('offset=50'));
     record('历史深链带筛选与页码请求', histQuerySent, `请求=${requests.filter((u) => u.includes('/api/dials?')).join(' | ') || '无'}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('历史深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('历史深链无控制台错误', true);
@@ -1072,13 +1090,13 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击报告任务后地址栏写入任务编号', typeof repClicked === 'string' && repClicked.includes('open=S1'), `hash=${repClicked}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const repClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('open=')`, 6000);
     record('关闭报告抽屉后地址栏移除编号', repClosed, `hash=${await evaluate('window.location.hash')}`);
     await evaluate(`window.location.hash = '#/reports?open=S1'`);
     const repRestored = await waitFor(`(() => { const t = document.querySelector('.drawer .drawer-title'); return !!t && t.innerText.includes('压测报告'); })()`, 12000);
     record('报告深链还原详情抽屉', repRestored);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('报告深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('报告深链无控制台错误', true);
@@ -1128,7 +1146,7 @@ async function browserChecks() {
     record('记录检索回车跳转异常深链', recJumped, `hash=${await evaluate('window.location.hash')}`);
     const recDrawer = await waitFor(`(() => { const d = document.querySelector('.drawer'); return !!d && d.innerText.includes('TTFT P95 持续高于基线'); })()`, 12000);
     record('记录检索跳转后打开异常详情', recDrawer);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     // 最近访问：刚跳转到的异常深链成为首项，回车即回到该记录
     await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))`);
@@ -1169,32 +1187,27 @@ async function browserChecks() {
     consoleErrors = [];
     await evaluate(`window.location.hash = '#/monitor?target=T1'`);
     await waitFor(settleExpr({ title: '监测总览' }), 15000);
-    await waitFor(`!!document.querySelector('select[aria-label="按事件类型筛选"]')`, 12000);
-    const setEventKind = (value) => evaluate(`(async () => {
-      const sel = document.querySelector('select[aria-label="按事件类型筛选"]');
+    await waitFor(`!!document.querySelector('[aria-label="按事件类型筛选"]')`, 12000);
+    const pickEventOption = (ariaLabel, optionText) => evaluate(`(async () => {
+      const sel = document.querySelector('[aria-label="${ariaLabel}"]');
       if (!sel) return 'no-select';
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-      setter.call(sel, ${JSON.stringify(value)});
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 1000));
+      (sel.querySelector('.n-base-selection') || sel).click();
+      await new Promise((r) => setTimeout(r, 400));
+      const opts = [...document.querySelectorAll('.n-base-select-option')];
+      const hit = opts.find((o) => (o.innerText || '').trim() === ${JSON.stringify(optionText)});
+      if (!hit) return 'no-option:' + opts.map((o) => o.innerText).join(',');
+      hit.click();
+      await new Promise((r) => setTimeout(r, 1100));
       return window.location.hash;
     })()`);
-    const kindHash = await setEventKind('threshold_kv');
+    const kindHash = await pickEventOption('按事件类型筛选', '阈值 · KV');
     record('事件类型筛选写入地址栏', String(kindHash).includes('ekind=threshold_kv'), `hash=${kindHash}`);
     const listed = await evaluate(`[...document.querySelectorAll('[id^="monitor-event-"]')].map((el) => el.innerText)`);
     record('类型筛选只保留匹配事件', Array.isArray(listed) && listed.length === 1 && listed[0].includes('KV Cache'), JSON.stringify(listed));
-    await setEventKind('');
+    await pickEventOption('按事件类型筛选', '全部类型');
     const allAgain = await evaluate(`[...document.querySelectorAll('[id^="monitor-event-"]')].length`);
     record('清空类型筛选恢复全部事件', allAgain === 2, `条数=${allAgain}`);
-    const sevHash = await evaluate(`(async () => {
-      const sel = document.querySelector('select[aria-label="按事件级别筛选"]');
-      if (!sel) return 'no-select';
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-      setter.call(sel, 'critical');
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 1000));
-      return window.location.hash;
-    })()`);
+    const sevHash = await pickEventOption('按事件级别筛选', '严重');
     record('事件级别筛选写入地址栏', String(sevHash).includes('eseverity=critical'), `hash=${sevHash}`);
     const sevListed = await evaluate(`[...document.querySelectorAll('[id^="monitor-event-"]')].map((el) => el.innerText)`);
     record('级别筛选只保留严重事件', Array.isArray(sevListed) && sevListed.length === 1 && sevListed[0].includes('KV Cache'), JSON.stringify(sevListed));
@@ -1206,7 +1219,7 @@ async function browserChecks() {
     })()`);
     const csvReq = requests.filter((u) => String(u).includes('/api/monitor/events.csv'));
     record('导出 CSV 带上当前筛选参数', csvReq.length > 0 && String(csvReq[0]).includes('severity=critical'), csvReq[0] || 'no-request');
-    const toastText = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const toastText = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('导出后提示已生成文件', String(toastText).includes('已导出') && String(toastText).includes('.csv'), toastText);
     await evaluate(`window.location.hash = '#/monitor?target=T1&event=E9'`);
     const archived = await waitFor(`(() => { const el = document.getElementById('monitor-event-E9'); return !!el && el.innerText.includes('历史事件（已归档）'); })()`, 15000);
@@ -1231,7 +1244,7 @@ async function browserChecks() {
     const dialsCsvReq = requests.filter((u) => String(u).includes('/api/dials.csv'));
     record('拨测历史导出带上筛选参数',
       dialsCsvReq.length > 0 && String(dialsCsvReq[0]).includes('status=success'), dialsCsvReq[0] || 'no-request');
-    const dialsToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const dialsToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('拨测历史导出给出提示', String(dialsToast).includes('dial-records'), dialsToast);
     await evaluate(`window.location.hash = '#/reports'`);
     await waitFor(`!!document.body.innerText.includes('导出 CSV')`, 20000);
@@ -1243,7 +1256,7 @@ async function browserChecks() {
     })()`);
     const tasksCsvReq = requests.filter((u) => String(u).includes('/api/stress/tasks.csv'));
     record('报告页导出压测任务 CSV', tasksCsvReq.length > 0, tasksCsvReq[0] || 'no-request');
-    const tasksToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const tasksToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('报告页导出给出提示', String(tasksToast).includes('stress-tasks'), tasksToast);
     if (consoleErrors.length) record('导出入口无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('导出入口无控制台错误', true);
@@ -1258,7 +1271,7 @@ async function browserChecks() {
     })()`);
     const similarReq = requests.filter((u) => String(u).includes('/api/stress/tasks/S1/similar'));
     record('同配置对比先查同配置任务', similarReq.length > 0, similarReq[0] || 'no-request');
-    const peerToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const peerToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('同配置对比提示匹配结果', String(peerToast).includes('已匹配同配置任务：压测-02'), peerToast);
     const peerPage = await waitFor(`window.location.hash.includes('stress-compare')
       && document.body.innerText.includes('任务-S1') && document.body.innerText.includes('任务-S2')`, 12000);
@@ -1325,7 +1338,7 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击目标详情后地址栏写入 focus', typeof tgtClicked === 'string' && tgtClicked.includes('focus=T1'), `hash=${tgtClicked}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const tgtClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('focus=')`, 6000);
     record('关闭目标抽屉后地址栏移除 focus', tgtClosed, `hash=${await evaluate('window.location.hash')}`);
     await evaluate(`window.location.hash = '#/targets?status=unprobed&keyword=' + encodeURIComponent('目标') + '&focus=T1'`);
@@ -1333,11 +1346,11 @@ async function browserChecks() {
     record('目标深链还原详情抽屉', tgtRestored, tgtRestored ? '' : `hash=${await evaluate('window.location.hash')} drawer=${await evaluate(`document.querySelectorAll('.drawer').length`)} title=${await evaluate(`(document.querySelector('.drawer .drawer-title') || {}).innerText || 'no-title'`)} sub=${await evaluate(`(document.querySelector('.drawer .drawer-sub') || {}).innerText || ''`)}`);
     const tgtFilterRestored = await evaluate(`(async () => {
       const input = document.querySelector('input[placeholder^="搜索目标"]');
-      const select = document.querySelector('select[aria-label="按拨测状态筛选目标"]');
-      return (input ? input.value : '') + '|' + (select ? select.value : '');
+      const select = document.querySelector('[aria-label="按拨测状态筛选目标"]');
+      return (input ? input.value : '') + '|' + (select ? (select.innerText || '').trim() : '');
     })()`);
-    record('目标深链还原筛选条件', tgtFilterRestored === '目标|unprobed', `实际=${tgtFilterRestored}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    record('目标深链还原筛选条件', tgtFilterRestored === '目标|未探测', `实际=${tgtFilterRestored}`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('目标深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('目标深链无控制台错误', true);
@@ -1456,14 +1469,14 @@ async function browserChecks() {
     requests.length = 0;
     const batchUi = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const boxes = () => [...document.querySelectorAll('tbody input[type="checkbox"]')];
+      const boxes = () => [...document.querySelectorAll('tbody [role="checkbox"]')];
       for (let i = 0; i < 40 && boxes().length < 2; i++) await sleep(100);
-      const all = document.querySelector('thead input[type="checkbox"]');
+      const all = document.querySelector('thead [role="checkbox"]');
       if (!all) return 'no-all';
       all.click();
       await sleep(200);
       const bar1 = document.body.innerText.includes('已选 2 / 2 条可处置异常');
-      const rowChecked = boxes().every((b) => b.checked);
+      const rowChecked = boxes().every((b) => b.getAttribute('aria-checked') === 'true');
       all.click();
       await sleep(150);
       const cleared = !document.body.innerText.includes('已选 ');
@@ -1506,13 +1519,13 @@ async function browserChecks() {
       batchAckBodies.length === 2 && batchAckOwnerOk
       && batchAckUrls[0].includes('/api/incidents/INC-1/ack') && batchAckUrls[1].includes('/api/incidents/INC-2/ack'),
       batchAckUrls.join(' | '));
-    const batchAckToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const batchAckToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('批量接手给出汇总提示', String(batchAckToast).includes('已接手 2 条'), batchAckToast);
     postBodies.length = 0;
     postUrls = [];
     const silCancel = await evaluate(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const all = document.querySelector('thead input[type="checkbox"]');
+      const all = document.querySelector('thead [role="checkbox"]');
       if (all) all.click();
       await sleep(200);
       const open = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '批量静默');
@@ -1547,7 +1560,7 @@ async function browserChecks() {
       } catch (e) { return false; }
     });
     record('批量静默逐条提交正确截止时间', silUntilOk, batchSilBodies.map((p) => String(p.url)).join(' | '));
-    const batchSilToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const batchSilToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('批量静默给出汇总提示', String(batchSilToast).includes('已静默 2 条（1 小时）'), batchSilToast);
     const batchStored = await evaluate(`window.localStorage.getItem('mh.silenceMinutes')`);
     record('批量静默记住所选时长', batchStored === null || String(batchStored) === '60', String(batchStored));

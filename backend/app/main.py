@@ -154,6 +154,7 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
             calendar=calendar,
             images=images,
             hub=hub,
+            notify=notify,
         )
         monitor = MonitorManager(
             repo=monitor_repo,
@@ -171,6 +172,7 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
             settings=settings,
             calendar=calendar,
             hub=hub,
+            notify=notify,
         )
         chat = ChatService(chat_repo, targets_repo, settings, images)
         templates = TemplateService(settings)
