@@ -57,7 +57,7 @@ const REQUIRED_SOURCE = [
   'js/shell.js',
   'js/store.ts',
   'js/views/Home.vue',
-  'js/views/Operations.js',
+  'js/views/Operations.vue',
   'js/views/Settings.js',
   'js/views/Incidents.js',
   'js/views/Calendar.vue',

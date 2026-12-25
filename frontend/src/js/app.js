@@ -6,7 +6,7 @@ import { store, isFavorite, toggleFavorite, pushRecent, cycleTheme, THEME_LABELS
 import { GlossaryDrawer } from './ui.js';
 import { CommandPalette, NotificationCenter, TaskBar, refreshNotifications } from './shell.js';
 import HomeView from './views/Home.vue';
-import { OperationsView } from './views/Operations.js';
+import OperationsView from './views/Operations.vue';
 import { TargetsView } from './views/Targets.js';
 import DialManagementView from './views/DialManagement.vue';
 import CalendarView from './views/Calendar.vue';
