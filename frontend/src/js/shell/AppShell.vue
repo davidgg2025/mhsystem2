@@ -38,6 +38,7 @@ let notifTimer: ReturnType<typeof setInterval> | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshRaf = 0;
 let scrollObserver: MutationObserver | null = null;
+let a11yObserver: MutationObserver | null = null;
 let scrollRaf = 0;
 let pendingScrollRoots: Element[] = [];
 
@@ -351,6 +352,19 @@ function markTableWrap(el: Element) {
   el.setAttribute('role', 'region');
   el.setAttribute('aria-label', '数据表格，可横向滚动');
 }
+// Naive UI 的 InputNumber 加减按钮只有图标，补可访问名称（依赖输入框 aria-label/placeholder）
+function markNumberBox(box: Element) {
+  const input = box.querySelector('input');
+  const base = (input?.getAttribute('aria-label') || input?.getAttribute('placeholder') || '数值').trim();
+  const buttons = box.querySelectorAll('button');
+  if (buttons.length >= 1 && !buttons[0].getAttribute('aria-label')) buttons[0].setAttribute('aria-label', `${base} 减少`);
+  if (buttons.length >= 2 && !buttons[1].getAttribute('aria-label')) buttons[1].setAttribute('aria-label', `${base} 增加`);
+}
+function enhanceNumberBoxes(root?: ParentNode | null) {
+  const scope: ParentNode = root || document;
+  if (scope instanceof Element && scope.matches('.n-input-number')) markNumberBox(scope);
+  scope.querySelectorAll('.n-input-number').forEach(markNumberBox);
+}
 function enhanceScrollRegions(root?: Element | null) {
   const scope: ParentNode | null = root || document.getElementById('main-content');
   if (!scope) return;
@@ -386,10 +400,20 @@ onMounted(() => {
   infoTimer = setInterval(refreshInfo, 30000);
   notifTimer = setInterval(refreshNotifications, 30000);
   enhanceScrollRegions();
+  enhanceNumberBoxes();
   if (typeof MutationObserver !== 'undefined') {
     scrollObserver = new MutationObserver(onScrollMutations);
     const main = document.getElementById('main-content');
     if (main) scrollObserver.observe(main, { childList: true, subtree: true });
+    // 数字输入可能渲染在弹窗 Teleport 中，监听 body 新增节点补齐按钮名称
+    a11yObserver = new MutationObserver((records) => {
+      records.forEach((rec) => {
+        rec.addedNodes.forEach((node) => {
+          if (node instanceof Element) enhanceNumberBoxes(node);
+        });
+      });
+    });
+    a11yObserver.observe(document.body, { childList: true, subtree: true });
   }
   window.addEventListener('hashchange', handleHash);
   window.addEventListener('keydown', onGlobalKey);
@@ -403,6 +427,7 @@ onBeforeUnmount(() => {
   if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
   pendingScrollRoots = [];
   if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
+  if (a11yObserver) { a11yObserver.disconnect(); a11yObserver = null; }
   window.removeEventListener('hashchange', handleHash);
   window.removeEventListener('keydown', onGlobalKey);
 });

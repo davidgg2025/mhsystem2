@@ -1103,7 +1103,7 @@ async function browserChecks() {
 
     // 旧报告对比深链兼容：自动跳转独立压测对比页并渲染结论与归因
     await evaluate(`window.location.hash = '#/reports?compare=S1,S2'`);
-    const cmpRedirected = await waitFor(`window.location.hash.includes('stress-compare?ids=S1,S2')
+    const cmpRedirected = await waitFor(`decodeURIComponent(window.location.hash).includes('stress-compare?ids=S1,S2')
       && document.body.innerText.includes('对比结论') && document.body.innerText.includes('关键差异与归因')`, 12000);
     record('旧报告对比深链跳转独立对比页并渲染结论归因', cmpRedirected, `hash=${await evaluate('window.location.hash')}`);
 
