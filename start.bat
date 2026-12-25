@@ -12,6 +12,8 @@ set "ROOT=%~dp0"
 set "PYTHONPATH=%ROOT%backend"
 if "%PLATFORM_HOST%"=="" set "PLATFORM_HOST=127.0.0.1"
 if "%PLATFORM_PORT%"=="" set "PLATFORM_PORT=8765"
+set "APPVER=未知"
+for /f "tokens=2 delims== " %%A in ('findstr /b VERSION "%ROOT%backend\app\core\config.py"') do set "APPVER=%%~A"
 
 if exist "%ROOT%runtime\python\python.exe" (
   set "PYTHONHOME=%ROOT%runtime\python"
@@ -26,7 +28,7 @@ set "PYTHON=py -3.12"
 
 :run
 echo ============================================================
-echo  模型健康管理系统 0.1.0
+echo  模型健康管理系统 %APPVER%
 echo  访问地址：http://127.0.0.1:%PLATFORM_PORT%/
 echo  运行模式：单进程单 worker，仅回环监听
 echo  浏览器要求：Microsoft Edge / Google Chrome 等 Chromium 内核（90+）

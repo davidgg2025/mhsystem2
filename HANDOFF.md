@@ -17,6 +17,7 @@ Python FastAPI + SQLite + Vue 3 + Naive UI 前端（2026-12-25 已完成 Vite + 
 5. **不修改 `data/` 下任何文件**（真实数据）。
 6. **碰高风险模块前先读代码再动手**（见第 4 节）。
 7. **不确定时先问，不许猜。**
+8. **每次迭代必须递增版本号**：改 `backend/app/core/config.py` 的 `VERSION`（0.2.0 → 0.2.1 起每次改动都递增补丁号；有功能变化可递增次版本号），前端通过 `/api/health` 自动跟随，`start.bat` 从该文件读取；打包文件名使用同一版本号，提交前确认版本号已变。
 
 ## 2. 轻量迭代协议（2026-12-22 起，为降低每次迭代的时间与 token）
 
@@ -28,7 +29,7 @@ Python FastAPI + SQLite + Vue 3 + Naive UI 前端（2026-12-25 已完成 Vite + 
   | `python scripts/check.py --quick` | 开发中每次改动后的秒级自检 | 数秒 |
   | `python scripts/check.py` | **提交前必跑**（后端/文档/配置改动） | ~1 分钟 |
   | `python scripts/check.py --full` | **改前端提交前必跑**（含浏览器冒烟） | ~2–3 分钟 |
-- **流程**：确认起点通过 → 直接在 `main` 上小改（**不再新建分支**）→ 单测/`--quick` → `check.py`（前端加 `--full`；前端源码改动需 `cd frontend && npm run build` 并提交 `frontend/dist`）→ `git commit` → `git push origin main`。所有改动都进 `main`，不建特性分支。
+- **流程**：确认起点通过 → 直接在 `main` 上小改（**不再新建分支**）→ **递增 `VERSION`** → 单测/`--quick` → `check.py`（前端加 `--full`；前端源码改动需 `cd frontend && npm run build` 并提交 `frontend/dist`）→ `git commit` → `git push origin main`。所有改动都进 `main`，不建特性分支。
 - **小步标准**：一次可以改多件事，但每件事仍尽量小且边界清晰；改完页面逻辑比改前更简单才算合格。
 
 ## 3. 交付汇报格式

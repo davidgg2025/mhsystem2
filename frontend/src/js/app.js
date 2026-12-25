@@ -575,7 +575,7 @@ const App = {
         <div class="sidebar-meta">
           <div class="mono">{{ clock }}</div>
           <div>仅监听 127.0.0.1 · 离线运行</div>
-          <div>版本 {{ health ? health.version : '0.2.0' }} · 数据本地保存</div>
+          <div>版本 {{ health ? health.version : '—' }} · 数据本地保存</div>
         </div>
       </div>
     </aside>
