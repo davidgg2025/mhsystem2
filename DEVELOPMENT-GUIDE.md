@@ -5,7 +5,7 @@
 
 ## 0. 三十秒理解
 
-- **是什么**：模型运营组件（`mhsystem`）——辅助模型运营项目组日常工作的本地单机、离线组件。面向 OpenAI 兼容服务（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等）做拨测、压测、常态监测、异常闭环与报告留存。
+- **是什么**：模型运营组件（`mhsystem`）——辅助模型运营工程师日常工作的本地单机、离线组件。面向 OpenAI 兼容服务（vLLM / SGLang / Ollama / OpenAI / DeepSeek 等）做拨测、压测、常态监测、异常闭环与报告留存。
 - **不是什么**：不是远程监控平台、不是多租户 SaaS、不是团队协作系统。**本地专业工具**边界已定：用户权限、远程部署、多租户不做；Webhook 通知、本地审计、SLA 报告做。
 - **技术底座**：FastAPI + SQLite（单连接）+ Vue 3 全局构建（无构建步骤、无 CDN）+ 离线 vendor。schema v4。
 - **环境**：Python 3.12+（项目 `.venv`）、Node.js（前端语法/冒烟）、Git for Windows。安装与启动见 `README.md`。

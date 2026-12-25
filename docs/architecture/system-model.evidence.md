@@ -10,7 +10,7 @@
 
 | ID | 标签 | 类型 | sourceRefs | 置信度 |
 |---|---|---|---|---|
-| `actor.operator` | 模型运营项目组 · 运维工程师（第一用户） | actor | `AGENTS.md:6-7`、`backend/app/launch.py:62-105`、`backend/app/tray.py:478-482` | high |
+| `actor.operator` | 模型运营工程师（第一用户） | actor | `AGENTS.md:6-7`、`backend/app/launch.py:62-105`、`backend/app/tray.py:478-482` | high |
 | `actor.business-owner` | 业务负责人（第二用户，只读运营报告） | actor | `AGENTS.md:6-7`、`frontend/dist/js/app.js:57`、`backend/app/api/routes_ops.py:212-275` | medium（产品约定，非强制权限） |
 | `ext.vllm` | vLLM 模型服务（OpenAI 兼容 + Prometheus 指标） | external-system | `backend/app/clients/openai_client.py:1-30`、`backend/app/clients/vllm_metrics.py:1-20`、`backend/app/services/target_service.py:404` | high |
 | `ext.webhook` | Webhook 接收方（告警推送目标） | external-system | `backend/app/services/notify.py:53,193-231`、`backend/app/api/routes_ops.py:280-331` | high（本系统侧）/ unknown（接收端） |

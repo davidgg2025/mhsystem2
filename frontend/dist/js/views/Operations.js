@@ -304,7 +304,7 @@ export const OperationsView = {
   },
   template: `
   <div class="fade-in">
-    <PageHead title="运营报告" desc="面向模型运营项目组的只读汇总：SLA、可用性、异常趋势、容量摘要、模型版本对比与每日运营简报；指标口径随页展示，缺失不按 0 处理。">
+    <PageHead title="运营报告" desc="面向模型运营工程师的只读汇总：SLA、可用性、异常趋势、容量摘要、模型版本对比与每日运营简报；指标口径随页展示，缺失不按 0 处理。">
       <template #actions>
         <button class="btn btn-primary" @click="generateBrief" :disabled="briefBusy">
           <span v-if="briefBusy" class="spinner"></span>生成今日简报

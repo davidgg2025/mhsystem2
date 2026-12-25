@@ -278,7 +278,7 @@ export const HomeView = {
   },
   template: `
   <div class="fade-in home-page">
-    <PageHead title="工作台" desc="模型运营组件：辅助模型运营项目组日常工作的本地单机工作台；拨测、压测、监测三条链路相互独立。">
+    <PageHead title="工作台" desc="模型运营组件：辅助模型运营工程师日常工作的本地单机工作台；拨测、压测、监测三条链路相互独立。">
       <template #actions>
         <button class="btn" @click="go('#/targets')">管理模型目标</button>
         <button class="btn btn-primary" @click="go('#/dial-management')">发起拨测</button>
