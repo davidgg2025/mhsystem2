@@ -5,7 +5,7 @@ import { slotClass, fmtDuration, statusInfo } from './utils';
 import { store, isFavorite, toggleFavorite, pushRecent, cycleTheme, THEME_LABELS } from './store';
 import { GlossaryDrawer } from './ui.js';
 import { CommandPalette, NotificationCenter, TaskBar, refreshNotifications } from './shell.js';
-import { HomeView } from './views/Home.js';
+import HomeView from './views/Home.vue';
 import { OperationsView } from './views/Operations.js';
 import { TargetsView } from './views/Targets.js';
 import DialManagementView from './views/DialManagement.vue';
