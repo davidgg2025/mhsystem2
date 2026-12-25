@@ -9,7 +9,7 @@ import { HomeView } from './views/Home.js';
 import { OperationsView } from './views/Operations.js';
 import { TargetsView } from './views/Targets.js';
 import DialManagementView from './views/DialManagement.vue';
-import { CalendarView } from './views/Calendar.js';
+import CalendarView from './views/Calendar.vue';
 import { StressView } from './views/Stress.js';
 import { ReportsView } from './views/Reports.js';
 import { MonitorView } from './views/Monitor.js';

@@ -1,5 +1,7 @@
 // 设计系统 v2 · 通用组件（与 styles.css 的 v2 层一一对应）
-const { computed, nextTick } = window.Vue;
+import { h } from 'vue';
+import { NAlert, NDrawer, NTag } from 'naive-ui';
+const { computed } = window.Vue;
 
 // 统一状态语义：全站、托盘、通知共用同一套词与色
 const STATUS_MAP = {
@@ -31,6 +33,7 @@ export function statusTone(status) {
 }
 
 export const StBadge = {
+  components: { NTag },
   props: {
     status: { type: String, default: 'unknown' },
     label: { type: String, default: '' },
@@ -40,8 +43,16 @@ export const StBadge = {
       const base = statusTone(this.status);
       return { cls: base.cls, label: this.label || base.label };
     },
+    tone() {
+      const cls = this.info.cls;
+      if (cls === 'ok' || cls === 'st-ok') return 'success';
+      if (cls === 'warn' || cls === 'st-warn') return 'warning';
+      if (cls === 'bad' || cls === 'st-bad') return 'error';
+      if (cls === 'run' || cls === 'st-run') return 'info';
+      return 'default';
+    },
   },
-  template: `<span class="st" :class="info.cls">{{ info.label }}</span>`,
+  template: `<n-tag size="small" round :bordered="false" :type="tone">{{ info.label }}</n-tag>`,
 };
 
 export const Kpi = {
@@ -105,18 +116,22 @@ export const FilterBar = {
 };
 
 export const Callout = {
+  components: { NAlert },
   props: {
     tone: { type: String, default: '' }, // info | warn | bad | ''
     title: { type: String, default: '' },
   },
+  computed: {
+    alertType() {
+      if (this.tone === 'bad') return 'error';
+      if (this.tone === 'warn') return 'warning';
+      return 'info';
+    },
+  },
   template: `
-    <div class="callout" :class="tone">
-      <span class="callout-ico">{{ tone === 'bad' ? '✕' : tone === 'warn' ? '!' : 'i' }}</span>
-      <div>
-        <div v-if="title" class="callout-title">{{ title }}</div>
-        <slot />
-      </div>
-    </div>
+    <n-alert :type="alertType" :title="title || undefined" :show-icon="true" :bordered="false">
+      <slot />
+    </n-alert>
   `,
 };
 
@@ -128,49 +143,53 @@ export const Drawer = {
     closeOnMask: { type: Boolean, default: true },
   },
   emits: ['close'],
-  mounted() {
-    this._previousFocus = document.activeElement;
-    this._onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); this.$emit('close'); return; }
-      if (e.key !== 'Tab') return;
-      const panel = this.$el.querySelector('.drawer');
-      if (!panel) return;
-      const focusable = [...panel.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
-        .filter((el) => !el.disabled && el.offsetParent !== null);
-      if (!focusable.length) { e.preventDefault(); return; }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', this._onKey);
-    document.body.style.overflow = 'hidden';
-    nextTick(() => {
-      const panel = this.$el.querySelector('.drawer');
-      const first = panel && panel.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-      if (first) first.focus();
-    });
+  setup(props, { slots, emit }) {
+    const close = () => emit('close');
+    const width = props.size === 'wide' ? 860 : props.size === 'narrow' ? 440 : 620;
+    return () => h(
+      NDrawer,
+      {
+        show: true,
+        'onUpdate:show': (value) => { if (!value) close(); },
+        placement: 'right',
+        width,
+        maskClosable: props.closeOnMask,
+        closeOnEsc: true,
+        trapFocus: true,
+        autoFocus: true,
+        onEsc: close,
+        onMaskClick: () => { if (props.closeOnMask) close(); },
+      },
+      {
+        default: () => h('div', {
+          class: ['drawer', props.size],
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': props.title || '详情抽屉',
+        }, [
+          h('div', { class: 'drawer-head' }, [
+            h('div', [
+              h('div', { class: 'drawer-title' }, props.title),
+              props.subtitle ? h('div', { class: 'drawer-sub' }, props.subtitle) : null,
+            ]),
+            h('button', {
+              class: 'modal-close',
+              onClick: close,
+              title: '关闭（Esc）',
+              'aria-label': '关闭详情抽屉',
+            }, '×'),
+          ]),
+          h('div', {
+            class: 'drawer-body',
+            tabindex: '0',
+            role: 'region',
+            'aria-label': `${props.title || '详情'}内容`,
+          }, slots.default ? slots.default() : []),
+          slots.footer ? h('div', { class: 'drawer-foot' }, slots.footer()) : null,
+        ]),
+      },
+    );
   },
-  unmounted() {
-    window.removeEventListener('keydown', this._onKey);
-    document.body.style.overflow = '';
-    if (this._previousFocus && typeof this._previousFocus.focus === 'function') this._previousFocus.focus();
-  },
-  template: `
-    <div class="drawer-mask" @mousedown.self="closeOnMask && $emit('close')">
-      <div class="drawer" :class="size" role="dialog" aria-modal="true" :aria-label="title || '详情抽屉'">
-        <div class="drawer-head">
-          <div>
-            <div class="drawer-title">{{ title }}</div>
-            <div v-if="subtitle" class="drawer-sub">{{ subtitle }}</div>
-          </div>
-          <button class="modal-close" @click="$emit('close')" title="关闭（Esc）" aria-label="关闭详情抽屉">×</button>
-        </div>
-        <div class="drawer-body" tabindex="0" role="region" :aria-label="(title || '详情') + '内容'"><slot /></div>
-        <div class="drawer-foot" v-if="$slots.footer"><slot name="footer" /></div>
-      </div>
-    </div>
-  `,
 };
 
 // 术语与口径速查
@@ -189,7 +208,7 @@ export const GLOSSARY = [
 ];
 
 export const GlossaryDrawer = {
-  components: { Drawer },
+  components: { Drawer, NAlert },
   props: { open: { type: Boolean, default: false } },
   emits: ['close'],
   setup() {
@@ -197,10 +216,9 @@ export const GlossaryDrawer = {
   },
   template: `
     <Drawer v-if="open" title="术语与口径速查" subtitle="平台所有指标的计算方式与判定规则" size="narrow" @close="$emit('close')">
-      <div class="callout info" style="margin-bottom:8px">
-        <span class="callout-ico">i</span>
-        <div>平台指标均标注<b>口径来源</b>与<b>样本量</b>；显示"—"表示目标未提供该指标，不等于 0。</div>
-      </div>
+      <n-alert type="info" :bordered="false" style="margin-bottom:8px">
+        平台指标均标注<b>口径来源</b>与<b>样本量</b>；显示"—"表示目标未提供该指标，不等于 0。
+      </n-alert>
       <div v-for="g in GLOSSARY" :key="g.term" class="glossary-item">
         <div class="glossary-term">{{ g.term }}</div>
         <div class="glossary-desc">{{ g.desc }}</div>

@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue';
+import { naiveToast } from './toast-bridge';
 
 interface ToastItem {
   id: number;
@@ -146,8 +147,10 @@ export function setSilenceMinutes(minutes: unknown): number {
 
 let seq = 0;
 export function toast(message: unknown, type = 'success', timeout = 3600): number {
+  const text = String(message);
+  if (naiveToast(type, text, timeout)) return 0;
   const id = ++seq;
-  store.toasts.push({ id, message: String(message), type });
+  store.toasts.push({ id, message: text, type });
   if (timeout > 0) setTimeout(() => removeToast(id), timeout);
   return id;
 }

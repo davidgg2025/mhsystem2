@@ -11,6 +11,7 @@ import {
   type GlobalThemeOverrides,
 } from 'naive-ui';
 import { App as LegacyApp } from './js/app.js';
+import NaiveBridge from './NaiveBridge.vue';
 import { store } from './js/store';
 
 const isDark = computed(() => store.themeEffective === 'dark');
@@ -33,6 +34,7 @@ const themeOverrides: GlobalThemeOverrides = {
     :date-locale="dateZhCN"
   >
     <n-message-provider>
+      <NaiveBridge />
       <n-notification-provider>
         <n-dialog-provider>
           <LegacyApp />

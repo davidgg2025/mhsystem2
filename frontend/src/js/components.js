@@ -1,3 +1,5 @@
+import { h } from 'vue';
+import { NModal, NCard, NButton, NTag, NEmpty, NSkeleton } from 'naive-ui';
 const { ref, watch, onMounted, onBeforeUnmount, nextTick } = window.Vue;
 import { store, removeToast } from './store';
 
@@ -36,25 +38,26 @@ function withChartDefaults(opt) {
 }
 
 export const StatusBadge = {
+  components: { NTag },
   props: { status: String },
   computed: {
     info() {
       const map = {
-        success: ['成功', 'badge-success'],
-        partial: ['部分成功', 'badge-warning'],
-        failed: ['失败', 'badge-danger'],
-        running: ['运行中', 'badge-info'],
-        interrupted: ['已中断', 'badge-muted'],
-        ok: ['正常', 'badge-success'],
-        warn: ['注意', 'badge-warning'],
-        error: ['异常', 'badge-danger'],
-        idle: ['待拨测', 'badge-muted'],
+        success: ['成功', 'badge-success', 'success'],
+        partial: ['部分成功', 'badge-warning', 'warning'],
+        failed: ['失败', 'badge-danger', 'error'],
+        running: ['运行中', 'badge-info', 'info'],
+        interrupted: ['已中断', 'badge-muted', 'default'],
+        ok: ['正常', 'badge-success', 'success'],
+        warn: ['注意', 'badge-warning', 'warning'],
+        error: ['异常', 'badge-danger', 'error'],
+        idle: ['待拨测', 'badge-muted', 'default'],
       };
-      const v = map[this.status] || [this.status || '未知', 'badge-muted'];
-      return { label: v[0], cls: v[1] };
+      const v = map[this.status] || [this.status || '未知', 'badge-muted', 'default'];
+      return { label: v[0], cls: v[1], tone: v[2] };
     },
   },
-  template: `<span class="badge dot" :class="info.cls">{{ info.label }}</span>`,
+  template: `<n-tag size="small" round :bordered="false" :type="info.tone">{{ info.label }}</n-tag>`,
 };
 
 export const Modal = {
@@ -65,54 +68,41 @@ export const Modal = {
     closeOnMask: { type: Boolean, default: true },
   },
   emits: ['close'],
-  mounted() {
-    this._previousFocus = document.activeElement;
-    this._onKey = (e) => {
-      if (e.key === 'Escape') { this.$emit('close'); return; }
-      if (e.key !== 'Tab') return;
-      // 焦点锁定在弹层内，避免 Tab 跳到被遮挡的底层页面
-      const panel = this.$el.querySelector('.modal');
-      if (!panel) return;
-      const focusable = [...panel.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
-        .filter((el) => !el.disabled && el.offsetParent !== null);
-      if (!focusable.length) { e.preventDefault(); return; }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', this._onKey);
-    document.body.style.overflow = 'hidden';
-    nextTick(() => {
-      const panel = this.$el.querySelector('.modal');
-      const first = panel && panel.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-      if (first) first.focus();
-    });
+  setup(props, { slots, emit }) {
+    const close = () => emit('close');
+    const width = props.size === 'wide' ? '820px' : props.size === 'xl' ? '1080px' : '560px';
+    return () => h(
+      NModal,
+      {
+        show: true,
+        'onUpdate:show': (value) => { if (!value) close(); },
+        maskClosable: props.closeOnMask,
+        closeOnEsc: true,
+        autoFocus: true,
+        transformOrigin: 'center',
+        style: { width },
+      },
+      {
+        default: () => h(NCard, {
+          title: () => h('div', [
+            h('div', { class: 'modal-title' }, props.title),
+            props.subtitle ? h('div', { class: 'modal-sub' }, props.subtitle) : null,
+          ]),
+          closable: true,
+          onClose: close,
+          size: props.size === 'wide' || props.size === 'xl' ? 'large' : 'medium',
+          contentStyle: { maxHeight: '68vh', overflowY: 'auto' },
+        }, {
+          default: () => (slots.default ? slots.default() : []),
+          footer: slots.footer ? () => slots.footer() : undefined,
+        }),
+      },
+    );
   },
-  unmounted() {
-    window.removeEventListener('keydown', this._onKey);
-    document.body.style.overflow = '';
-    if (this._previousFocus && typeof this._previousFocus.focus === 'function') this._previousFocus.focus();
-  },
-  template: `
-    <div class="modal-mask" @mousedown.self="closeOnMask && $emit('close')">
-      <div class="modal" :class="size" role="dialog" aria-modal="true" :aria-label="title || '对话框'">
-        <div class="modal-head">
-          <div>
-            <div class="modal-title">{{ title }}</div>
-            <div v-if="subtitle" class="modal-sub">{{ subtitle }}</div>
-          </div>
-          <button class="modal-close" @click="$emit('close')" title="关闭">×</button>
-        </div>
-        <div class="modal-body"><slot /></div>
-        <div class="modal-foot" v-if="$slots.footer"><slot name="footer" /></div>
-      </div>
-    </div>
-  `,
 };
 
 export const ConfirmDialog = {
-  components: { Modal },
+  components: { Modal, NButton },
   props: {
     title: { type: String, default: '请确认' },
     message: { type: String, default: '' },
@@ -125,10 +115,8 @@ export const ConfirmDialog = {
     <Modal :title="title" @close="$emit('cancel')">
       <div style="font-size:13.5px;color:var(--text-2);line-height:1.7;white-space:pre-line;">{{ message }}</div>
       <template #footer>
-        <button class="btn" @click="$emit('cancel')" :disabled="loading">取消</button>
-        <button class="btn" :class="danger ? 'btn-danger-solid' : 'btn-primary'" @click="$emit('confirm')" :disabled="loading">
-          <span v-if="loading" class="spinner"></span>{{ confirmText }}
-        </button>
+        <n-button @click="$emit('cancel')" :disabled="loading">取消</n-button>
+        <n-button :type="danger ? 'error' : 'primary'" :loading="loading" @click="$emit('confirm')">{{ confirmText }}</n-button>
       </template>
     </Modal>
   `,
@@ -185,24 +173,24 @@ export const ChartBox = {
 };
 
 export const EmptyState = {
+  components: { NEmpty },
   props: { title: { type: String, default: '暂无数据' }, desc: { type: String, default: '' } },
   template: `
-    <div class="empty">
-      <div class="empty-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M8 4v16"/></svg>
-      </div>
-      <div class="empty-title">{{ title }}</div>
-      <div v-if="desc" class="empty-desc">{{ desc }}</div>
-      <div style="margin-top:14px"><slot /></div>
-    </div>
+    <n-empty class="empty" :description="title">
+      <template #extra>
+        <div v-if="desc" class="empty-desc">{{ desc }}</div>
+        <div style="margin-top:14px"><slot /></div>
+      </template>
+    </n-empty>
   `,
 };
 
 export const LoadingBlock = {
+  components: { NSkeleton },
   props: { rows: { type: Number, default: 3 } },
   template: `
     <div class="flex-col" style="gap:10px">
-      <div v-for="i in rows" :key="i" class="skeleton" :style="{ height: (i === 1 ? '22px' : '46px') }"></div>
+      <n-skeleton v-for="i in rows" :key="i" class="skeleton" :height="i === 1 ? 22 : 46" :sharp="false" />
     </div>
   `,
 };

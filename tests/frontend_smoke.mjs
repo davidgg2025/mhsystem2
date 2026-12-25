@@ -60,7 +60,7 @@ const REQUIRED_SOURCE = [
   'js/views/Operations.js',
   'js/views/Settings.js',
   'js/views/Incidents.js',
-  'js/views/Calendar.js',
+  'js/views/Calendar.vue',
 ];
 
 function walk(dir, out = []) {
@@ -1017,7 +1017,7 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击异常行后地址栏写入编号', typeof clickedRow === 'string' && clickedRow.includes('id=INC-1'), `hash=${clickedRow}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const hashCleared = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('id=')`, 6000);
     record('关闭抽屉后地址栏移除编号', hashCleared, `hash=${await evaluate('window.location.hash')}`);
     // 页码深链：请求必须带 offset，页面标签要显示第 2 页
@@ -1039,7 +1039,7 @@ async function browserChecks() {
     const tabCount = drawerOpen ? await evaluate(`document.querySelectorAll('.drawer [role="tab"]').length`) : 0;
     record('抽屉包含处置/证据/基线/时间线页签', tabCount >= 4, `页签数 ${tabCount}`);
     if (drawerOpen) {
-      await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
       const closed = await waitFor(`!document.querySelector('.drawer')`, 6000);
       record('Esc 关闭抽屉', closed);
     }
@@ -1059,7 +1059,7 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击历史记录后地址栏写入记录编号', typeof histClicked === 'string' && histClicked.includes('open=D1'), `hash=${histClicked}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const histClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('open=')`, 6000);
     record('关闭历史抽屉后地址栏移除编号', histClosed, `hash=${await evaluate('window.location.hash')}`);
     // 带筛选 + 页码 + 记录编号的深链：请求要带筛选与 offset，抽屉要直接还原
@@ -1069,7 +1069,7 @@ async function browserChecks() {
     record('历史深链还原详情抽屉', histRestored);
     const histQuerySent = requests.some((u) => u.includes('/api/dials?') && u.includes('status=success') && u.includes('offset=50'));
     record('历史深链带筛选与页码请求', histQuerySent, `请求=${requests.filter((u) => u.includes('/api/dials?')).join(' | ') || '无'}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('历史深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('历史深链无控制台错误', true);
@@ -1087,13 +1087,13 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击报告任务后地址栏写入任务编号', typeof repClicked === 'string' && repClicked.includes('open=S1'), `hash=${repClicked}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const repClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('open=')`, 6000);
     record('关闭报告抽屉后地址栏移除编号', repClosed, `hash=${await evaluate('window.location.hash')}`);
     await evaluate(`window.location.hash = '#/reports?open=S1'`);
     const repRestored = await waitFor(`(() => { const t = document.querySelector('.drawer .drawer-title'); return !!t && t.innerText.includes('压测报告'); })()`, 12000);
     record('报告深链还原详情抽屉', repRestored);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('报告深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('报告深链无控制台错误', true);
@@ -1143,7 +1143,7 @@ async function browserChecks() {
     record('记录检索回车跳转异常深链', recJumped, `hash=${await evaluate('window.location.hash')}`);
     const recDrawer = await waitFor(`(() => { const d = document.querySelector('.drawer'); return !!d && d.innerText.includes('TTFT P95 持续高于基线'); })()`, 12000);
     record('记录检索跳转后打开异常详情', recDrawer);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     // 最近访问：刚跳转到的异常深链成为首项，回车即回到该记录
     await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))`);
@@ -1221,7 +1221,7 @@ async function browserChecks() {
     })()`);
     const csvReq = requests.filter((u) => String(u).includes('/api/monitor/events.csv'));
     record('导出 CSV 带上当前筛选参数', csvReq.length > 0 && String(csvReq[0]).includes('severity=critical'), csvReq[0] || 'no-request');
-    const toastText = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const toastText = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('导出后提示已生成文件', String(toastText).includes('已导出') && String(toastText).includes('.csv'), toastText);
     await evaluate(`window.location.hash = '#/monitor?target=T1&event=E9'`);
     const archived = await waitFor(`(() => { const el = document.getElementById('monitor-event-E9'); return !!el && el.innerText.includes('历史事件（已归档）'); })()`, 15000);
@@ -1246,7 +1246,7 @@ async function browserChecks() {
     const dialsCsvReq = requests.filter((u) => String(u).includes('/api/dials.csv'));
     record('拨测历史导出带上筛选参数',
       dialsCsvReq.length > 0 && String(dialsCsvReq[0]).includes('status=success'), dialsCsvReq[0] || 'no-request');
-    const dialsToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const dialsToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('拨测历史导出给出提示', String(dialsToast).includes('dial-records'), dialsToast);
     await evaluate(`window.location.hash = '#/reports'`);
     await waitFor(`!!document.body.innerText.includes('导出 CSV')`, 20000);
@@ -1258,7 +1258,7 @@ async function browserChecks() {
     })()`);
     const tasksCsvReq = requests.filter((u) => String(u).includes('/api/stress/tasks.csv'));
     record('报告页导出压测任务 CSV', tasksCsvReq.length > 0, tasksCsvReq[0] || 'no-request');
-    const tasksToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const tasksToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('报告页导出给出提示', String(tasksToast).includes('stress-tasks'), tasksToast);
     if (consoleErrors.length) record('导出入口无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('导出入口无控制台错误', true);
@@ -1273,7 +1273,7 @@ async function browserChecks() {
     })()`);
     const similarReq = requests.filter((u) => String(u).includes('/api/stress/tasks/S1/similar'));
     record('同配置对比先查同配置任务', similarReq.length > 0, similarReq[0] || 'no-request');
-    const peerToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const peerToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('同配置对比提示匹配结果', String(peerToast).includes('已匹配同配置任务：压测-02'), peerToast);
     const peerPage = await waitFor(`window.location.hash.includes('stress-compare')
       && document.body.innerText.includes('任务-S1') && document.body.innerText.includes('任务-S2')`, 12000);
@@ -1340,7 +1340,7 @@ async function browserChecks() {
       return window.location.hash;
     })()`);
     record('点击目标详情后地址栏写入 focus', typeof tgtClicked === 'string' && tgtClicked.includes('focus=T1'), `hash=${tgtClicked}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const tgtClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('focus=')`, 6000);
     record('关闭目标抽屉后地址栏移除 focus', tgtClosed, `hash=${await evaluate('window.location.hash')}`);
     await evaluate(`window.location.hash = '#/targets?status=unprobed&keyword=' + encodeURIComponent('目标') + '&focus=T1'`);
@@ -1352,7 +1352,7 @@ async function browserChecks() {
       return (input ? input.value : '') + '|' + (select ? select.value : '');
     })()`);
     record('目标深链还原筛选条件', tgtFilterRestored === '目标|unprobed', `实际=${tgtFilterRestored}`);
-    await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     await waitFor(`!document.querySelector('.drawer')`, 6000);
     if (consoleErrors.length) record('目标深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('目标深链无控制台错误', true);
@@ -1521,7 +1521,7 @@ async function browserChecks() {
       batchAckBodies.length === 2 && batchAckOwnerOk
       && batchAckUrls[0].includes('/api/incidents/INC-1/ack') && batchAckUrls[1].includes('/api/incidents/INC-2/ack'),
       batchAckUrls.join(' | '));
-    const batchAckToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const batchAckToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('批量接手给出汇总提示', String(batchAckToast).includes('已接手 2 条'), batchAckToast);
     postBodies.length = 0;
     postUrls = [];
@@ -1562,7 +1562,7 @@ async function browserChecks() {
       } catch (e) { return false; }
     });
     record('批量静默逐条提交正确截止时间', silUntilOk, batchSilBodies.map((p) => String(p.url)).join(' | '));
-    const batchSilToast = await evaluate(`[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | ')`);
+    const batchSilToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('批量静默给出汇总提示', String(batchSilToast).includes('已静默 2 条（1 小时）'), batchSilToast);
     const batchStored = await evaluate(`window.localStorage.getItem('mh.silenceMinutes')`);
     record('批量静默记住所选时长', batchStored === null || String(batchStored) === '60', String(batchStored));

@@ -18,5 +18,28 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'naive-ui',
+              test: /node_modules[\\/](naive-ui|vueuc|vooks|seemly|treemate|evtd|vdirs|@css-render|css-render|@juggle|async-validator|date-fns|lodash-es)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'echarts',
+              test: /node_modules[\\/](echarts|zrender)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vue',
+              test: /node_modules[\\/](@vue|vue)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
   },
 });
