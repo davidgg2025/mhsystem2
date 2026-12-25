@@ -34,7 +34,7 @@
 4. **时间约定**：所有持久化与接口时间使用本地 naive ISO8601（`datetime.now().replace(microsecond=0).isoformat()`，见 `core/timeutil.py`），不使用 UTC 或带时区偏移的格式。
 5. **数据目录**：默认 `<repo>/data`（`PLATFORM_DATA_DIR` 可覆盖），包含 `app.db`、`backups/`、`images/`、`reports/`、`certs/`、`logs/`。升级/重启时保留该目录。
 6. **备份**：必须通过 SQLite Online Backup API（`services/backup.py` / `db/migrations.py`），禁止直接复制 `app.db` 主文件。
-7. **离线可用**：前端依赖已放在 `frontend/dist/vendor/`，不引入需要联网或构建的依赖；不新增外部 CDN 请求。
+7. **离线可用**：前端由 Vite 构建为 `frontend/dist/assets/*` 并提交入库，运行期不依赖 Node/外网/CDN；开发期允许 Node + Vite + TypeScript + npm，依赖变更需提交 `frontend/package-lock.json` 与构建产物。
 8. **实时通道**：统一 WebSocket `/api/ws`（`services/ws.py`）承载压测推送、运行状态与模型体验流式输出，依赖 `websockets` 库（已锁定在 `requirements.lock`）；浏览器端不使用 SSE，避免 Chromium 对流关闭记录 `net::ERR_ABORTED`。握手必须通过 Host、Origin（浏览器来源仅允许本机同端口）与本地令牌（`?token=`，前端连接自动附带）三重校验，防止跨站 WebSocket 劫持。
 9. **数据库结构版本为 4**：v2 新增 `stress_tasks`、`monitor_samples`、`monitor_rollups`、`monitor_events`、`dial_plans`、`plan_runs`、`chat_sessions`；v3 新增 `dial_strategies` 并扩展计划/运行记录；v4 新增 `incidents`、`incident_events`、`audit_logs`、`target_changes`、`usage_events`，为 `monitor_events` 增加异常关联字段，为 `dial_plans`/`plan_runs` 增加四种调度模式、维护窗口、重试、优先级与取消字段；升级只需保留 `data/`。
 10. **同步阻塞操作必须放进线程池**：控制面与压测/监测共用同一个事件循环。任何可能耗时的同步操作——压缩（`zipfile`）、全目录遍历（`rglob`/`os.walk`）、大文件读写、`sqlite3.connect`、图像处理——**一律用 `await asyncio.to_thread(...)`**，否则会推高该窗口的 TTFT/TPOT，导致"测量工具污染被测量数据"。判断标准：这个操作在慢磁盘或大目录下会不会超过 10ms？会，就必须 `to_thread`。已有正例：`routes.py` 报告生成、`monitor.py` 指标解析、`services/backup.py`、`services/maintenance.py` 全部导出/恢复/统计/清理。回归测试 `tests/test_chat_maintenance.py::test_disk_usage_does_not_block_event_loop` 用 5ms 心跳检测循环是否被卡住。
@@ -50,10 +50,10 @@
 | `backend/app/services` | 业务：目标管理与导入导出、拨测（含并发拨测）、压测引擎 `stressor`、任务组矩阵与推荐 `planner`、诊断 `diagnostics`、报告 `report`、实时通道 `ws`、监测 `monitor`、异常闭环 `incidents`、规则建议 `recommendations`、基线 `baseline`、审计 `audit`、本地埋点 `usage`、拨测策略与计划调度 `schedule`、体验对话 `chat`、模板 `templates`、维护（导出/恢复/清理）`maintenance`、设置、日历、图片库、备份（周期拨测已融合到 `schedule` 计划调度） | 密钥/请求头对外必须经 `mask_secret` / `mask_headers` 脱敏；`dialer`/`stressor`/`planner`/`monitor`/`chat` 互不依赖 |
 | `backend/app/api/routes.py` / `routes_ops.py` | `/api/*` REST 路由；`routes_ops.py` 承载异常、基线、目标变更、审计与本地使用分析 | 统一返回 JSON；错误由 `AppError` 处理器输出 `{"error": {"code","message","details"}}` |
 | `backend/app/main.py` | `create_app` 应用工厂、lifespan、异常处理器、静态托管与令牌注入 | lifespan 内执行迁移、启动复位、启动备份 |
-| `frontend/src`（源码）/ `frontend/dist`（产物，入库） | 2026-12-25 起为 Vite + TypeScript + Vue SFC + Naive UI：视图在 `frontend/src/js/views/*.vue`（如 `Incidents.vue`、`Calendar.vue`、`CalendarPlans.vue`、`ModuleSettings.vue`、`Settings.vue`），壳/状态/接口/共享组件在 `frontend/src/js/`；`styles.css` 为全局设计变量与遗留样式层；构建产物 `frontend/dist/assets/*` 提交入库 | 所有写请求通过 `js/api.ts` 自动附带令牌头；静态资源由后端托管 `frontend/dist`（`index.html` 为 `no-store` 并注入本地令牌）；视图状态（筛选、时间范围、页码、正在查看的异常）用 `history.replaceState` 同步到 hash 查询串（如 `#/incidents?deteriorating=1&severity=critical&offset=20&id=<异常编号>`、`#/monitor?days=30`），刷新/收藏可还原，且不使用 `location.hash` 赋值以避免路由重挂载；新样式优先写在 SFC `<style scoped>`，复用既有 class，不继续加全局覆盖层 |
-| `frontend/dist/js/ui.js` | 设计系统 v2 组件：`statusTone` / `StBadge` / `Kpi` / `PageHead` / `SectionHead` / `FilterBar` / `Callout` / `Drawer` / `GlossaryDrawer` | 状态语义色全站统一（健康/亚健康/异常/离线/运行中/未知），与托盘、通知共用同一套词 |
-| `frontend/dist/js/shell.js` | `CommandPalette` / `NotificationCenter` / `TaskBar` / `deriveNotifications` / `refreshNotifications` | 通知与托盘告警同源；`deriveNotifications` 为纯函数，只读接口失败时静默降级 |
-| `frontend/dist/js/store.js` | 全局状态：toast、收藏、通知已读、外壳开关（localStorage 持久化） | localStorage 不可用时仅影响持久化，不影响功能 |
+| `frontend/src`（源码）/ `frontend/dist`（产物，入库） | 2026-12-25 起为 Vite + TypeScript + Vue SFC + Naive UI：视图在 `frontend/src/js/views/*.vue`（如 `Incidents.vue`、`Calendar.vue`、`CalendarPlans.vue`、`ModuleSettings.vue`、`Settings.vue`），壳/状态/接口/共享组件在 `frontend/src/js/`；`styles.css` 为全局设计变量与遗留样式层；构建产物 `frontend/dist/assets/*` 提交入库 | 所有写请求通过 `js/api.ts` 自动附带令牌头；静态资源由后端托管 `frontend/dist`（`/assets/*` 带内容哈希并长期缓存，`index.html` 为 `no-store` 并注入本地令牌）；视图状态（筛选、时间范围、页码、正在查看的异常）用 `history.replaceState` 同步到 hash 查询串（如 `#/incidents?deteriorating=1&severity=critical&offset=20&id=<异常编号>`、`#/monitor?days=30`），刷新/收藏可还原，且不使用 `location.hash` 赋值以避免路由重挂载；新样式优先写在 SFC `<style scoped>`，复用既有 class，不继续加全局覆盖层 |
+| `frontend/src/js/ui.js` | 设计系统 v2 组件：`statusTone` / `StBadge` / `Kpi` / `PageHead` / `SectionHead` / `FilterBar` / `Callout` / `Drawer` / `GlossaryDrawer` | 状态语义色全站统一（健康/亚健康/异常/离线/运行中/未知），与托盘、通知共用同一套词 |
+| `frontend/src/js/shell.js` | `CommandPalette` / `NotificationCenter` / `TaskBar` / `deriveNotifications` / `refreshNotifications` | 通知与托盘告警同源；`deriveNotifications` 为纯函数，只读接口失败时静默降级 |
+| `frontend/src/js/store.ts` | 全局状态：toast、收藏、通知已读、外壳开关（localStorage 持久化） | localStorage 不可用时仅影响持久化，不影响功能 |
 | `backend/app/tray.py` | Windows 系统托盘：状态映射、告警判定与去重、图标绘制、菜单规格、轮询与动作分发、降级判定 | 托盘线程只做 HTTP 调用与菜单动作，**不得直接操作 asyncio 对象**；写请求令牌仅从进程内 provider 读取，不落盘、不打印；非 Windows / 无桌面 / 依赖缺失 / `PLATFORM_NO_TRAY=1` 时整体降级 |
 | `tests/` | pytest（`asyncio_mode=auto`），使用 `TestClient` 与临时数据目录；`frontend_smoke.mjs` 使用本地静态服务、API 桩与系统 Chromium CDP；`test_frontend_routes.py` 做前端契约静态检查（前端调用路径必须命中后端路由；禁止控件同时挂 `v-model` 与 `@change`——Vue 3 里 `@change` 先于 `v-model` 写回执行，会让处理函数读到旧值） | 测试不依赖真实 vLLM；真实服务联调用本机部署；前端冒烟不得引入第三方 npm 依赖；筛选控件只用 `v-model` + `watch` 触发查询 |
 
@@ -120,7 +120,7 @@ bash scripts/stop_platform.sh
 # 测试与语法检查
 .venv/bin/python -m pytest
 bash -n scripts/start_platform.sh
-node --check frontend/dist/js/app.js
+node tests/frontend_smoke.mjs --no-browser
 curl -s http://127.0.0.1:8765/api/health
 ```
 
@@ -157,7 +157,7 @@ curl -s http://127.0.0.1:8765/api/health
 ## 界面设计基线（2026-12-20 起）
 
 - **唯一依据**：项目根目录 `DESIGN.md`（Linear 品牌设计系统，英文原版）。新增/修改界面必须先读它，颜色、字阶、圆角、间距、深度一律取自该文件，**不得自造 token**。
-- **落地位置**：`frontend/dist/styles.css` 末尾的「Linear 基线层」覆盖 `:root` 令牌与关键表面；页面只允许使用令牌与既有 class，不要写行内色值。
+- **落地位置**：`frontend/src/styles.css` 末尾的「Linear 基线层」覆盖 `:root` 令牌与关键表面；页面只允许使用令牌与既有 class，不要写行内色值。
 - **硬规则**：默认浅色主题（`--bg: #f7f8f8`），支持「跟随系统 / 浅色 / 深色」三档外观（`mh.theme` 本地持久化，首屏前内联脚本避免闪白，顶栏按钮循环切换）；深色令牌见 `:root[data-theme="dark"]`；单一强调色 `#5e6ad2` 仅用于主操作与激活态；字重只有 400/500/600（不用 700）；标题负字距；圆角 2/4/6/8/12；深度靠 1px 细线与背景亮度阶梯，**不用渐变、内发光、装饰性阴影**；所有数字 `tabular-nums`。
 - **布局契约**：每页固定五段（顶栏 → 一行标题条含主操作 → 4 张 KPI 结论区 → 12 栏主 8 副 4 → 明细折叠）；顶栏不重复页面标题（`app.js` 已移除 `.topbar-title`）；侧栏五组：总览（工作台/模型目标/模型体验）/ 拨测（拨测总览/拨测任务/拨测告警）/ 压测（压测总览/压测任务）/ 监测（监测总览/监测告警）/ 系统（运营报告/时间日历/系统设置）；低频入口（拨测设置、压测设置、监测设置、压测对比）不占侧栏，从模块页内按钮、工作台模块卡片与命令面板直达；2026-12-23 起按模块解耦重构，旧 `#/incidents` 保留为兼容的全局告警中心（侧栏不展示）。
 - **已知缺口**：Inter Variable 字体未随包分发（离线），当前用系统字体栈近似。

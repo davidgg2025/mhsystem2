@@ -533,7 +533,7 @@ class TargetService:
             mime = img["mime"]
             data_url = img["data_url"]
         else:
-            mime, data = self.images.builtin_test_image()
+            mime, data = await self.images.builtin_test_image()
             import base64
 
             filename = "内置测试图.png"

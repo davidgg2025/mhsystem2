@@ -9,8 +9,25 @@ SECRET_KEY = "sk-test-secret-abcdef123456"
 SECRET_HDR = "Bearer hdr-secret-998877"
 
 
-def test_static_scripts_are_never_served_from_cache(client, cfg):
-    """脚本/样式必须每次取完整文件：带条件请求头也不能回 304，否则页面会用旧模块。"""
+def test_hashed_assets_are_immutable_and_plain_scripts_revalidate(client, cfg):
+    """Vite 哈希产物长期缓存；非哈希脚本/样式必须每次返回完整体。"""
+    assets = cfg.frontend_dist / "assets"
+    assets.mkdir(exist_ok=True)
+    (assets / "probe-abc123.js").write_text("export const a = 1;\n", encoding="utf-8")
+    (assets / "probe-abc123.css").write_text("body{color:#000}\n", encoding="utf-8")
+
+    asset = client.get("/assets/probe-abc123.js")
+    assert asset.status_code == 200
+    assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+    asset_etag = asset.headers.get("etag")
+    assert asset_etag
+    asset_again = client.get("/assets/probe-abc123.js", headers={"If-None-Match": asset_etag})
+    assert asset_again.status_code == 304, "带哈希的静态资源保留 ETag 校验"
+    css_asset = client.get("/assets/probe-abc123.css")
+    assert css_asset.status_code == 200
+    assert css_asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+    # 非哈希路径的脚本/样式仍每次取完整文件：带条件请求头也不能回 304
     (cfg.frontend_dist / "js").mkdir(exist_ok=True)
     (cfg.frontend_dist / "js" / "probe.js").write_text("export const a = 1;\n", encoding="utf-8")
     (cfg.frontend_dist / "styles.css").write_text("body{color:#000}\n", encoding="utf-8")
@@ -29,19 +46,12 @@ def test_static_scripts_are_never_served_from_cache(client, cfg):
     css = client.get("/styles.css")
     assert css.status_code == 200 and css.headers["cache-control"] == "no-store"
 
-    # 图片等其他静态资源仍走 ETag 校验
+    # 首页不缓存，图片等其他静态资源仍走 ETag 校验
+    home = client.get("/")
+    assert home.status_code == 200 and home.headers["cache-control"] == "no-store"
     (cfg.frontend_dist / "note.txt").write_text("hello\n", encoding="utf-8")
     other = client.get("/note.txt")
     assert other.status_code == 200 and other.headers["cache-control"] == "no-cache"
-
-    # vendor 里的第三方库不参与 no-store（体积大且几乎不随业务改动）
-    (cfg.frontend_dist / "vendor").mkdir(exist_ok=True)
-    (cfg.frontend_dist / "vendor" / "lib.js").write_text("var lib = 1;\n", encoding="utf-8")
-    lib = client.get("/vendor/lib.js")
-    assert lib.status_code == 200 and lib.headers["cache-control"] == "no-cache"
-    lib_etag = lib.headers["etag"]
-    lib_again = client.get("/vendor/lib.js", headers={"If-None-Match": lib_etag})
-    assert lib_again.status_code == 304, "vendor 仍应保留 ETag 校验以节省传输"
 
 
 def test_guard_and_token_injection(client):

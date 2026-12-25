@@ -555,11 +555,11 @@ onBeforeUnmount(() => {
               </thead>
               <tbody>
                 <tr v-for="p in planRows" :key="p.id">
-                  <td>
+                  <td data-label="计划 / 策略">
                     <div class="cell-strong truncate" :title="p.displayName">{{ p.displayName }}</div>
                     <div class="small muted meta truncate" :title="p.strategyName + ' · 并发 ' + p.concurrency">{{ p.strategyName }} · 并发 {{ p.concurrency }}</div>
                   </td>
-                  <td>
+                  <td data-label="关联模型">
                     <div class="small" style="font-weight:600">{{ p.targetCount }} 个模型</div>
                     <div class="chips">
                       <span v-for="t in p.targetsPreview" :key="t.id" class="badge badge-muted truncate" :title="t.name" style="font-weight:500;max-width:100%">{{ t.name }}</span>
@@ -567,28 +567,28 @@ onBeforeUnmount(() => {
                     </div>
                     <div class="small" v-if="p.missingTargets.length" style="color:var(--st-bad)">已删除目标：{{ p.missingTargets.join('、') }}</div>
                   </td>
-                  <td class="small mono nowrap">{{ p.scheduleText }}</td>
-                  <td>
+                  <td data-label="调度" class="small mono nowrap">{{ p.scheduleText }}</td>
+                  <td data-label="生效时段">
                     <div class="chips" v-if="p.slots.length">
                       <span v-for="s in p.slots" :key="s" class="badge badge-teal" style="font-weight:500">{{ s }}</span>
                     </div>
                     <span v-else class="small muted">全部时段</span>
                     <div class="small" v-if="p.enabled && p.outOfSlot" style="color:var(--st-warn)">当前「{{ p.currentSlot }}」不在生效时段，本轮将跳过</div>
                   </td>
-                  <td>
+                  <td data-label="状态">
                     <div class="flex" style="gap:5px;flex-wrap:wrap">
                       <StBadge :status="p.stateTone" :label="p.stateLabel" />
                       <StBadge v-if="p.running" status="running" label="运行中" />
                     </div>
                   </td>
-                  <td class="small mono nowrap">{{ p.nextText }}<span v-if="!p.nextRaw" class="muted"> 未提供</span></td>
-                  <td>
+                  <td data-label="下次执行" class="small mono nowrap">{{ p.nextText }}<span v-if="!p.nextRaw" class="muted"> 未提供</span></td>
+                  <td data-label="最近状态">
                     <StBadge v-if="p.lastStatus" :status="p.lastTone" :label="p.lastLabel" />
                     <span v-else class="muted small nowrap">— 未提供</span>
                     <div class="small truncate" v-if="p.lastError" :title="p.lastError" style="color:var(--st-warn);max-width:220px">原因：{{ p.lastError }}</div>
                     <div class="small muted mono" v-if="p.lastRunAt">上次执行 {{ fmtTime(p.lastRunAt) }}</div>
                   </td>
-                  <td class="actions-col">
+                  <td class="actions-col" data-label="操作">
                     <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap">
                       <n-button size="small" quaternary @click="togglePlan(p)">{{ p.enabled ? '暂停' : '恢复' }}</n-button>
                       <n-button size="small" quaternary :disabled="p.running" @click="runNow(p)">立即执行</n-button>

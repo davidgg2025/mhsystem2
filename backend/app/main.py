@@ -29,16 +29,16 @@ from .repositories.target_changes import TargetChangeRepository
 from .services.audit import AuditService
 from .services.daily_brief import maybe_generate_daily_brief
 
-# 脚本与样式不做缓存复用：本机平台文件很小，重新传输成本可忽略，
-# 换来「改完刷新即生效」，不会出现浏览器把旧模块留在内存、必须强刷才更新的情况。
-# vendor/ 除外：Vue/ECharts 合计约 1.2MB 且几乎不随业务改动，仍走 ETag 校验以节省重新传输。
+# Vite 构建产物位于 /assets/，文件名带内容哈希，可长期缓存；入口 index.html 保持 no-store，
+# 因此更新后自然引用新哈希文件，不会留旧模块。
+# 其他散落的脚本/样式（非哈希路径）仍每次取完整文件，避免浏览器缓存旧内容。
 FRESH_SUFFIXES = (".js", ".mjs", ".css")
-VENDOR_PREFIX = "/vendor/"
+HASHED_ASSETS_PREFIX = "/assets/"
 CONDITIONAL_HEADERS = (b"if-none-match", b"if-modified-since")
 
 
 class FreshScriptMiddleware:
-    """去掉脚本/样式的条件请求头并加 no-store。
+    """对非哈希脚本/样式去掉条件请求头并加 no-store。
 
     只设置 Cache-Control 不够：浏览器带上 If-None-Match 时静态服务仍会回 304，
     页面继续用旧文件。这里在进入路由前丢弃条件头，保证每次都返回完整体。
@@ -52,7 +52,7 @@ class FreshScriptMiddleware:
         if (
             scope["type"] != "http"
             or not path.lower().endswith(FRESH_SUFFIXES)
-            or VENDOR_PREFIX in path
+            or path.startswith(HASHED_ASSETS_PREFIX)
         ):
             await self.app(scope, receive, send)
             return
@@ -110,7 +110,7 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        run_migrations(cfg.db_path, cfg.backups_dir)
+        await asyncio.to_thread(run_migrations, cfg.db_path, cfg.backups_dir)
         db = Database(cfg.db_path)
         await db.connect()
         targets_repo = TargetRepository(db)
@@ -283,13 +283,14 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
         except Exception as exc:  # 备份失败不阻断启动，但要记录
             log.warning("启动自动备份失败：%s", exc)
             app.state.startup_backup = {"error": str(exc)}
+        schema_version = await asyncio.to_thread(current_schema_version, cfg.db_path)
         log.info(
             "平台已启动：http://%s:%s（版本 %s，实例 %s，schema v%s，中断任务复位 %s）",
             cfg.host,
             cfg.port,
             cfg.version,
             cfg.instance_id[:8],
-            current_schema_version(cfg.db_path),
+            schema_version,
             interrupted,
         )
         try:
@@ -357,16 +358,17 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def _static_revalidate(request: Request, call_next):
-        """其余静态资源（图片等）每次向本地服务校验 ETag，避免页面更新后浏览器继续使用旧文件。"""
+        """哈希产物长期缓存；其余静态资源（图片等）每次校验 ETag。"""
         response = await call_next(request)
         path = request.url.path.lower()
-        handled_by_fresh = path.endswith(FRESH_SUFFIXES) and VENDOR_PREFIX not in path
         if (
             not path.startswith("/api/")
-            and not handled_by_fresh
             and "Cache-Control" not in response.headers
         ):
-            response.headers["Cache-Control"] = "no-cache"
+            if path.startswith(HASHED_ASSETS_PREFIX):
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            elif not path.endswith(FRESH_SUFFIXES):
+                response.headers["Cache-Control"] = "no-cache"
         return response
 
     app.add_middleware(FreshScriptMiddleware)
@@ -382,7 +384,7 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
                 "<h1>前端构建产物缺失</h1><p>请确认 frontend/dist/index.html 存在。</p>",
                 status_code=503,
             )
-        html = index_file.read_text(encoding="utf-8")
+        html = await asyncio.to_thread(index_file.read_text, encoding="utf-8")
         html = html.replace("__LOCAL_TOKEN__", token)
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

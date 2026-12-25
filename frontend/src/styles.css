@@ -770,6 +770,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .dash-split, .monitor-split, .cal-split { grid-template-columns: minmax(0, 1fr); }
   .chat-layout.with-sessions { grid-template-columns: 240px minmax(0, 1fr); }
 }
+@media (max-width: 1024px) {
+  .dial-layout { grid-template-columns: 1fr; }
+  .dial-form { position: static; max-height: none; }
+}
 @media (max-width: 900px) {
   .sidebar { width: 76px; padding: 16px 10px; }
   .brand-title, .brand-sub, .nav-group-title, .sidebar-footer { display: none; }
@@ -785,8 +789,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   .topbar-eyebrow { display: none; }
   .topbar-chip { padding: 0 9px; font-size: 12px; }
   .content { padding: 20px 16px 40px; }
-  .dial-layout { grid-template-columns: 1fr; }
-  .dial-form { position: static; max-height: none; }
   .targets-grid, .g2 { grid-template-columns: minmax(0, 1fr); }
   .hero { flex-direction: column; align-items: flex-start; gap: 16px; }
   .topbar-chip.clock { display: none; }
@@ -1485,7 +1487,7 @@ details.adv { border-color: var(--border); border-radius: 8px; background: var(-
   position: sticky; right: 0; z-index: 1;
   background: var(--surface); box-shadow: -8px 0 12px -12px rgba(16,17,19,.35);
 }
-.plans-table { min-width: 1080px; }
+.plans-table { min-width: 1000px; }
 .table tbody tr:hover .actions-col { background: var(--surface-soft); }
 
 /* 长文本与元信息：统一截断，详情通过 Tooltip / Drawer 查看 */
@@ -1532,7 +1534,7 @@ details.adv.target-more > summary:hover { background: var(--surface-soft); }
 }
 .target-more .adv-body .n-button { width: 100%; justify-content: flex-start; }
 .plan-more .adv-body { min-width: 150px; }
-.plans-table .actions-col { min-width: 260px; }
+.plans-table .actions-col { min-width: 216px; }
 .plans-table .actions-col .btn,
 .plans-table .actions-col summary { white-space: nowrap; flex-shrink: 0; }
 .summary-list { grid-template-columns: 1fr !important; gap: 10px !important; }
@@ -2419,3 +2421,39 @@ select.input {
 :root[data-theme="dark"] .btn-danger-solid { background: #c93838; border-color: #c93838; color: #fff; }
 :root[data-theme="dark"] .btn-danger-solid:hover { background: #b62f2f; border-color: #b62f2f; color: #fff; }
 :root[data-theme="dark"] .incidents-page .table td .btn-primary:hover { color: #101113; }
+
+/* 拨测计划列表：中等宽度改为卡片，避免关键列藏在横向滚动与吸附操作列后面 */
+@media (max-width: 1360px) {
+  .table-wrap:has(.plans-table) { border: 0; border-radius: 0; background: transparent; overflow: visible; }
+  .plans-table { display: block; min-width: 0; }
+  .plans-table thead { display: none; }
+  .plans-table tbody { display: flex; flex-direction: column; gap: 10px; }
+  .plans-table tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px; padding: 12px 14px;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+  }
+  .plans-table tbody tr:hover { background: var(--surface-soft); }
+  .plans-table tbody td {
+    display: block; min-width: 0; padding: 0; border: 0;
+    background: transparent !important; box-shadow: none !important;
+  }
+  .plans-table tbody td::before {
+    content: attr(data-label); display: block; margin-bottom: 3px;
+    font-size: 11.5px; line-height: 1.3; color: var(--muted);
+  }
+  .plans-table tbody td:first-child,
+  .plans-table tbody td.actions-col { grid-column: 1 / -1; }
+  .plans-table tbody td:first-child::before,
+  .plans-table tbody td.actions-col::before { display: none; }
+  .plans-table tbody td.actions-col {
+    position: static; min-width: 0; padding-top: 10px;
+    border-top: 1px dashed var(--border);
+  }
+  .plans-table tbody td.actions-col .flex { justify-content: flex-end; flex-wrap: wrap !important; }
+  .plans-table tbody td .cell-strong,
+  .plans-table tbody td .truncate { max-width: 100%; }
+}
+@media (max-width: 620px) {
+  .plans-table tbody tr { grid-template-columns: 1fr; }
+}

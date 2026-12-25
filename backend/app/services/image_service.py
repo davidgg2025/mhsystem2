@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import uuid
@@ -37,6 +38,21 @@ class ImageService:
     def _path(self, stored_name: str) -> Path:
         return self.cfg.images_dir / stored_name
 
+    def _write_file(self, path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def _read_file(self, path: Path) -> bytes:
+        if not path.exists():
+            raise not_found("图片文件不存在")
+        return path.read_bytes()
+
+    def _read_builtin(self) -> tuple[str, bytes]:
+        path = self.cfg.repo_root / "backend" / "app" / "assets" / "vision_test.png"
+        if not path.exists():
+            raise AppError("VISION_ASSET_MISSING", "内置测试图片缺失", status_code=500)
+        return "image/png", path.read_bytes()
+
     async def upload(self, filename: str, data: bytes) -> dict:
         s = await self.settings.all()
         max_bytes = int(s.get("max_image_size_mb", 10)) * 1024 * 1024
@@ -56,8 +72,7 @@ class ImageService:
             raise AppError("INVALID_IMAGE", "文件扩展名与图片内容不一致")
         image_id = uuid.uuid4().hex
         stored_name = f"{image_id}.{ext}"
-        self.cfg.images_dir.mkdir(parents=True, exist_ok=True)
-        self._path(stored_name).write_bytes(data)
+        await asyncio.to_thread(self._write_file, self._path(stored_name), data)
         meta = await self.repo.create(
             {
                 "id": image_id,
@@ -91,30 +106,26 @@ class ImageService:
 
     async def get_bytes(self, image_id: str) -> tuple[dict, bytes]:
         meta = await self.get(image_id)
-        path = self._path(meta["stored_name"])
-        if not path.exists():
-            raise not_found("图片文件不存在")
-        return meta, path.read_bytes()
+        data = await asyncio.to_thread(self._read_file, self._path(meta["stored_name"]))
+        return meta, data
 
     async def data_url(self, image_id: str) -> dict:
         meta, data = await self.get_bytes(image_id)
+        encoded = await asyncio.to_thread(base64.b64encode, data)
         return {
             "id": meta["id"],
             "filename": meta["filename"],
             "mime": meta["mime"],
             "size_bytes": meta["size_bytes"],
-            "data_url": f"data:{meta['mime']};base64,{base64.b64encode(data).decode()}",
+            "data_url": f"data:{meta['mime']};base64,{encoded.decode()}",
         }
 
     async def delete(self, image_id: str) -> bool:
         meta = await self.repo.delete(image_id)
         if meta is None:
             return False
-        self._path(meta["stored_name"]).unlink(missing_ok=True)
+        await asyncio.to_thread(self._path(meta["stored_name"]).unlink, missing_ok=True)
         return True
 
-    def builtin_test_image(self) -> tuple[str, bytes]:
-        path = self.cfg.repo_root / "backend" / "app" / "assets" / "vision_test.png"
-        if not path.exists():
-            raise AppError("VISION_ASSET_MISSING", "内置测试图片缺失", status_code=500)
-        return "image/png", path.read_bytes()
+    async def builtin_test_image(self) -> tuple[str, bytes]:
+        return await asyncio.to_thread(self._read_builtin)

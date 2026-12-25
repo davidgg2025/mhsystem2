@@ -8,5 +8,5 @@ declare module '*.vue' {
 
 interface Window {
   Vue: typeof import('vue');
-  echarts: typeof import('echarts');
+  echarts: typeof import('./echarts');
 }
