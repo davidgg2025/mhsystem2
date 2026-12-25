@@ -5,7 +5,7 @@
 .DESCRIPTION
   运行期不依赖 pip/Node/网络：
   1. 本机联网时先用 `pip download` 准备离线 wheel 目录（win_amd64），再在有网机器执行一次本脚本；
-  2. 便携 Python 使用官方 Windows embeddable 包解压目录，脚本会补写 `python*._pth` 的 `Lib\site-packages` 与 `import site`；
+  2. 便携 Python 使用官方 Windows embeddable 包解压目录，脚本会补写 `python*._pth` 的 `..\..\backend`、`Lib\site-packages` 与 `import site`；
   3. 依赖按 `backend/requirements.lock` 安装到 `runtime\python\Lib\site-packages`；
   4. 不复制 `data/` 与 `.venv/`，首次启动自动创建数据目录。
 
@@ -90,6 +90,7 @@ if (-not $PortablePython) {
   $pthFile = Get-ChildItem (Join-Path $pkg "runtime\python") -Filter "python*._pth" -File | Select-Object -First 1
   if ($pthFile) {
     $lines = Get-Content $pthFile.FullName
+    if ($lines -notcontains "..\..\backend") { Add-Content $pthFile.FullName "..\..\backend" }
     if ($lines -notcontains "Lib\site-packages") { Add-Content $pthFile.FullName "Lib\site-packages" }
     if ($lines -notcontains "import site") { Add-Content $pthFile.FullName "import site" }
   } else {

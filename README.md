@@ -150,7 +150,7 @@ python -m pip download -r backend\requirements.lock --dest D:\wheels --only-bina
 
 绿色包结构：`start.bat`、`stop.bat`、`backend/`、`frontend/dist/`、`runtime/python/`（便携 Python + `Lib\site-packages` 离线依赖）、`README.md`、`AGENTS.md`、`data/`（首次启动自动创建）。目标机解压后双击 `start.bat` 启动、双击 `stop.bat` 停止，无需安装 Python/pip/Node，运行期无外网请求。
 
-> 便携 Python 使用官方 embeddable 发行版；脚本会补写 `python*._pth` 的 `Lib\site-packages` 与 `import site`。若打包机与目标机 Python 小版本不一致，wheel ABI 可能不匹配。
+> 便携 Python 使用官方 embeddable 发行版；脚本会补写 `python*._pth` 的 `..\..\backend`、`Lib\site-packages` 与 `import site`（便携 Python 的 `._pth` 会开启隔离模式并忽略 `PYTHONPATH`，因此必须把包内 `backend` 写入 `._pth`）。若打包机与目标机 Python 小版本不一致，wheel ABI 可能不匹配。
 
 ## 性能与加载
 
