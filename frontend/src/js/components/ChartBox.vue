@@ -2,6 +2,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { init, type EChartsType } from '../../echarts';
 import { withChartDefaults } from './chart';
+import { store } from '../store';
 
 const props = withDefaults(defineProps<{
   option?: Record<string, any> | null;
@@ -35,6 +36,7 @@ onMounted(() => {
   }
 });
 watch(() => props.option, () => nextTick(render), { deep: true });
+watch(() => store.themeEffective, () => nextTick(render));
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize);
   if (ro) { ro.disconnect(); ro = null; }

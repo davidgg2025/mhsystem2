@@ -4,6 +4,7 @@ import { NButton, NCheckbox, NInput, NSelect } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
+import { chartTheme } from '../components/chart';
 import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText,
@@ -338,28 +339,29 @@ const detailGroupRows = computed(() => {
 });
 
 const detailChartOption = computed(() => {
+  const ct = chartTheme();
   const r = detail.record;
   const ts = r && r.timeseries ? r.timeseries : [];
   if (!ts.length) return null;
   return {
     tooltip: { trigger: 'axis' },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
     grid: { left: 12, right: 20, top: 40, bottom: 8, containLabel: true },
     xAxis: {
       type: 'value', name: '秒', min: 0,
-      nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
+      nameTextStyle: { color: ct.muted, fontSize: 11 },
+      axisLine: { lineStyle: { color: ct.axis } },
+      axisLabel: { color: ct.muted, fontSize: 11 },
       splitLine: { show: false },
     },
     yAxis: [
-      { type: 'value', name: 'ms', nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { lineStyle: { color: '#eef2f7' } } },
-      { type: 'value', name: 'QPS / %', nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { show: false } },
+      { type: 'value', name: 'ms', nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { lineStyle: { color: ct.grid } } },
+      { type: 'value', name: 'QPS / %', nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { show: false } },
     ],
     series: [
-      { name: 'TTFT P95', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2.2 }, color: '#2563eb', data: ts.map((b: any) => [b.t, b.ttft_p95_ms]) },
-      { name: 'QPS', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: '#0d9488', yAxisIndex: 1, data: ts.map((b: any) => [b.t, b.qps]) },
-      { name: '实际命中率', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: '#f59e0b', yAxisIndex: 1, data: ts.map((b: any) => [b.t, b.actual_hit_rate]) },
+      { name: 'TTFT P95', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2.2 }, color: ct.c1, data: ts.map((b: any) => [b.t, b.ttft_p95_ms]) },
+      { name: 'QPS', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: ct.c2, yAxisIndex: 1, data: ts.map((b: any) => [b.t, b.qps]) },
+      { name: '实际命中率', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: ct.c3, yAxisIndex: 1, data: ts.map((b: any) => [b.t, b.actual_hit_rate]) },
     ],
   };
 });

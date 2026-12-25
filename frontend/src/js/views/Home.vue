@@ -293,7 +293,7 @@ function go(hash?: string) {
         <button v-for="s in todoStats" :key="s.key" class="home-todo-stat" @click="go(s.hash)">
           <span class="home-todo-stat-label">{{ s.label }}</span>
           <span class="home-todo-stat-value" :class="s.tone">{{ s.value }}</span>
-          <span class="home-todo-stat-hint">{{ s.hint }}</span>
+          <span class="home-todo-stat-hint" :title="s.hint">{{ s.hint }}</span>
         </button>
       </div>
       <div v-if="loading" class="skeleton" style="height:110px"></div>

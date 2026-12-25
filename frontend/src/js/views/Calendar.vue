@@ -297,7 +297,7 @@ onBeforeUnmount(() => {
           <SectionHead title="未来时段" desc="未来 14 天的时间标签" />
           <EmptyState v-if="!upcoming.length" title="暂无数据" desc="时间标签由本机日历规则计算，稍后会自动刷新。" />
           <div v-else class="flex-col" tabindex="0" role="region" aria-label="未来 14 天时段" style="gap:6px;max-height:300px;overflow-y:auto">
-            <div v-for="u in upcoming" :key="u.date" class="flex between" style="padding:5px 0;border-bottom:1px dashed #eef2f7">
+            <div v-for="u in upcoming" :key="u.date" class="flex between" style="padding:5px 0;border-bottom:1px dashed var(--border-soft)">
               <span class="small mono">{{ u.date }} <span class="muted">{{ WEEKDAYS[u.weekday] }}</span></span>
               <span class="badge" :class="slotBadgeClass(u.time_slot)">{{ u.time_slot }}</span>
             </div>

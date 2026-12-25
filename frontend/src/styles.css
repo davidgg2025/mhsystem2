@@ -20,7 +20,7 @@
   --text: #2c2e33;
   --text-2: #45474d;
   --muted: #5f636b;
-  --muted-2: #6e737c;
+  --muted-2: #646a73;
 
   /* 线条 */
   --line: rgba(16, 17, 19, .08);
@@ -51,6 +51,13 @@
   --info: #4f5bc4;
   --info-bg: #f2f3fc;
   --purple: #5e6ad2;
+
+  /* 图表色板：与语义色协调，浅色背景上保持可读对比度 */
+  --chart-1: #5e6ad2;
+  --chart-2: #0d9488;
+  --chart-3: #d97706;
+  --chart-4: #7c3aed;
+  --chart-5: #dc2626;
 
   /* 形状与深度：圆角只允许 6/8/12/999 */
   --radius: 12px;
@@ -122,6 +129,11 @@
   --info: #a5b4fc;
   --info-bg: rgba(99, 102, 241, .16);
   --purple: #c4b5fd;
+  --chart-1: #8b93f8;
+  --chart-2: #2dd4bf;
+  --chart-3: #fbbf24;
+  --chart-4: #a78bfa;
+  --chart-5: #f87171;
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 12px -6px rgba(0, 0, 0, .5);
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -12px rgba(0, 0, 0, .6);
@@ -153,9 +165,9 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
-a { color: var(--primary); text-decoration: none; }
-a:hover { text-decoration: none; color: var(--primary-600); }
-::selection { background: rgba(36, 88, 230, .18); color: var(--ink); }
+a { color: var(--primary-600); text-decoration: none; }
+a:hover { text-decoration: underline; color: var(--primary-600); }
+::selection { background: var(--primary-soft); color: var(--ink); }
 button, input, select, textarea { font-family: inherit; font-size: 14px; color: var(--text); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -348,16 +360,16 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; color: 
 
 .badge {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
-  font-size: 12px; font-weight: 600; background: #eef2f7; color: var(--text-2); white-space: nowrap;
+  font-size: 12px; font-weight: 600; background: var(--surface-soft); color: var(--muted); white-space: nowrap;
   line-height: 1.5;
 }
 .badge.dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px rgba(15, 23, 42, .04); }
-.badge-success { background: #e7f7ec; color: #15803d; }
-.badge-warning { background: #fff4e2; color: #b45309; }
-.badge-danger { background: #fdeaea; color: #b91c1c; }
-.badge-info { background: #e9efff; color: #1d4ed8; }
-.badge-purple { background: #f1eaff; color: #6d28d9; }
-.badge-muted { background: #eef2f7; color: #556170; }
+.badge-success { background: var(--st-ok-bg); color: var(--st-ok); }
+.badge-warning { background: var(--st-warn-bg); color: var(--st-warn); }
+.badge-danger { background: var(--st-bad-bg); color: var(--st-bad); }
+.badge-info { background: var(--st-run-bg); color: var(--st-run); }
+.badge-purple { background: var(--accent-soft); color: var(--primary-600); }
+.badge-muted { background: var(--surface-soft); color: var(--muted); }
 .badge-teal { background: var(--accent-soft); color: #0f766e; }
 
 .form-row { display: flex; flex-direction: column; gap: 6px; }
@@ -1265,9 +1277,9 @@ h1, h2, h3, h4, .card-title, .page-title, .section-title, .modal-title, .drawer-
 .result-placeholder .ph-icon { background: var(--surface-soft); border-color: transparent; color: var(--primary); border-radius: 8px; }
 .step { background: var(--surface-soft); border-color: transparent; border-radius: 8px; }
 .step:hover { background: var(--surface-2); }
-.step-num { background: var(--primary-soft); color: var(--primary); border-radius: 6px; }
+.step-num { background: var(--primary-soft); color: var(--primary-600); border-radius: 6px; }
 .alert { border-radius: 8px; }
-.alert-info { background: var(--info-bg); color: #3a44a8; border-color: transparent; }
+.alert-info { background: var(--info-bg); color: var(--info); border-color: transparent; }
 .alert-warn { background: var(--warning-bg); color: var(--warning); border-color: transparent; }
 
 details.adv { border-color: var(--border); border-radius: 8px; background: var(--surface-soft); }
@@ -1905,8 +1917,9 @@ select.input {
 }
 
 /* ---------- 工作台：今日运营待办 ---------- */
-.home-todo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.home-todo-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .home-todo-stat {
+  flex: 1 1 220px; min-width: 0;
   display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px;
   border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer;
   transition: border-color .14s var(--ease), background .14s var(--ease);
@@ -1916,7 +1929,11 @@ select.input {
 .home-todo-stat-value { font-size: 20px; font-weight: 600; color: var(--ink); line-height: 1.2; }
 .home-todo-stat-value.is-bad { color: var(--st-bad, #dc2626); }
 .home-todo-stat-value.is-warn { color: var(--st-warn, #d97706); }
-.home-todo-stat-hint { font-size: 11.5px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-todo-stat-hint {
+  font-size: 11.5px; color: var(--muted-2);
+  white-space: normal; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .home-todo-empty {
   padding: 18px 12px; text-align: center; font-size: 12.5px; color: var(--muted);
   border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface-soft);
@@ -1940,8 +1957,7 @@ select.input {
   border-radius: var(--radius-sm); font-family: inherit; font-size: 13px; line-height: 1.7; color: var(--ink);
   white-space: pre-wrap; word-break: break-word;
 }
-@media (max-width: 980px) { .home-todo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 620px) { .home-todo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 今日运营待办改为 flex 换行：由卡片 flex-basis 自适应 5 列 / 3+2 / 单列，无需固定列媒体查询 */
 /* ============================================================
    模型体验：整洁三栏布局（会话 / 对话 / 指标）
    ============================================================ */
@@ -2161,13 +2177,6 @@ select.input {
 :root[data-theme="dark"] .icon-btn { background: transparent; }
 :root[data-theme="dark"] .icon-btn:hover { background: var(--surface-2); }
 
-:root[data-theme="dark"] .badge { background: var(--surface-2); color: var(--text-2); }
-:root[data-theme="dark"] .badge-success { background: var(--st-ok-bg); color: var(--st-ok); }
-:root[data-theme="dark"] .badge-warning { background: var(--st-warn-bg); color: var(--st-warn); }
-:root[data-theme="dark"] .badge-danger { background: var(--st-bad-bg); color: var(--st-bad); }
-:root[data-theme="dark"] .badge-info { background: var(--st-run-bg); color: var(--st-run); }
-:root[data-theme="dark"] .badge-purple { background: rgba(167, 139, 250, .16); color: var(--purple); }
-:root[data-theme="dark"] .badge-muted { background: var(--surface-2); color: var(--muted); }
 :root[data-theme="dark"] .badge-teal { background: rgba(45, 212, 191, .14); color: #5eead4; }
 :root[data-theme="dark"] .segmented { background: var(--surface-soft); }
 :root[data-theme="dark"] .segmented button.active { background: var(--surface-2); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
@@ -2259,3 +2268,39 @@ select.input {
   .plans-table tbody tr,
   .strategies-table tbody tr { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   最终修正层（仅收口，不回溯修改前序多层覆盖；媒体查询保持在最后）
+   - 页面标题操作区：换行间距与右对齐 / 移动端恢复左对齐
+   - 三列 KPI 网格（Operations / Reports 顶部 3 张卡）：避免 2 列断点落单
+   - 弹窗底部操作右对齐（Naive UI NCard footer）
+   - 步骤序号 / 信息提示条对比度
+   ========================================================================== */
+.page-head { row-gap: 10px; }
+.page-actions { margin-left: auto; }
+
+.kpi-grid.kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.n-card__footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+
+.step-num { color: var(--primary-600); }
+.alert-info { color: var(--info); }
+
+@media (max-width: 720px) {
+  .page-actions { margin-left: 0; }
+}
+@media (max-width: 620px) {
+  .kpi-grid.kpi-grid-3 { grid-template-columns: 1fr; }
+}
+
+/* 后台任务条固定深色底：其内部 Naive 标签统一使用深色语义色，避免浅色主题下对比度不足 */
+.taskbar .st-tag--success { background: rgba(74, 222, 128, .16); color: #4ade80; }
+.taskbar .st-tag--success .n-tag__content { color: #4ade80; }
+.taskbar .st-tag--warning { background: rgba(251, 191, 36, .16); color: #fbbf24; }
+.taskbar .st-tag--warning .n-tag__content { color: #fbbf24; }
+.taskbar .st-tag--error { background: rgba(248, 113, 113, .16); color: #f87171; }
+.taskbar .st-tag--error .n-tag__content { color: #f87171; }
+.taskbar .st-tag--info { background: rgba(165, 180, 252, .18); color: #a5b4fc; }
+.taskbar .st-tag--info .n-tag__content { color: #a5b4fc; }
+.taskbar .st-tag--default { background: rgba(255, 255, 255, .10); color: #dfe4ec; }
+.taskbar .st-tag--default .n-tag__content { color: #dfe4ec; }

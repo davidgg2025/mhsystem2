@@ -705,7 +705,7 @@ onUnmounted(() => {
           <div class="flex between flex-wrap" style="gap:10px;align-items:center">
             <div style="min-width:0">
               <div style="font-weight:700;color:var(--st-bad)">导入恢复（危险操作）</div>
-              <div class="small" style="color:#7f1d1d;line-height:1.6">将使用备份包覆盖当前数据库与图片库，恢复前会自动生成 pre-restore 备份；需确保没有运行中的压测、监测或计划任务。</div>
+              <div class="small" style="color:var(--danger);line-height:1.6">将使用备份包覆盖当前数据库与图片库，恢复前会自动生成 pre-restore 备份；需确保没有运行中的压测、监测或计划任务。</div>
             </div>
             <n-button size="small" type="error" @click="triggerRestorePick">导入恢复…</n-button>
             <input ref="restoreInput" type="file" accept=".zip" aria-label="选择导入恢复备份包" style="display:none" @change="pickRestore" />

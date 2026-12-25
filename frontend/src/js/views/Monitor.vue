@@ -4,6 +4,7 @@ import { NButton, NSelect } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
+import { chartTheme } from '../components/chart';
 import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText, metricHelp,
@@ -29,16 +30,16 @@ const MONITOR_STATUS: Record<string, { label: string; cls: string }> = {
 };
 
 const SEVERITY: Record<string, { label: string; cls: string; color: string }> = {
-  critical: { label: '严重', cls: 'badge-danger', color: '#dc2626' },
-  warning: { label: '警告', cls: 'badge-warning', color: '#d97706' },
-  info: { label: '提示', cls: 'badge-info', color: '#2563eb' },
+  critical: { label: '严重', cls: 'badge-danger', color: 'var(--st-bad)' },
+  warning: { label: '警告', cls: 'badge-warning', color: 'var(--st-warn)' },
+  info: { label: '提示', cls: 'badge-info', color: 'var(--info)' },
 };
 
 const RING_INNER: CSSProperties = {
   width: '76px',
   height: '76px',
   borderRadius: '50%',
-  background: '#fff',
+  background: 'var(--surface)',
   display: 'flex',
   flexDirection: 'column',
   alignItems: 'center',
@@ -479,13 +480,13 @@ const serverDetail = computed(() => {
 
 function ringStyle(card: any) {
   const score = card.hasScore ? Math.max(0, Math.min(100, Number(card.score))) : 0;
-  const color = !card.hasScore ? '#cbd5e1' : score >= 80 ? '#16a34a' : score >= 60 ? '#d97706' : '#dc2626';
+  const color = !card.hasScore ? 'var(--border-strong)' : score >= 80 ? 'var(--st-ok)' : score >= 60 ? 'var(--st-warn)' : 'var(--st-bad)';
   return {
     width: '92px',
     height: '92px',
     borderRadius: '50%',
     flexShrink: 0,
-    background: 'conic-gradient(' + color + ' ' + (score * 3.6) + 'deg, #eef2f7 0deg)',
+    background: 'conic-gradient(' + color + ' ' + (score * 3.6) + 'deg, var(--border-soft) 0deg)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -497,8 +498,8 @@ function cardStyle(card: any) {
   return {
     padding: '16px 17px',
     cursor: 'pointer',
-    borderColor: selected ? '#93c5fd' : '',
-    boxShadow: selected ? '0 0 0 3px rgba(37, 99, 235, .12)' : 'none',
+    borderColor: selected ? 'var(--primary)' : '',
+    boxShadow: selected ? 'var(--ring)' : 'none',
   };
 }
 
@@ -556,6 +557,7 @@ watch([eventKind, eventStatus, eventSeverity], () => {
 watch(eventPage, () => reloadEvents());
 
 const scoreOption = computed(() => {
+  const ct = chartTheme();
   const points = history.value
     .filter((p: any) => p.score !== null && p.score !== undefined)
     .map((p: any) => [p.ts, p.score]);
@@ -564,19 +566,19 @@ const scoreOption = computed(() => {
   const markArea = learningPoints.length
     ? {
       silent: true,
-      itemStyle: { color: 'rgba(37, 99, 235, .06)' },
-      label: { show: true, position: 'insideTop', formatter: '学习期', color: '#2563eb', fontSize: 11 },
+      itemStyle: { color: 'rgba(94,106,210,.08)' },
+      label: { show: true, position: 'insideTop', formatter: '学习期', color: ct.c1, fontSize: 11 },
       data: [[{ xAxis: learningPoints[0].ts }, { xAxis: learningPoints[learningPoints.length - 1].ts }]],
     }
     : undefined;
   return {
     tooltip: { trigger: 'axis', valueFormatter: (v: any) => fmtNum(v, 1) + ' 分' },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
     grid: { left: 12, right: 20, top: 38, bottom: 10, containLabel: true },
     xAxis: {
       type: 'time',
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#94a3b8', fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: ct.axis } },
+      axisLabel: { color: ct.muted, fontSize: 11, hideOverlap: true },
       splitLine: { show: false },
     },
     yAxis: {
@@ -584,9 +586,9 @@ const scoreOption = computed(() => {
       name: '健康分',
       min: 0,
       max: 100,
-      nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
-      splitLine: { lineStyle: { color: '#eef2f7' } },
+      nameTextStyle: { color: ct.muted, fontSize: 11 },
+      axisLabel: { color: ct.muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: ct.grid } },
     },
     series: [
       {
@@ -597,13 +599,13 @@ const scoreOption = computed(() => {
         symbolSize: 5,
         lineStyle: { width: 2.4 },
         areaStyle: { opacity: 0.07 },
-        color: '#2563eb',
+        color: ct.c1,
         data: points,
         markLine: {
           silent: true,
           symbol: 'none',
-          lineStyle: { type: 'dashed', color: '#f59e0b', width: 1.2 },
-          label: { color: '#b45309', fontSize: 11, position: 'insideEndTop' },
+          lineStyle: { type: 'dashed', color: ct.c3, width: 1.2 },
+          label: { color: ct.c3, fontSize: 11, position: 'insideEndTop' },
           data: [
             { yAxis: 80, label: { formatter: '健康 80' } },
             { yAxis: 60, label: { formatter: '异常 60' } },
@@ -616,6 +618,7 @@ const scoreOption = computed(() => {
 });
 
 const kvOption = computed(() => {
+  const ct = chartTheme();
   const kvPoints = history.value
     .filter((p: any) => p.kv_cache_usage_perc !== null && p.kv_cache_usage_perc !== undefined)
     .map((p: any) => [p.ts, Math.round(Number(p.kv_cache_usage_perc) * 1000) / 10]);
@@ -625,12 +628,12 @@ const kvOption = computed(() => {
   if (!kvPoints.length && !queuePoints.length) return null;
   return {
     tooltip: { trigger: 'axis' },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
     grid: { left: 12, right: 18, top: 38, bottom: 10, containLabel: true },
     xAxis: {
       type: 'time',
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#94a3b8', fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: ct.axis } },
+      axisLabel: { color: ct.muted, fontSize: 11, hideOverlap: true },
       splitLine: { show: false },
     },
     yAxis: [
@@ -639,28 +642,28 @@ const kvOption = computed(() => {
         name: 'KV Cache %',
         min: 0,
         max: 100,
-        nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-        axisLabel: { color: '#94a3b8', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#eef2f7' } },
+        nameTextStyle: { color: ct.muted, fontSize: 11 },
+        axisLabel: { color: ct.muted, fontSize: 11 },
+        splitLine: { lineStyle: { color: ct.grid } },
       },
       {
         type: 'value',
         name: '排队请求',
         minInterval: 1,
-        nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-        axisLabel: { color: '#94a3b8', fontSize: 11 },
+        nameTextStyle: { color: ct.muted, fontSize: 11 },
+        axisLabel: { color: ct.muted, fontSize: 11 },
         splitLine: { show: false },
       },
     ],
     series: [
-      { name: 'KV Cache 使用率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, color: '#0d9488', data: kvPoints },
-      { name: '排队请求数', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, color: '#d97706', yAxisIndex: 1, data: queuePoints },
+      { name: 'KV Cache 使用率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, color: ct.c2, data: kvPoints },
+      { name: '排队请求数', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, color: ct.c3, yAxisIndex: 1, data: queuePoints },
     ],
   };
 });
 
 const eventRows = computed(() => events.value.map((e: any) => {
-  const sev = SEVERITY[e.severity] || { label: e.severity || '提示', cls: 'badge-muted', color: '#94a3b8' };
+  const sev = SEVERITY[e.severity] || { label: e.severity || '提示', cls: 'badge-muted', color: 'var(--muted-2)' };
   return {
     id: e.id,
     title: e.title || e.kind || '事件',
@@ -848,7 +851,7 @@ const selectedKpis = computed<any[]>(() => {
             <n-button size="small" @click="go('#/monitor-settings')">修改监测配置</n-button>
           </template>
         </SectionHead>
-        <div class="grid g4" style="gap:10px">
+        <div class="grid g3" style="gap:10px">
           <div class="tm">
             <div class="tm-label">活跃时段</div>
             <div class="tm-value" style="font-size:13px">{{ status && status.active_window ? status.active_window : '—' }}</div>
@@ -866,12 +869,8 @@ const selectedKpis = computed<any[]>(() => {
             <div class="tm-value" style="font-size:13px">{{ status && status.learning_samples != null ? status.learning_samples + ' 条' : '—' }}</div>
           </div>
           <div class="tm">
-            <div class="tm-label">配置目标数</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.configured_targets ? status.configured_targets.length : 0 }} 个</div>
-          </div>
-          <div class="tm">
-            <div class="tm-label">运行中目标</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.running_targets ? status.running_targets.length : 0 }} 个</div>
+            <div class="tm-label">目标（配置 / 运行）</div>
+            <div class="tm-value" style="font-size:13px">{{ status && status.configured_targets ? status.configured_targets.length : 0 }} / {{ status && status.running_targets ? status.running_targets.length : 0 }}</div>
           </div>
           <div class="tm">
             <div class="tm-label">启动时间</div>
@@ -938,7 +937,7 @@ const selectedKpis = computed<any[]>(() => {
           <details class="adv monitor-dimensions">
             <summary>查看五维评分依据</summary>
             <div class="flex-col" style="gap:5px;margin-top:8px">
-              <div v-for="d in c.dims" :key="d.key" class="small" style="border-top:1px dashed #eef2f7;padding-top:5px">
+              <div v-for="d in c.dims" :key="d.key" class="small" style="border-top:1px dashed var(--border-soft);padding-top:5px">
                 <div class="flex between" style="gap:8px">
                   <span class="muted">{{ d.label }}（权重 {{ d.weight }}）</span>
                   <span class="mono" :class="d.missing ? 'muted' : ''">{{ d.missing ? '— 未提供' : (fmtNum(d.score, 1) + ' / ' + d.weight) }}</span>

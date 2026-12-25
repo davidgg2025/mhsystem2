@@ -26,5 +26,5 @@ const tone = computed<TagTone>(() => {
 </script>
 
 <template>
-  <n-tag size="small" round :bordered="false" :type="tone">{{ info.label }}</n-tag>
+  <n-tag size="small" round :bordered="false" :type="tone" class="st-tag" :class="'st-tag--' + tone">{{ info.label }}</n-tag>
 </template>

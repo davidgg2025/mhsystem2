@@ -5,6 +5,7 @@ import { NButton, NInput, NInputNumber, NSelect, NSlider, NSwitch } from 'naive-
 import { api, LOCAL_TOKEN } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, MetricHelp, EmptyState, LoadingBlock } from '../components.js';
+import { chartTheme } from '../components/chart';
 import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, fmtTokens, slotBadgeClass, scenarioLabel, errorText, metricHelp,
@@ -702,16 +703,17 @@ const runMetrics = computed<any>(() => {
 });
 
 function baseAxis() {
+  const ct = chartTheme();
   return {
     xAxis: {
       type: 'value', name: '秒', min: 0,
-      nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
+      nameTextStyle: { color: ct.muted, fontSize: 11 },
+      axisLine: { lineStyle: { color: ct.axis } },
+      axisLabel: { color: ct.muted, fontSize: 11 },
       splitLine: { show: false },
     },
     grid: { left: 12, right: 20, top: 40, bottom: 8, containLabel: true },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
     tooltip: { trigger: 'axis' },
   };
 }
@@ -719,16 +721,17 @@ function baseAxis() {
 const throughputOption = computed<any>(() => {
   const rows = buckets.value;
   if (!rows.length) return null;
+  const ct = chartTheme();
   const base = baseAxis();
   return {
     ...base,
     yAxis: [
-      { type: 'value', name: 'QPS', nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { lineStyle: { color: '#eef2f7' } } },
-      { type: 'value', name: '%', max: 100, min: 0, nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { show: false } },
+      { type: 'value', name: 'QPS', nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { lineStyle: { color: ct.grid } } },
+      { type: 'value', name: '%', max: 100, min: 0, nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { show: false } },
     ],
     series: [
-      { name: 'QPS', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2.2 }, areaStyle: { opacity: 0.08 }, color: '#2563eb', data: rows.map((r: any) => [r.t, r.qps]) },
-      { name: '成功率', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: '#0d9488', yAxisIndex: 1, data: rows.map((r: any) => [r.t, r.success_rate]) },
+      { name: 'QPS', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2.2 }, areaStyle: { opacity: 0.08 }, color: ct.c1, data: rows.map((r: any) => [r.t, r.qps]) },
+      { name: '成功率', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: ct.c2, yAxisIndex: 1, data: rows.map((r: any) => [r.t, r.success_rate]) },
     ],
   };
 });
@@ -736,17 +739,18 @@ const throughputOption = computed<any>(() => {
 const latencyOption = computed<any>(() => {
   const rows = buckets.value;
   if (!rows.length) return null;
+  const ct = chartTheme();
   const base = baseAxis();
   return {
     ...base,
     yAxis: [
-      { type: 'value', name: 'ms', nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { lineStyle: { color: '#eef2f7' } } },
-      { type: 'value', name: '%', max: 100, min: 0, nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { show: false } },
+      { type: 'value', name: 'ms', nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { lineStyle: { color: ct.grid } } },
+      { type: 'value', name: '%', max: 100, min: 0, nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { show: false } },
     ],
     series: [
-      { name: 'TTFT P95', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2.2 }, color: '#2563eb', data: rows.map((r: any) => [r.t, r.ttft_p95_ms]) },
-      { name: 'TPOT P95', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: '#7c3aed', data: rows.map((r: any) => [r.t, r.tpot_p95_ms]) },
-      { name: '实际命中率', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: '#0d9488', yAxisIndex: 1, data: rows.map((r: any) => [r.t, r.actual_hit_rate]) },
+      { name: 'TTFT P95', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2.2 }, color: ct.c1, data: rows.map((r: any) => [r.t, r.ttft_p95_ms]) },
+      { name: 'TPOT P95', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: ct.c4, data: rows.map((r: any) => [r.t, r.tpot_p95_ms]) },
+      { name: '实际命中率', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2 }, color: ct.c2, yAxisIndex: 1, data: rows.map((r: any) => [r.t, r.actual_hit_rate]) },
     ],
   };
 });
@@ -756,20 +760,21 @@ const groupCurveOption = computed<any>(() => {
   const d = detail.value;
   const curve = d && d.summary ? d.summary.curve : null;
   if (!curve || !curve.length) return null;
+  const ct = chartTheme();
   const xs = curve.map((c: any) => c.concurrency);
   return {
     tooltip: { trigger: 'axis' },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
     grid: { left: 12, right: 20, top: 40, bottom: 8, containLabel: true },
-    xAxis: { type: 'category', name: '并发', data: xs, nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLine: { lineStyle: { color: '#e2e8f0' } }, axisLabel: { color: '#94a3b8', fontSize: 11 } },
+    xAxis: { type: 'category', name: '并发', data: xs, nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLine: { lineStyle: { color: ct.axis } }, axisLabel: { color: ct.muted, fontSize: 11 } },
     yAxis: [
-      { type: 'value', name: 'tok/s · QPS', nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { lineStyle: { color: '#eef2f7' } } },
-      { type: 'value', name: 'ms', nameTextStyle: { color: '#94a3b8', fontSize: 11 }, axisLabel: { color: '#94a3b8', fontSize: 11 }, splitLine: { show: false } },
+      { type: 'value', name: 'tok/s · QPS', nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { lineStyle: { color: ct.grid } } },
+      { type: 'value', name: 'ms', nameTextStyle: { color: ct.muted, fontSize: 11 }, axisLabel: { color: ct.muted, fontSize: 11 }, splitLine: { show: false } },
     ],
     series: [
-      { name: '每卡输出吞吐', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4 }, color: '#2563eb', data: curve.map((c: any) => c.per_gpu_gen_tps) },
-      { name: 'QPS', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, color: '#0d9488', data: curve.map((c: any) => c.qps) },
-      { name: 'TTFT P95', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, color: '#f59e0b', yAxisIndex: 1, data: curve.map((c: any) => c.ttft_p95_ms) },
+      { name: '每卡输出吞吐', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2.4 }, color: ct.c1, data: curve.map((c: any) => c.per_gpu_gen_tps) },
+      { name: 'QPS', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, color: ct.c2, data: curve.map((c: any) => c.qps) },
+      { name: 'TTFT P95', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { width: 2 }, color: ct.c3, yAxisIndex: 1, data: curve.map((c: any) => c.ttft_p95_ms) },
     ],
   };
 });

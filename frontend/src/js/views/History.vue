@@ -4,6 +4,7 @@ import { NButton, NButtonGroup, NInput, NSelect } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
+import { chartTheme } from '../components/chart';
 import { DialResultPanel } from '../components-result.js';
 import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
@@ -22,12 +23,12 @@ const RANGES = [
 
 // 趋势可叠加序列：ms 与 % 分属两条纵轴，避免口径混用
 const METRICS = [
-  { key: 'ttft', label: 'TTFT P95', field: 'ttft_p95_ms', axis: 'ms', color: '#2563eb', help: metricHelp.ttft },
-  { key: 'tpot', label: 'TPOT P95', field: 'tpot_p95_ms', axis: 'ms', color: '#7c3aed', help: metricHelp.tpot },
-  { key: 'e2e', label: 'E2E P95', field: 'e2e_p95_ms', axis: 'ms', color: '#0ea5e9', help: metricHelp.e2e },
-  { key: 'success', label: '成功率', field: 'success_rate', axis: '%', color: '#15803d', help: metricHelp.successRate },
-  { key: 'theory', label: '理论命中率', field: 'theoretical_hit_rate', axis: '%', color: '#b45309', help: metricHelp.hitTheory },
-  { key: 'actual', label: '实际命中率', field: 'actual_hit_rate', axis: '%', color: '#0d9488', help: metricHelp.hitActual },
+  { key: 'ttft', label: 'TTFT P95', field: 'ttft_p95_ms', axis: 'ms', help: metricHelp.ttft },
+  { key: 'tpot', label: 'TPOT P95', field: 'tpot_p95_ms', axis: 'ms', help: metricHelp.tpot },
+  { key: 'e2e', label: 'E2E P95', field: 'e2e_p95_ms', axis: 'ms', help: metricHelp.e2e },
+  { key: 'success', label: '成功率', field: 'success_rate', axis: '%', help: metricHelp.successRate },
+  { key: 'theory', label: '理论命中率', field: 'theoretical_hit_rate', axis: '%', help: metricHelp.hitTheory },
+  { key: 'actual', label: '实际命中率', field: 'actual_hit_rate', axis: '%', help: metricHelp.hitActual },
 ];
 const METRIC_MAP: Record<string, any> = METRICS.reduce((acc: Record<string, any>, m) => { acc[m.key] = m; return acc; }, {});
 
@@ -399,13 +400,15 @@ const kpiList = computed(() => {
 });
 
 const trendOption = computed<any>(() => {
+  const ct = chartTheme();
   const items = trendItems.value;
   if (!items.length) return null;
   const keys = selectedMetrics.value;
+  const palette = [ct.c1, ct.c2, ct.c3, ct.c4, ct.c5];
   const hasMs = keys.some((k) => METRIC_MAP[k].axis === 'ms');
   const hasPct = keys.some((k) => METRIC_MAP[k].axis === '%');
   const series: any[] = [];
-  keys.forEach((key) => {
+  keys.forEach((key, idx) => {
     const m = METRIC_MAP[key];
     const data = items
       .filter((x: any) => x[m.field] !== null && x[m.field] !== undefined)
@@ -418,7 +421,7 @@ const trendOption = computed<any>(() => {
       symbol: 'circle',
       symbolSize: 5,
       lineStyle: { width: 2.2 },
-      color: m.color,
+      color: palette[idx % palette.length],
       yAxisIndex: m.axis === '%' ? (hasMs ? 1 : 0) : 0,
       data,
       tooltip: {
@@ -438,8 +441,8 @@ const trendOption = computed<any>(() => {
       series[0].markLine = {
         silent: true,
         symbol: 'none',
-        lineStyle: { type: 'dashed', color: '#f59e0b', width: 1.2 },
-        label: { formatter: 'SLO ' + threshold + ' ms', color: '#b45309', fontSize: 11, position: 'insideEndTop' },
+        lineStyle: { type: 'dashed', color: ct.c3, width: 1.2 },
+        label: { formatter: 'SLO ' + threshold + ' ms', color: ct.c3, fontSize: 11, position: 'insideEndTop' },
         data: [{ yAxis: threshold }],
       };
     }
@@ -450,18 +453,18 @@ const trendOption = computed<any>(() => {
     yAxis.push({
       type: 'value',
       name: 'ms',
-      nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
-      splitLine: { lineStyle: { color: '#eef2f7' } },
+      nameTextStyle: { color: ct.muted, fontSize: 11 },
+      axisLabel: { color: ct.muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: ct.grid } },
     });
   }
   if (hasPct) {
     yAxis.push({
       type: 'value',
       name: '%',
-      nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
-      splitLine: { show: !hasMs, lineStyle: { color: '#eef2f7' } },
+      nameTextStyle: { color: ct.muted, fontSize: 11 },
+      axisLabel: { color: ct.muted, fontSize: 11 },
+      splitLine: { show: !hasMs, lineStyle: { color: ct.grid } },
       min: 0,
       max: 100,
     });
@@ -469,7 +472,7 @@ const trendOption = computed<any>(() => {
 
   return {
     tooltip: { trigger: 'axis' },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: '#64748b', fontSize: 12 } },
+    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
     grid: { left: 12, right: 20, top: 38, bottom: 48, containLabel: true },
     dataZoom: [
       { type: 'inside', throttle: 80 },
@@ -479,15 +482,15 @@ const trendOption = computed<any>(() => {
         bottom: 8,
         brushSelect: false,
         borderColor: 'transparent',
-        fillerColor: 'rgba(37, 99, 235, .12)',
-        handleStyle: { color: '#2563eb' },
-        textStyle: { color: '#94a3b8', fontSize: 10 },
+        fillerColor: 'rgba(94,106,210,.12)',
+        handleStyle: { color: ct.c1 },
+        textStyle: { color: ct.muted, fontSize: 10 },
       },
     ],
     xAxis: {
       type: 'time',
-      axisLine: { lineStyle: { color: '#e2e8f0' } },
-      axisLabel: { color: '#94a3b8', fontSize: 11, hideOverlap: true },
+      axisLine: { lineStyle: { color: ct.axis } },
+      axisLabel: { color: ct.muted, fontSize: 11, hideOverlap: true },
       splitLine: { show: false },
     },
     yAxis,

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import { NButton } from 'naive-ui';
 import { api } from '../api';
 import { ChartBox, EmptyState, LoadingBlock } from '../components.js';
+import { chartTheme } from '../components/chart';
 import { Kpi, PageHead, SectionHead, StBadge, Callout, statusTone } from '../ui.js';
 import { fmtMs, fmtNum, fmtTime, fmtDateTime, errorText } from '../utils';
 import { toast } from '../store';
@@ -166,23 +167,24 @@ const incidentTrend = computed(() => {
 });
 const incidentTrendTotal = computed(() => incidentTrend.value.reduce((a: number, b: any) => a + b.count, 0));
 const incidentTrendOption = computed<any>(() => {
+  const ct = chartTheme();
   const points = incidentTrend.value;
   if (!points.some((p: any) => p.count > 0)) return null;
   return {
-    color: ['#5e6ad2'],
+    color: [ct.c1],
     tooltip: { trigger: 'axis', valueFormatter: (v: number) => `${v} 条` },
     grid: { left: 12, right: 12, top: 18, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: points.map((p: any) => p.day.slice(5)),
-      axisLine: { lineStyle: { color: '#e3e4e6' } },
-      axisLabel: { color: '#6e737c', fontSize: 11 },
+      axisLine: { lineStyle: { color: ct.axis } },
+      axisLabel: { color: ct.muted, fontSize: 11 },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#6e737c', fontSize: 11 },
-      splitLine: { lineStyle: { color: '#efeff0' } },
+      axisLabel: { color: ct.muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: ct.grid } },
     },
     series: [{ name: '新增异常', type: 'bar', barMaxWidth: 26, itemStyle: { borderRadius: [4, 4, 0, 0] }, data: points.map((p: any) => p.count) }],
   };
@@ -332,7 +334,7 @@ onMounted(() => load());
     <div v-if="loading" class="card card-pad"><LoadingBlock :rows="5" /></div>
 
     <template v-else-if="!error">
-      <div class="kpi-grid mb16">
+      <div class="kpi-grid kpi-grid-3 mb16">
         <Kpi label="可用性" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
           :tone="availability.pct === null ? '' : (availability.pct >= 99 ? 'ok' : (availability.pct >= 90 ? 'warn' : 'bad'))"
           tip="未离线目标数 ÷ 评估目标数。" :sub="availability.total ? (availability.online + ' / ' + availability.total + ' 个目标在线 · 监测中 ' + availability.monitoring) : '暂无评估目标'" />
