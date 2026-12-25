@@ -7,9 +7,15 @@ from app.api.routes import router as api_router
 from app.api.routes_ops import router as ops_router
 
 ROOT = Path(__file__).resolve().parents[1]
-JS_DIR = ROOT / "frontend" / "dist" / "js"
+SRC_DIR = ROOT / "frontend" / "src"
+SOURCE_SUFFIXES = (".js", ".ts", ".vue")
 
 CALL_RE = re.compile(r"api\.(get|post|put|delete|patch)\(\s*[`'\"]([^`'\"]+)[`'\"]")
+
+
+def _source_files() -> list[Path]:
+    """前端源码文件（迁移期兼容 JS，迁入 SFC 后为 .vue / .ts）。"""
+    return sorted(p for p in SRC_DIR.rglob("*") if p.suffix in SOURCE_SUFFIXES)
 
 
 def _route_paths() -> list[tuple[str, str]]:
@@ -29,7 +35,7 @@ def _route_paths() -> list[tuple[str, str]]:
 
 def _frontend_calls() -> list[tuple[str, str, str, int]]:
     calls: list[tuple[str, str, str, int]] = []
-    for path in sorted(JS_DIR.rglob("*.js")):
+    for path in _source_files():
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             for match in CALL_RE.finditer(line):
                 url = re.sub(r"\$\{[^}]+\}", "{param}", match.group(2)).split("?")[0]
@@ -109,7 +115,7 @@ def test_no_v_model_with_change_handler():
     assert not _v_model_with_change('<select v-model="filters.a">')
 
     offenders: list[str] = []
-    for path in sorted(JS_DIR.rglob("*.js")):
+    for path in _source_files():
         for hit in _v_model_with_change(path.read_text(encoding="utf-8")):
             offenders.append(f"{path.relative_to(ROOT)} {hit}")
 

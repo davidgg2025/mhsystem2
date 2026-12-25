@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'frontend', 'dist');
+const SRC = path.join(ROOT, 'frontend', 'src');
 const ARGV = new Set(process.argv.slice(2));
 const REQUIRE_BROWSER = ARGV.has('--require-browser');
 const NO_BROWSER = ARGV.has('--no-browser');
@@ -50,12 +51,11 @@ function sleep(ms) {
 // 阶段一：静态检查
 // ============================================================
 
-const REQUIRED_FILES = [
-  'index.html',
-  'styles.css',
+// 前端源码（迁移期仍在 src/js；迁入 Vue SFC 后同步更新）与构建产物
+const REQUIRED_SOURCE = [
   'js/app.js',
   'js/shell.js',
-  'js/store.js',
+  'js/store.ts',
   'js/views/Home.js',
   'js/views/Operations.js',
   'js/views/Settings.js',
@@ -79,20 +79,40 @@ function staticChecks() {
   }
   record('前端目录存在', true, DIST);
 
-  const missing = REQUIRED_FILES.filter((rel) => !fs.existsSync(path.join(DIST, rel)));
-  record('P0 必需文件齐全', missing.length === 0, missing.length ? `缺失：${missing.join(', ')}` : `${REQUIRED_FILES.length} 个文件`);
+  const indexHtml = path.join(DIST, 'index.html');
+  const assetsDir = path.join(DIST, 'assets');
+  const assetFiles = fs.existsSync(assetsDir) ? walk(assetsDir) : [];
+  const jsFiles = assetFiles.filter((f) => f.endsWith('.js'));
+  const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
+  const distReady = fs.existsSync(indexHtml) && jsFiles.length > 0 && cssFiles.length > 0;
+  record(
+    '构建产物齐全',
+    distReady,
+    distReady
+      ? `index.html + ${jsFiles.length} 个 JS + ${cssFiles.length} 个 CSS`
+      : '缺少 dist/index.html 或 dist/assets/（请执行 cd frontend && npm run build）',
+  );
 
-  // 语法检查：全部 JS
-  const jsFiles = walk(path.join(DIST, 'js')).filter((f) => f.endsWith('.js'));
+  const missingSource = REQUIRED_SOURCE.filter((rel) => !fs.existsSync(path.join(SRC, rel)));
+  record(
+    '前端源码文件齐全',
+    missingSource.length === 0,
+    missingSource.length ? `缺失：${missingSource.join(', ')}` : `${REQUIRED_SOURCE.length} 个文件`,
+  );
+
+  // 语法检查：构建产物为 ESM，经 stdin 按 module 解析（Vite 产物没有 package.json 声明时也能识别）
   const broken = [];
   jsFiles.forEach((file) => {
-    const r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--input-type=module', '--check'], {
+      encoding: 'utf8',
+      input: fs.readFileSync(file, 'utf8'),
+    });
     if (r.status !== 0) broken.push(`${path.relative(ROOT, file)}: ${(r.stderr || '').split('\n')[0]}`);
   });
-  record('全部 JS 通过 node --check', broken.length === 0, broken.length ? broken.join(' | ') : `${jsFiles.length} 个文件`);
+  record('全部构建 JS 通过语法检查', broken.length === 0, broken.length ? broken.join(' | ') : `${jsFiles.length} 个文件`);
 
-  // 路由注册（只保留最低限度的契约；页面行为由阶段二真实渲染验证）
-  const app = fs.readFileSync(path.join(DIST, 'js', 'app.js'), 'utf8');
+  // 路由注册（迁移期源码仍在 src/js；只保留最低限度的契约，页面行为由阶段二真实渲染验证）
+  const app = fs.readFileSync(path.join(SRC, 'js', 'app.js'), 'utf8');
   const routeChecks = [
     ['VIEWS 注册 incidents', /incidents:\s*IncidentsView/],
     ['VIEWS 注册 calendar', /calendar:\s*CalendarView/],
@@ -102,26 +122,21 @@ function staticChecks() {
   routeChecks.forEach(([name, re]) => record(name, re.test(app)));
 
   // 无外部依赖（离线可用）
-  // A) P0 文件中出现的 http(s) 地址只允许回环地址或 SVG 命名空间
-  const p0Rel = [
-    'js/app.js', 'js/shell.js', 'js/store.js',
-    'js/views/Home.js', 'js/views/Operations.js', 'js/views/Settings.js', 'js/views/Incidents.js',
-    'styles.css', 'index.html',
-  ];
+  // A) index.html 与构建 CSS 中的 http(s) 地址只允许回环地址或 SVG 命名空间
   const isLocal = (u) => /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/.test(u)
     || /^http:\/\/www\.w3\.org\//.test(u);
   const offenders = [];
-  p0Rel.forEach((rel) => {
-    const file = path.join(DIST, rel);
+  [indexHtml, ...cssFiles].forEach((file) => {
     if (!fs.existsSync(file)) return;
+    const rel = path.relative(DIST, file);
     const text = fs.readFileSync(file, 'utf8');
     (text.match(/https?:\/\/[^\s'"`)<>]+/g) || []).forEach((m) => {
       if (!isLocal(m)) offenders.push(`${rel}: ${m}`);
     });
   });
-  record('P0 文件无外部 URL（离线可用）', offenders.length === 0, offenders.slice(0, 5).join(' | '));
+  record('入口与样式无外部 URL（离线可用）', offenders.length === 0, offenders.slice(0, 5).join(' | '));
 
-  // B) 任意文件都不得通过 fetch / import / src / href / url() 加载外部地址
+  // B) 任意产物都不得通过 fetch / import / src / href / url() 加载外部地址
   const loaders = [
     /fetch\(\s*['"`]https?:\/\//,
     /import\s[^'"]*from\s*['"]https?:\/\//,
@@ -145,11 +160,11 @@ function staticChecks() {
   // 无字体文件 / @font-face
   const fontFiles = walk(DIST).filter((f) => ['.woff', '.woff2', '.ttf', '.otf', '.eot'].includes(path.extname(f).toLowerCase()));
   record('无字体文件', fontFiles.length === 0, fontFiles.map((f) => path.relative(ROOT, f)).join(', '));
-  const css = fs.readFileSync(path.join(DIST, 'styles.css'), 'utf8');
-  record('styles.css 无 @font-face', !/@font-face/.test(css));
+  const css = cssFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  record('构建 CSS 无 @font-face', !/@font-face/.test(css));
 
   // index.html 仅本地资源
-  const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  const html = fs.readFileSync(indexHtml, 'utf8');
   record('index.html 无外链脚本/样式', !/<(script|link)[^>]+(src|href)=["']https?:/i.test(html));
 
 }
