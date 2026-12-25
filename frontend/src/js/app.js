@@ -11,7 +11,7 @@ import { TargetsView } from './views/Targets.js';
 import DialManagementView from './views/DialManagement.vue';
 import CalendarView from './views/Calendar.vue';
 import { StressView } from './views/Stress.js';
-import { ReportsView } from './views/Reports.js';
+import ReportsView from './views/Reports.vue';
 import { MonitorView } from './views/Monitor.js';
 
 import ChatView from './views/Chat.vue';
