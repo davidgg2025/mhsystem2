@@ -2276,20 +2276,26 @@ select.input {
 
 /* 响应式：中屏收成「对话 + 右侧栏」，小屏对话优先单列 */
 @media (max-width: 1559px) {
+  .chat-layout {
+    height: calc(100vh - 256px); min-height: 560px; align-items: stretch;
+    grid-template-rows: minmax(0, 1fr);
+  }
   .chat-layout.has-sessions.has-metrics {
     grid-template-columns: minmax(0, 1fr) 286px;
     grid-template-areas: "main sessions" "main metrics";
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1.6fr);
   }
   .chat-layout.has-sessions:not(.has-metrics) { grid-template-columns: minmax(0, 1fr) 286px; grid-template-areas: "main sessions"; }
   .chat-layout.has-metrics:not(.has-sessions) { grid-template-columns: minmax(0, 1fr) 286px; grid-template-areas: "main metrics"; }
-  .chat-layout.has-sessions .chat-sessions { height: auto; min-height: 0; max-height: 236px; }
-  .chat-layout.has-metrics .chat-metrics { height: auto; min-height: 0; max-height: 420px; }
+  .chat-layout .chat-main,
+  .chat-layout.has-sessions .chat-sessions,
+  .chat-layout.has-metrics .chat-metrics { height: auto; min-height: 0; max-height: none; }
 }
 @media (max-width: 1199px) {
   .chat-layout,
   .chat-layout.has-sessions,
   .chat-layout.has-metrics,
-  .chat-layout.has-sessions.has-metrics { grid-template-columns: minmax(0, 1fr); }
+  .chat-layout.has-sessions.has-metrics { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; grid-template-rows: none; }
   .chat-layout { grid-template-areas: "main"; }
   .chat-layout.has-sessions { grid-template-areas: "main" "sessions"; }
   .chat-layout.has-metrics { grid-template-areas: "main" "metrics"; }
