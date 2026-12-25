@@ -48,6 +48,10 @@ def render_brief_text(data: dict) -> str:
         headroom_text += "（仅空载样本，仅供参考）"
     lines = [
         f"日期：{date_str}",
+    ]
+    if data.get("window_label"):
+        lines.append(f"统计窗口：{data.get('window_label')}")
+    lines += [
         f"可用性：{pct}（有效样本 {sla.get('counted_samples') if sla.get('counted_samples') is not None else '—'} 条）",
         f"异常：新增 {incidents.get('total') if incidents.get('total') is not None else '—'}，待处理 {incidents.get('open') if incidents.get('open') is not None else '—'}，MTTR {mttr_text}",
         f"容量余量：{headroom_text}",
@@ -68,6 +72,8 @@ def render_operations_csv(data: dict) -> str:
     writer.writerow(["模型运营组件 运营" + title])
     writer.writerow(["生成时间", data.get("generated_at") or now_iso()])
     writer.writerow(["统计天数", data.get("days")])
+    if data.get("window_label"):
+        writer.writerow(["统计窗口", data.get("window_label")])
     scope = data.get("scope") or {}
     writer.writerow(["范围", "全部目标" if scope.get("all_targets") else ("目标 " + str(scope.get("target_id") or ""))])
     sla = data.get("sla") or {}
@@ -150,7 +156,7 @@ def render_operations_html(data: dict) -> str:
   .muted{{color:#94a3b8}} .foot{{margin-top:32px;font-size:12px;color:#94a3b8;border-top:1px solid #e2e8f0;padding-top:12px}}
 </style></head><body><div class="wrap">
 <h1>模型运营组件 运营{title}</h1>
-<div class="meta">统计范围：{html.escape(scope_text)} · 近 {days} 天 · 生成于 {html.escape(str(data.get('generated_at') or now_iso()))}</div>
+<div class="meta">统计范围：{html.escape(scope_text)} · 近 {days} 天{(' · 统计窗口：' + html.escape(str(data.get('window_label')))) if data.get('window_label') else ''} · 生成于 {html.escape(str(data.get('generated_at') or now_iso()))}</div>
 
 <h2>关键指标</h2>
 <div class="kpis">
