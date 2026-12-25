@@ -37,6 +37,12 @@ class Database:
             await self._conn.close()
             self._conn = None
 
+    async def reconnect(self, path: Path | str) -> None:
+        """关闭当前连接并切换到新的数据库文件（运行模式切换时使用）。"""
+        await self.close()
+        self.path = Path(path)
+        await self.connect()
+
     @asynccontextmanager
     async def _acquire(self):
         task = asyncio.current_task()
@@ -86,8 +92,16 @@ class Database:
     async def transaction(self):
         async with self._acquire():
             conn = self._ensure()
+            if self._tx_depth > 0:
+                # 同任务内嵌套事务：复用外层事务，避免 SQLite 报 "cannot start a transaction within a transaction"
+                self._tx_depth += 1
+                try:
+                    yield
+                finally:
+                    self._tx_depth -= 1
+                return
             await conn.execute("BEGIN IMMEDIATE")
-            self._tx_depth += 1
+            self._tx_depth = 1
             try:
                 yield
                 await conn.commit()
@@ -95,4 +109,4 @@ class Database:
                 await conn.rollback()
                 raise
             finally:
-                self._tx_depth -= 1
+                self._tx_depth = 0

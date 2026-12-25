@@ -104,6 +104,7 @@ const currentGroup = computed(() => {
   const g = navGroupDefs.find((x) => x.keys.includes(route.name));
   return g ? g.title : navGroupDefs[0].title;
 });
+const isDemo = computed(() => !!(health.value && health.value.mode === 'demo'));
 const themeTitle = computed(() => {
   const cur = THEME_LABELS[store.theme] || '跟随系统';
   const next = ({ system: '浅色', light: '深色', dark: '跟随系统' } as Record<string, string>)[store.theme] || '浅色';
@@ -489,6 +490,7 @@ function skipToContent() {
           <span>{{ healthy ? '本机服务运行中' : '服务连接异常' }}</span>
         </div>
         <div class="sidebar-meta">
+          <div v-if="isDemo" class="sidebar-demo">演示模式 · 预置数据</div>
           <div class="mono">{{ clock }}</div>
           <div>仅监听 127.0.0.1 · 离线运行</div>
           <div>版本 {{ health ? health.version : '—' }} · 数据本地保存</div>
@@ -511,6 +513,13 @@ function skipToContent() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
             <span class="grow">搜索页面、目标、记录…</span>
             <span class="kbd">Ctrl K</span>
+          </div>
+          <div v-if="isDemo" class="topbar-chip demo interactive" role="button" tabindex="0"
+               title="当前为演示模式：展示预置演示数据，与生产数据隔离；点击前往系统设置"
+               aria-label="演示模式，点击前往系统设置切换"
+               @click="go('settings')" @keydown.enter="go('settings')" @keydown.space.prevent="go('settings')">
+            <span class="pulse-dot"></span>
+            <span>演示模式</span>
           </div>
           <div v-if="!healthy" class="topbar-chip offline" title="无法连接本机平台服务，请确认平台进程仍在运行">
             <span class="pulse-dot"></span>
@@ -550,3 +559,15 @@ function skipToContent() {
     <ToastStack />
   </div>
 </template>
+
+<style scoped>
+.topbar-chip.demo {
+  background: var(--st-warn-bg);
+  color: var(--st-warn);
+  border-color: transparent;
+  cursor: pointer;
+}
+.topbar-chip.demo:hover { border-color: var(--st-warn-line); }
+.topbar-chip.demo .pulse-dot { background: var(--st-warn); }
+.sidebar-demo { color: var(--st-warn); font-weight: 600; }
+</style>

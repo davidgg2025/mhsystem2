@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .api.routes import router
 from .api.routes_ops import router as ops_router
-from .core.config import APP_ID, APP_NAME, AppConfig, load_config
+from .core.config import APP_ID, APP_NAME, MODE_DEMO, AppConfig, load_config, mode_label
 from .core.errors import AppError
 from .core.logging import redact_text, setup_logging
 from .core.security import install_local_guard, make_local_token
@@ -28,6 +28,8 @@ from .repositories.stress import StressRepository
 from .repositories.target_changes import TargetChangeRepository
 from .services.audit import AuditService
 from .services.daily_brief import maybe_generate_daily_brief
+from .services.demo_data import demo_has_data, seed_demo_data
+from .services.mode_service import ModeService
 
 # Vite 构建产物位于 /assets/，文件名带内容哈希，可长期缓存；入口 index.html 保持 no-store，
 # 因此更新后自然引用新哈希文件，不会留旧模块。
@@ -184,6 +186,15 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
             monitor=monitor,
             schedule=schedule,
         )
+        mode_service = ModeService(
+            cfg=cfg,
+            db=db,
+            settings=settings,
+            monitor=monitor,
+            schedule=schedule,
+            maintenance=maintenance,
+            audit=audit,
+        )
 
         app.state.cfg = cfg
         app.state.db = db
@@ -219,6 +230,15 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
         app.state.chat = chat
         app.state.templates = templates
         app.state.maintenance = maintenance
+        app.state.mode_service = mode_service
+
+        if cfg.mode == MODE_DEMO:
+            try:
+                if not await demo_has_data(db):
+                    await seed_demo_data(db, settings, cfg)
+                    log.info("演示模式：已写入预置演示数据")
+            except Exception as exc:
+                log.warning("演示数据初始化失败：%s", exc)
 
         interrupted = await dials_repo.mark_running_interrupted()
         interrupted += await stress_repo.mark_running_interrupted()
@@ -310,10 +330,11 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
         cleanup_task = asyncio.create_task(_auto_cleanup_loop())
         schema_version = await asyncio.to_thread(current_schema_version, cfg.db_path)
         log.info(
-            "平台已启动：http://%s:%s（版本 %s，实例 %s，schema v%s，中断任务复位 %s）",
+            "平台已启动：http://%s:%s（版本 %s，模式 %s，实例 %s，schema v%s，中断任务复位 %s）",
             cfg.host,
             cfg.port,
             cfg.version,
+            mode_label(cfg.mode),
             cfg.instance_id[:8],
             schema_version,
             interrupted,

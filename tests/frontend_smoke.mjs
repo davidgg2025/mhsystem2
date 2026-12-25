@@ -306,13 +306,38 @@ function apiFixture(method, pathname, url, body) {
   if (p === '/api/system/time') {
     return { now: iso(), time_slot: '工作时段', next_switch_in_sec: 3600, next_switch_label: '非工作时段' };
   }
-  if (p === '/api/health') return { app: 'mhsystem', version: '0.1.0', instance_id: 'smoke', host: '127.0.0.1', port: 8765 };
+  if (p === '/api/health') return { app: 'mhsystem', version: '0.1.0', instance_id: 'smoke', host: '127.0.0.1', port: 8765, mode: 'prod' };
+  if (p === '/api/mode') {
+    const base = {
+      mode: 'prod', mode_label: '生产模式', base_data_dir: '/tmp/data', data_dir: '/tmp/data',
+      demo_data_dir: '/tmp/data/demo', demo_seeded: false,
+    };
+    if (method === 'POST') {
+      const target = body && body.mode === 'demo' ? 'demo' : 'prod';
+      return {
+        ...base,
+        mode: target,
+        mode_label: target === 'demo' ? '演示模式' : '生产模式',
+        data_dir: target === 'demo' ? '/tmp/data/demo' : '/tmp/data',
+        demo_seeded: target === 'demo',
+        switched: true,
+      };
+    }
+    return base;
+  }
+  if (method === 'POST' && p === '/api/mode/demo/reset') {
+    return {
+      mode: 'demo', mode_label: '演示模式', base_data_dir: '/tmp/data', data_dir: '/tmp/data/demo',
+      demo_data_dir: '/tmp/data/demo', demo_seeded: true, reset: true,
+    };
+  }
   if (p === '/api/running') {
     return { stress: { stress: [] }, plans: { running: [] }, monitor: { running_targets: [] }, periodic: { running: [] } };
   }
   if (p === '/api/system/info') {
     return {
       version: '0.1.0', host: '127.0.0.1', port: 8765, data_dir: '/tmp/data', schema_version: 3,
+      mode: 'prod', base_data_dir: '/tmp/data', demo_seeded: false,
       data_usage_bytes: 1024, uptime_sec: 120, monitor_running: [], plans_count: 0, running_plans: 0,
       instance_id: 'smoke', disk_usage: { db_bytes: 512, images_bytes: 0, reports_bytes: 0, backups_bytes: 0 },
     };

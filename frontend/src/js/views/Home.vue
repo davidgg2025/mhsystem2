@@ -126,14 +126,22 @@ async function load() {
 
 onMounted(load);
 
+// 监测未在后台运行时，有最新采样（如演示数据）也视为已监测过，避免统计归零
+function hasLatestSample(m: any): boolean {
+  return !!(m && m.latest_sample && m.latest_sample.ts);
+}
+
 const overview = computed(() => {
   const d = data.value;
   const targets = d.targets;
   const probed = targets.filter((t: any) => t.capabilities && t.capabilities.probed_at).length;
   const abnormal = targets.filter((t: any) => t.latest_dial && ['failed', 'partial'].includes(t.latest_dial.status)).length;
-  const monitored = d.monitor.filter((m: any) => m.monitoring).length;
-  const healthy = d.monitor.filter((m: any) => m.monitoring && ['healthy', 'ok'].includes(m.status)).length;
-  const degraded = d.monitor.filter((m: any) => m.monitoring && MONITOR_FILTER.includes(String(m.status || ''))).length;
+  const monitoringCount = d.monitor.filter((m: any) => m.monitoring).length;
+  const sampledCount = d.monitor.filter((m: any) => hasLatestSample(m)).length;
+  const covered = d.monitor.filter((m: any) => m.monitoring || hasLatestSample(m));
+  const monitored = covered.length;
+  const healthy = covered.filter((m: any) => ['healthy', 'ok'].includes(m.status)).length;
+  const degraded = covered.filter((m: any) => MONITOR_FILTER.includes(String(m.status || ''))).length;
   const monitorRunning = !!(d.monitorStatus && d.monitorStatus.running);
   const stressRunning = d.stressTasks.filter((t: any) => t.status === 'running').length;
   return {
@@ -141,6 +149,8 @@ const overview = computed(() => {
     probed,
     abnormal,
     monitored,
+    monitoringCount,
+    sampledCount,
     healthy,
     degraded,
     monitorRunning,
@@ -162,7 +172,7 @@ const alertHash = computed(() => {
 });
 
 const monitorAttention = computed(() => data.value.monitor.filter(
-  (m: any) => m.monitoring && MONITOR_FILTER.includes(String(m.status || ''))
+  (m: any) => (m.monitoring || hasLatestSample(m)) && MONITOR_FILTER.includes(String(m.status || ''))
 ));
 
 const todoStats = computed(() => {
@@ -172,7 +182,11 @@ const todoStats = computed(() => {
   const report = data.value.lastOpsReport;
   return [
     { key: 'alerts', label: '待处置告警', value: loading.value ? '—' : o.openIncidents, hint: '点击前往模块告警页', tone: o.openIncidents > 0 ? 'is-bad' : '', hash: alertHash.value },
-    { key: 'monitor', label: '监测待关注', value: loading.value ? '—' : o.degraded, hint: o.monitored ? `监测中 ${o.monitored} 个目标` : '尚未开始监测', tone: o.degraded > 0 ? 'is-warn' : '', hash: '#/monitor' },
+    { key: 'monitor', label: '监测待关注', value: loading.value ? '—' : o.degraded,
+      hint: o.monitoringCount
+        ? `监测中 ${o.monitoringCount} 个目标` + (o.sampledCount ? ` · 已有 ${o.sampledCount} 个目标采样` : '')
+        : (o.sampledCount ? `已有 ${o.sampledCount} 个目标采样` : '尚未开始监测'),
+      tone: o.degraded > 0 ? 'is-warn' : '', hash: '#/monitor' },
     { key: 'dial', label: '最近失败拨测', value: loading.value ? '—' : failedCount, hint: errCount ? `拨测告警 ${errCount} 条待处置` : (o.dialsTotal ? `累计 ${o.dialsTotal} 条记录` : '暂无拨测记录'), tone: failedCount > 0 ? 'is-warn' : '', hash: '#/history' },
     { key: 'running', label: '运行中', value: loading.value ? '—' : o.runningTotal, hint: `监测 ${o.monitorRunning ? '运行中' : '已停止'} · 压测 ${o.stressRunning} 个`, tone: '', hash: '#/monitor' },
     { key: 'report', label: '最近运营报告', value: loading.value ? '—' : (report ? '已有' : '暂无'), hint: report ? report.name : '可在运营报告页生成简报', tone: '', hash: '#/operations' },
@@ -246,6 +260,11 @@ const monitorSub = computed(() => {
   return `健康 ${o.healthy} · 待关注 ${o.degraded} · 未监测 ${Math.max(0, o.targets - o.monitored)}`;
 });
 
+const monitorKpiLabel = computed(() => {
+  const o = overview.value;
+  return (!loading.value && !o.monitoringCount && o.sampledCount) ? '已采样目标' : '监测中';
+});
+
 const incidentSub = computed(() => {
   const o = overview.value;
   return `开放监测事件 ${o.openEvents} 条`;
@@ -264,7 +283,7 @@ const moduleMeta = computed(() => ({
   },
   monitor: {
     stat: overview.value.monitored,
-    unit: '个目标监测中',
+    unit: overview.value.monitoringCount ? '个目标监测中' : '个目标已有采样',
     hint: monitorSub.value,
   },
 }));
@@ -317,7 +336,7 @@ function go(hash?: string) {
           :tone="overview.abnormal > 0 ? 'warn' : ''" />
       </a>
       <a class="home-kpi-link" href="#/monitor" title="前往监测总览">
-        <Kpi label="监测中" :value="loading ? null : overview.monitored" unit="个"
+        <Kpi :label="monitorKpiLabel" :value="loading ? null : overview.monitored" unit="个"
           :sub="monitorSub" :tone="overview.degraded > 0 ? 'warn' : (overview.monitored ? 'ok' : '')" />
       </a>
       <a class="home-kpi-link" :href="alertHash" title="前往告警处置">

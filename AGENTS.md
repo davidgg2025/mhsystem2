@@ -46,7 +46,8 @@
 
 ## 高频口径速查（完整版见 `docs/CONTRACTS.md`）
 
-- 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`instance_id`、`host`、`port`。
+- 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`mode`、`instance_id`、`host`、`port`。
+- 运行模式：`GET/POST /api/mode`、`POST /api/mode/demo/reset`；模式存于基础数据目录 `mode.json`，演示模式使用独立 `<base>/demo/` 数据作用域并自动写入预置演示数据（计划暂停、监测不自动启动）；切换前需无运行中压测/拨测/监测/计划（409 `MODE_BUSY`）。
 - 目标：`api_key` 只写不读（返回 `has_api_key`/`api_key_masked`）；`extra_headers` 脱敏；`gpu_count_confirmed` 由显式 `gpu_count` 置真；`provider` 取 `auto|vllm|sglang|ollama|openai|deepseek|custom`，存于 `capabilities.provider`（用户选择）与 `capabilities.provider_effective`（探测生效），`GET /api/providers` 返回预设目录。
 - 拨测/压测分位数：nearest-rank（`services/metrics.py`）；实际命中率优先响应口径 `Σcached/Σprompt`，否则 Prometheus 口径并标 `actual_hit_rate_source`；缺失指标返回 `null`，不冒充 0。
 - 拨测与计划：策略不含模型目标；`/api/plans/*` 支持 `interval|daily|weekly|once`、维护窗口、重试、优先级、`cancel` 三种模式；同目标最多一个启用计划。

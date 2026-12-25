@@ -1000,6 +1000,12 @@ class MonitorManager:
             state = await self._ensure_state(target)
             return await self._sample(target, state)
 
+    def reset_runtime(self) -> None:
+        """清空内存监测态（切换数据作用域时调用，避免把上一作用域的目标状态带到新数据）。"""
+        self._state.clear()
+        self._last_rollup.clear()
+        self._started_at = None
+
     async def shutdown(self) -> None:
         tasks = list(self._loops.values())
         self._loops.clear()

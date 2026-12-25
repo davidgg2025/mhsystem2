@@ -61,7 +61,8 @@
 
 ## 接口与数据口径约定
 
-- 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`instance_id`、`host`、`port`，用于单实例检测。
+- 健康检查：`GET /api/health` 返回 `app="mhsystem"`、`version`、`mode`、`instance_id`、`host`、`port`，用于单实例检测。
+- 运行模式：`GET /api/mode` 返回 `mode`（`prod|demo`）、`mode_label`、`base_data_dir`、`data_dir`、`demo_data_dir`、`demo_seeded`；`POST /api/mode`（`{mode}`）切换模式，`POST /api/mode/demo/reset` 重置演示数据。模式标记保存在基础数据目录的 `mode.json`；生产模式使用基础数据目录，演示模式使用独立的 `<base>/demo/` 作用域（数据库、备份、报告、图片与日志隔离，首次进入自动写入预置演示数据），切回生产不会修改演示数据。切换/重置前检查运行中的压测、拨测、监测与计划，存在运行中任务时返回 409 `MODE_BUSY`；非法模式返回 400 `INVALID_MODE`，非演示模式重置返回 400 `MODE_NOT_DEMO`。演示数据覆盖目标、策略/计划/运行、拨测记录、压测任务与报告、监测样本/事件、异常闭环（含拨测 SLO 来源）、体验会话、审计与运营周报；演示计划默认暂停、监测不自动启动，离线环境不会主动发起真实请求。
 - 目标（target）配置字段含：`provider`（`auto|vllm|sglang|ollama|openai|deepseek|custom`，持久化于 `capabilities.provider`，探测后写入 `provider_effective`/`provider_label`/`engine_version`）、`base_url`、`model`、`api_key`（只写不读，返回 `has_api_key`/`api_key_masked`）、`extra_headers`（敏感头名脱敏）、`gpu_count`/`gpu_count_confirmed`、`gpu_model`、`vram_per_gpu_gb`、`tensor_parallel`、`quantization`、`max_model_len`/`max_model_len_source`、`metrics_url`/`metrics_enabled`、`tls_verify`/`ca_cert_path`、`vision_supported`、`slo`、`capabilities`。
 - 接入类型与降级：`GET /api/providers` 返回预设目录（含示例地址/模型与能力摘要）；`provider=auto` 按 Base URL、`/version` 与 `/metrics` 文本推断，高置信线索优先于用户历史生效值。客户端仅对声明支持的引擎发送 `ignore_eos` / `stream_options`，严格服务端返回 400 且提示未知参数时剥离后重试一次；`usage.cached_tokens` 兼容 `prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens` 与顶层 `cached_tokens`；无 `/health` 的接入类型以 `/v1/models` 作为存活探测，`/health` 失败但 `/v1/models` 与对话探测成功时只记 warning 不计 error；`metrics_enabled=false` 或接入类型不支持 `/metrics` 时不发起探测，`/tokenize`、`/version` 不支持时跳过并降级。
 - 导入导出：`format_version=1`；导出默认 `api_key="<REDACTED>"`、敏感请求头掩码；覆盖导入时占位符/掩码值保留已有密钥与请求头；整批导入在单事务内完成，任一校验失败整体取消。
@@ -257,3 +258,11 @@ curl -s http://127.0.0.1:8765/api/health
 - **参数校验**：拨测与体验对话的数值参数非法值返回结构化 400（`INVALID_MAX_TOKENS`/`INVALID_TEMPERATURE`/`INVALID_CONCURRENCY`/`INVALID_BLOCK_SIZE`/`INVALID_WARMUP`/`INVALID_INPUT_TOKENS`/`INVALID_HIT_RATE`），0 不再被当作未提供；体验对话先校验图片再创建会话；图片扩展名与内容不一致时拒绝上传。
 - **前端架构与口径**：壳/UI 组件已迁移为 SFC + TS（保留 `ui.js`/`components.js`/`components-result.js`/`shell.js` 导出兼容壳），移除 `compat.ts` 与 Vue 运行时编译 alias；时间显示/写入统一本地 naive 口径（`utils.ts` 的 `localIso`/`localDateTime`/`fmtLocalTime`）；新增 `composables.ts`（请求序号、防抖清理）并清理视图定时器与请求竞态；运营页/监测/拨测策略显式错误态；可点击元素补键盘可达；`styles.css` 清理已确认无引用的旧规则。
 - **产品文档**：`docs/product/*` 已同步为 Vite + TypeScript + Vue SFC + Naive UI + ECharts 按需现状与 P0-8/P0-9 未实施标注。
+
+## 0.4.0 运行模式（演示 / 生产）
+
+- **模式与数据作用域**：`AppConfig` 新增 `mode`/`base_data_dir`；模式文件为 `<base_data_dir>/mode.json`（缺失或损坏回落生产模式）。生产模式使用基础数据目录；演示模式使用 `<base_data_dir>/demo/`，数据库/备份/报告/图片/证书与生产隔离；启动时按模式文件自动进入对应作用域，演示库为空时自动写入预置演示数据。
+- **切换与重置**：`ModeService` 串行执行切换/重置；先检查 `running_blockers()` 与 `_db_running_blockers()`（压测/拨测/监测/计划），有运行中任务返回 409 `MODE_BUSY`；随后停止监测与调度、关闭并按新模式路径重连数据库（`Database.reconnect`）、执行顺序迁移、按需写入演示数据、刷新监测配置并重启调度/监测。重置演示数据仅清理演示作用域业务文件（`app.db*`、`backups`/`reports`/`images`/`certs`，保留日志目录）后重建；`Database.transaction()` 支持同任务嵌套复用外层事务。
+- **演示数据**（`services/demo_data.py`）：3 个演示目标（vLLM/SGLang/Ollama，均指向本地地址并标注演示用途）、2 个拨测策略、2 个暂停的拨测计划与运行记录、41 条拨测记录（24h/7d 趋势、失败/部分成功样本）、3 个压测任务（含汇总/时间序列/服务端指标/诊断/推荐及自包含报告）、3 天监测样本（15 分钟粒度，覆盖健康/亚健康/离线与阈值事件）、7 条异常（open/acknowledged/resolved，覆盖监测与拨测 SLO 两个来源及事件流）、2 个体验会话、审计与目标变更、运营周报 HTML。演示设置配置 3 个监测目标但 `monitor_auto_start=false`，计划均为暂停状态，离线环境不会主动发起真实请求。
+- **异常来源字段**：异常序列化统一附带 `source`（`kind="slo"` → `dial`，其余 → `monitor`），修复首页/告警页按来源区分拨测与监测异常；`/api/incidents?source=` 过滤语义不变。
+- **前端**：系统设置首屏新增“运行模式”分区（当前模式、两模式说明、演示数据目录、切换/重置演示数据，二次确认后刷新页面）；顶部栏与侧栏底部在演示模式下显示“演示模式”标识（点击前往系统设置）；首页监测统计把“正在监测”和“有历史采样”统一计入覆盖目标并区分文案；监测卡片在未运行但有采样时显示“未监测”而非“未采样”。

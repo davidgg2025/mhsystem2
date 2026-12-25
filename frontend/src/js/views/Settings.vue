@@ -9,6 +9,7 @@ import { fmtBytes, fmtDateTime, fmtDuration, slotBadgeClass, errorText, metricHe
 
 // 设置页分区导航：页面较长（8 组设置），左侧吸顶目录直达对应分区
 const SETTING_SECTIONS = [
+  { id: 'set-mode', label: '运行模式' },
   { id: 'set-work', label: '工作时间' },
   { id: 'set-limits', label: '通用限制' },
   { id: 'set-notify', label: '告警通知' },
@@ -63,6 +64,8 @@ const AUDIT_ACTIONS: Record<string, string> = {
   'notify_channels.save': '保存告警渠道',
   'notify_escalation.save': '保存告警升级',
   'usage.feedback': '提交使用反馈',
+  'mode.switch': '切换运行模式',
+  'mode.reset_demo': '重置演示数据',
 };
 
 const AUDIT_OBJECTS: Record<string, string> = {
@@ -74,6 +77,7 @@ const AUDIT_OBJECTS: Record<string, string> = {
   incident: '异常',
   notify_channel: '告警渠道',
   usage: '使用分析',
+  mode: '运行模式',
 };
 
 const CHANNEL_GUIDE: Record<string, { title: string; text: string }> = {
@@ -120,6 +124,11 @@ const restoreFile = ref<File | null>(null);
 const restoreInput = ref<HTMLInputElement | null>(null);
 const pendingRestore = ref(false);
 const pendingCleanup = ref(false);
+const modeInfo = ref<any>(null);
+const switchingMode = ref<'' | 'prod' | 'demo'>('');
+const pendingMode = ref<'' | 'prod' | 'demo'>('');
+const resettingDemo = ref(false);
+const pendingResetDemo = ref(false);
 const cleanupForm = reactive<any>({ days: 30, scopes: ['dials', 'stress', 'plan_runs', 'chat', 'reports', 'monitor', 'monitor_events'] });
 // 系统设置只保留平台共性配置：工作时段、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息
 const form = reactive<any>({
@@ -134,13 +143,15 @@ async function load() {
   loading.value = true;
   loadError.value = '';
   try {
-    const [s, sys, bk, tm, logs]: any[] = await Promise.all([
+    const [s, sys, bk, tm, logs, md]: any[] = await Promise.all([
       api.get('/api/settings'),
       api.get('/api/system/info'),
       api.get('/api/system/backups'),
       api.get('/api/system/time'),
       api.get('/api/audit?limit=10').catch(() => null),
+      api.get('/api/mode').catch(() => null),
     ]);
+    modeInfo.value = md;
     info.value = sys;
     usage.value = sys.disk_usage || null;
     backups.value = bk.items || [];
@@ -167,6 +178,79 @@ function toggleWorkday(v: number) {
   if (idx >= 0) form.workdays.splice(idx, 1);
   else form.workdays.push(v);
   form.workdays.sort();
+}
+
+// ---------------- 运行模式（生产 / 演示） ----------------
+const modeLoaded = computed(() => !!(modeInfo.value || (info.value && info.value.mode)));
+const modeCurrent = computed<'prod' | 'demo'>(() => {
+  const m = (modeInfo.value && modeInfo.value.mode) || (info.value && info.value.mode);
+  return m === 'demo' ? 'demo' : 'prod';
+});
+const modeLabel = computed(() => (modeCurrent.value === 'demo' ? '演示模式' : '生产模式'));
+const prodDataDir = computed(() => {
+  const m = modeInfo.value || {};
+  return m.base_data_dir || (info.value && (info.value.base_data_dir || info.value.data_dir)) || '';
+});
+const demoDataDir = computed(() => (modeInfo.value && modeInfo.value.demo_data_dir) || '');
+const demoSeeded = computed(() => !!(modeInfo.value ? modeInfo.value.demo_seeded : (info.value && info.value.demo_seeded)));
+
+function askSwitchMode(target: 'prod' | 'demo') {
+  if (!modeLoaded.value || switchingMode.value || target === modeCurrent.value) return;
+  pendingMode.value = target;
+}
+
+const modeConfirm = computed(() => {
+  if (pendingMode.value === 'demo') {
+    return {
+      title: '切换到演示模式',
+      message: '切换后将使用与生产隔离的预置演示数据（模型目标、拨测、压测、监测、告警、报告等，首次进入自动生成，不会主动发起真实请求）。\n生产模式下的日常运营数据不会被修改；页面会自动刷新并加载演示数据。确认切换？',
+      confirmText: '切换到演示模式',
+      danger: false,
+    };
+  }
+  return {
+    title: '切换到生产模式',
+    message: '切换后将使用日常运营数据，页面会自动刷新。\n演示数据保留在独立目录中，不会被删除。确认切换？',
+    confirmText: '切换到生产模式',
+    danger: false,
+  };
+});
+
+async function confirmSwitchMode() {
+  const target = pendingMode.value;
+  if (!target || switchingMode.value) return;
+  switchingMode.value = target;
+  try {
+    await api.post('/api/mode', { mode: target });
+    pendingMode.value = '';
+    toast(target === 'demo' ? '已切换到演示模式，页面即将刷新' : '已切换到生产模式，页面即将刷新');
+    setTimeout(() => window.location.reload(), 300);
+  } catch (e) {
+    toast(errorText(e), 'error', 6000);
+    pendingMode.value = '';
+    switchingMode.value = '';
+  }
+}
+
+function askResetDemo() {
+  if (resettingDemo.value || switchingMode.value) return;
+  pendingResetDemo.value = true;
+}
+
+async function confirmResetDemo() {
+  if (resettingDemo.value) return;
+  resettingDemo.value = true;
+  try {
+    await api.post('/api/mode/demo/reset');
+    pendingResetDemo.value = false;
+    toast('演示数据已重置为初始预置数据，页面即将刷新');
+    setTimeout(() => window.location.reload(), 300);
+  } catch (e) {
+    toast(errorText(e), 'error', 6000);
+    pendingResetDemo.value = false;
+  } finally {
+    resettingDemo.value = false;
+  }
 }
 
 async function save() {
@@ -545,6 +629,35 @@ onUnmounted(() => {
         </aside>
       <div class="settings-body">
 
+      <SectionHead id="set-mode" title="运行模式" desc="生产模式使用日常运营数据；演示模式使用与生产隔离的预置演示数据，首次进入自动生成，不会主动发起真实请求" />
+      <div class="card card-pad mb16">
+        <div class="flex between flex-wrap" style="gap:12px;align-items:center">
+          <div class="flex flex-wrap" style="gap:8px;align-items:center">
+            <span class="small muted">当前模式</span>
+            <StBadge :status="modeCurrent === 'demo' ? 'warn' : 'ok'" :label="modeLabel" />
+            <span v-if="modeCurrent === 'demo'" class="small muted">预置演示数据 · 与生产数据隔离</span>
+            <span v-else-if="demoSeeded" class="small muted">演示数据已生成（独立目录）</span>
+          </div>
+          <div class="flex flex-wrap" style="gap:8px;align-items:center">
+            <n-button size="small" :type="modeCurrent === 'prod' ? 'primary' : 'default'"
+              :disabled="modeCurrent === 'prod' || !!switchingMode || !modeLoaded"
+              :loading="switchingMode === 'prod'" @click="askSwitchMode('prod')" aria-label="切换到生产模式">生产模式</n-button>
+            <n-button size="small" :type="modeCurrent === 'demo' ? 'primary' : 'default'"
+              :disabled="modeCurrent === 'demo' || !!switchingMode || !modeLoaded"
+              :loading="switchingMode === 'demo'" @click="askSwitchMode('demo')" aria-label="切换到演示模式">演示模式</n-button>
+            <n-button v-if="modeCurrent === 'demo'" size="small" type="error"
+              :disabled="resettingDemo || !!switchingMode" :loading="resettingDemo"
+              @click="askResetDemo" aria-label="重置演示数据">重置演示数据</n-button>
+          </div>
+        </div>
+        <div class="small muted mt12" style="line-height:1.8">
+          <div><b>生产模式</b>：使用日常运营数据（数据目录 <span class="mono">{{ prodDataDir || (info && info.data_dir) || '—' }}</span>）。</div>
+          <div><b>演示模式</b>：使用与生产隔离的预置演示数据（模型目标、拨测、压测、监测、告警、报告等），首次进入自动生成，不会主动发起真实请求；演示数据目录 <span class="mono">{{ demoDataDir || '—' }}</span>。</div>
+          <div>切换模式后页面将自动刷新并加载对应数据；切换前需先停止运行中的压测、拨测、监测与计划任务。</div>
+          <div v-if="!modeLoaded">运行模式信息暂不可用，当前按生产模式展示；可点击「重新加载」重试。</div>
+        </div>
+      </div>
+
       <SectionHead id="set-work" title="工作时间与日历" desc="平台统一的工作时段与工作日判定：节假日 → 特殊工作日/调休 → 工作日+工作时段 → 非工作时段" />
       <div class="card card-pad mb16">
         <div class="form-grid g2">
@@ -803,6 +916,26 @@ onUnmounted(() => {
       :loading="restoring"
       @confirm="confirmRestore"
       @cancel="pendingRestore = false"
+    />
+    <ConfirmDialog
+      v-if="pendingMode"
+      :title="modeConfirm.title"
+      :message="modeConfirm.message"
+      :confirm-text="modeConfirm.confirmText"
+      :danger="modeConfirm.danger"
+      :loading="!!switchingMode"
+      @confirm="confirmSwitchMode"
+      @cancel="pendingMode = ''"
+    />
+    <ConfirmDialog
+      v-if="pendingResetDemo"
+      title="重置演示数据"
+      message="将清空并重写演示数据为初始预置内容，演示模式下的所有改动都会被丢弃；仅影响演示数据，不影响生产数据。确认重置？"
+      confirm-text="确认重置"
+      danger
+      :loading="resettingDemo"
+      @confirm="confirmResetDemo"
+      @cancel="pendingResetDemo = false"
     />
     <ConfirmDialog
       v-if="pendingCleanup"

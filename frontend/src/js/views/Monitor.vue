@@ -901,7 +901,7 @@ const selectedKpis = computed<any[]>(() => {
             </div>
             <div class="flex flex-wrap" style="gap:5px;justify-content:flex-end">
               <StBadge :status="badgeStatus(c.status)" :label="badgeLabel(c.status, c.badge.label)" />
-              <StBadge v-if="!c.monitoring" status="unknown" label="未采样" />
+              <StBadge v-if="!c.monitoring" status="unknown" :label="c.lastSampleAt ? '未监测' : '未采样'" />
             </div>
           </div>
 

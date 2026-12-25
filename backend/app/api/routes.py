@@ -91,11 +91,37 @@ async def health(request: Request):
         "status": "ok",
         "app": APP_ID,
         "version": st.cfg.version,
+        "mode": st.cfg.mode,
         "instance_id": st.cfg.instance_id,
         "time": now_iso(),
         "host": st.cfg.host,
         "port": st.cfg.port,
     }
+
+
+@router.get("/mode")
+async def get_mode(request: Request):
+    return await _st(request).mode_service.info()
+
+
+@router.post("/mode")
+async def set_mode(request: Request, payload: dict = Body(...)):
+    st = _st(request)
+    next_mode = str((payload or {}).get("mode") or "").strip().lower()
+    reset = bool((payload or {}).get("reset"))
+    result = await st.mode_service.switch(next_mode, reset_demo=reset)
+    if result.get("schedule_start"):
+        st.schedule_start = result["schedule_start"]
+    return result
+
+
+@router.post("/mode/demo/reset")
+async def reset_demo_mode(request: Request):
+    st = _st(request)
+    result = await st.mode_service.reset_demo()
+    if result.get("schedule_start"):
+        st.schedule_start = result["schedule_start"]
+    return result
 
 
 @router.get("/system/info")
@@ -106,10 +132,16 @@ async def system_info(request: Request):
     # disk_usage 内部已包含 data_dir 全量统计（total_bytes），不再重复调用 dir_usage_bytes 遍历第二遍
     usage = await st.maintenance.disk_usage()
     schema_version = await asyncio.to_thread(current_schema_version, st.cfg.db_path)
+    mode_info = await st.mode_service.info()
     return {
         "app": APP_ID,
         "version": st.cfg.version,
+        "mode": mode_info["mode"],
+        "mode_label": mode_info["mode_label"],
         "data_dir": str(st.cfg.data_dir),
+        "base_data_dir": mode_info["base_data_dir"],
+        "demo_data_dir": mode_info["demo_data_dir"],
+        "demo_seeded": mode_info["demo_seeded"],
         "host": st.cfg.host,
         "port": st.cfg.port,
         "instance_id": st.cfg.instance_id,

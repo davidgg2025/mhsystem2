@@ -43,6 +43,8 @@ def _decode_incident(row: dict | None) -> dict | None:
         out["occurrence_count"] = int(out.get("occurrence_count") or 1)
     except Exception:
         out["occurrence_count"] = 1
+    # 告警来源：拨测 SLO 看门狗 kind='slo'，其余来自常态监测事件
+    out["source"] = "dial" if out.get("kind") == "slo" else "monitor"
     return out
 
 
