@@ -120,7 +120,7 @@ const restoreFile = ref<File | null>(null);
 const restoreInput = ref<HTMLInputElement | null>(null);
 const pendingRestore = ref(false);
 const pendingCleanup = ref(false);
-const cleanupForm = reactive<any>({ days: 30, scopes: ['dials', 'stress', 'plan_runs', 'chat', 'reports', 'monitor_events'] });
+const cleanupForm = reactive<any>({ days: 30, scopes: ['dials', 'stress', 'plan_runs', 'chat', 'reports', 'monitor', 'monitor_events'] });
 // 系统设置只保留平台共性配置：工作时段、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息
 const form = reactive<any>({
   max_image_size_mb: 10,
@@ -170,6 +170,7 @@ function toggleWorkday(v: number) {
 }
 
 async function save() {
+  if (saving.value) return;
   if (!form.workdays.length) return toast('至少选择一个工作日', 'warn');
   saving.value = true;
   try {
@@ -191,6 +192,7 @@ async function save() {
 }
 
 async function backupNow() {
+  if (backing.value) return;
   backing.value = true;
   try {
     const res: any = await api.post('/api/system/backup');
@@ -207,6 +209,7 @@ async function backupNow() {
 }
 
 async function exportArchive() {
+  if (exporting.value) return;
   exporting.value = true;
   try {
     const name = await api.download('/api/system/export?include_images=true', { fallbackName: 'platform-backup.zip' });
@@ -229,7 +232,7 @@ function triggerRestorePick() {
 }
 
 async function confirmRestore() {
-  if (!restoreFile.value) return;
+  if (!restoreFile.value || restoring.value) return;
   restoring.value = true;
   try {
     const fd = new FormData();
@@ -249,6 +252,7 @@ async function confirmRestore() {
 }
 
 async function confirmCleanup() {
+  if (cleaning.value) return;
   cleaning.value = true;
   try {
     const res: any = await api.post('/api/system/cleanup', { days: Number(cleanupForm.days), scopes: [...cleanupForm.scopes] });
@@ -363,6 +367,7 @@ async function loadNotify() {
 }
 
 async function saveEscalation() {
+  if (savingEscalation.value) return;
   savingEscalation.value = true;
   try {
     const res: any = await api.put('/api/notify/escalation', {
@@ -398,28 +403,49 @@ async function persistChannels(list: any[]): Promise<boolean> {
   }
 }
 
+const channelBusy = ref(false);
+const testingChannelId = ref('');
+
 async function addChannel() {
+  if (channelBusy.value) return;
   const name = String(channelDraft.name || '').trim();
   const url = String(channelDraft.url || '').trim();
   if (!name || !url) return toast('请填写渠道名称与 Webhook 地址', 'warn');
-  const ok = await persistChannels([
-    ...channels.value.map((c: any) => ({ ...c })),
-    { name, type: channelDraft.type, url, enabled: true, events: [] },
-  ]);
-  if (ok) {
-    channelDraft.name = '';
-    channelDraft.url = '';
-    toast('通知渠道已保存');
+  channelBusy.value = true;
+  try {
+    const ok = await persistChannels([
+      ...channels.value.map((c: any) => ({ ...c })),
+      { name, type: channelDraft.type, url, enabled: true, events: [] },
+    ]);
+    if (ok) {
+      channelDraft.name = '';
+      channelDraft.url = '';
+      toast('通知渠道已保存');
+    }
+  } finally {
+    channelBusy.value = false;
   }
 }
 
 async function removeChannel(id: string) {
-  const ok = await persistChannels(channels.value.filter((c: any) => c.id !== id).map((c: any) => ({ ...c })));
-  if (ok) toast('渠道已移除');
+  if (channelBusy.value) return;
+  channelBusy.value = true;
+  try {
+    const ok = await persistChannels(channels.value.filter((c: any) => c.id !== id).map((c: any) => ({ ...c })));
+    if (ok) toast('渠道已移除');
+  } finally {
+    channelBusy.value = false;
+  }
 }
 
 async function toggleChannel(item: any) {
-  await persistChannels(channels.value.map((c: any) => ({ ...c, enabled: c.id === item.id ? !c.enabled : c.enabled })));
+  if (channelBusy.value) return;
+  channelBusy.value = true;
+  try {
+    await persistChannels(channels.value.map((c: any) => ({ ...c, enabled: c.id === item.id ? !c.enabled : c.enabled })));
+  } finally {
+    channelBusy.value = false;
+  }
 }
 
 // 把后端错误翻译成能照着改的建议，而不是甩一个 HTTP 状态码
@@ -434,6 +460,8 @@ function testFailureHint(raw: string): string {
 }
 
 async function testChannel(id: string) {
+  if (testingChannelId.value) return;
+  testingChannelId.value = id;
   const item = channels.value.find((c: any) => c.id === id);
   const name = item ? item.name : id;
   try {
@@ -446,6 +474,8 @@ async function testChannel(id: string) {
   } catch (e) {
     lastTest.value = { name, ok: false, text: errorText(e) };
     toast(errorText(e), 'warn');
+  } finally {
+    testingChannelId.value = '';
   }
 }
 
@@ -575,9 +605,9 @@ onUnmounted(() => {
                 <td class="small mono">{{ c.url }}</td>
                 <td><StBadge :status="c.enabled ? 'ok' : 'idle'" :label="c.enabled ? '启用' : '停用'" /></td>
                 <td class="num nowrap">
-                  <n-button size="small" @click="testChannel(c.id)">测试</n-button>
-                  <n-button size="small" @click="toggleChannel(c)">{{ c.enabled ? '停用' : '启用' }}</n-button>
-                  <n-button size="small" @click="removeChannel(c.id)">删除</n-button>
+                  <n-button size="small" @click="testChannel(c.id)" :loading="testingChannelId === c.id" :disabled="!!testingChannelId">测试</n-button>
+                  <n-button size="small" @click="toggleChannel(c)" :disabled="channelBusy">{{ c.enabled ? '停用' : '启用' }}</n-button>
+                  <n-button size="small" @click="removeChannel(c.id)" :disabled="channelBusy">删除</n-button>
                 </td>
               </tr>
             </tbody>
@@ -588,7 +618,7 @@ onUnmounted(() => {
           <div class="form-row"><label for="notify-type">渠道类型</label><n-select v-model:value="channelDraft.type" :options="CHANNEL_TYPE_OPTIONS" :input-props="{ id: 'notify-type', 'aria-label': '渠道类型' }" /></div>
           <div class="form-row span-2"><label for="notify-url">Webhook 地址（仅支持 http 或 https）</label><n-input class="mono" v-model:value="channelDraft.url" placeholder="填入机器人 Webhook 地址" :input-props="{ id: 'notify-url', 'aria-label': 'Webhook 地址' }" /></div>
           <div class="form-row span-2"><Callout :title="channelGuide.title">{{ channelGuide.text }}</Callout></div>
-          <div class="form-row span-2" style="flex-direction:row;justify-content:flex-end"><n-button type="primary" size="small" @click="addChannel">添加渠道</n-button></div>
+          <div class="form-row span-2" style="flex-direction:row;justify-content:flex-end"><n-button type="primary" size="small" @click="addChannel" :disabled="channelBusy" :loading="channelBusy">添加渠道</n-button></div>
         </div>
         <div v-if="lastTest" class="small" style="margin-top:8px">
           <StBadge :status="lastTest.ok ? 'ok' : 'warn'" :label="lastTest.ok ? '测试成功' : '测试失败'" />

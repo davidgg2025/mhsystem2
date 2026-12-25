@@ -1,10 +1,10 @@
 # 四条核心任务 · 用户故事与原型交互方案
 
-> 版本：v1.1（可直接进入开发）
+> 版本：v1.1（2026-12-25 现状校准；P0-8 未实施）
 > 范围：全平台四条核心上手任务（首次拨测 / 建立基线 / 容量评估 / 处理异常）+ 基线数据链路缺陷（第十一章，独立立项）
-> 代码基线：`frontend/dist/js/views/Onboarding.js`（401 行）、`views/Dashboard.js`（875 行）、`views/Incidents.js`（899 行）、`js/roles.js`、`js/telemetry.js`、`backend/app/services/baseline.py`、`services/recommendations.py`、`services/monitor.py`
+> 原代码基线（2026-12-22 零构建产物路径）：`frontend/dist/js/views/Onboarding.js`（401 行）、`views/Dashboard.js`（875 行）、`views/Incidents.js`（899 行）、`js/roles.js`、`js/telemetry.js`、`backend/app/services/baseline.py`、`services/recommendations.py`、`services/monitor.py`。**现行前端已迁移为 Vite + TypeScript + Vue SFC + Naive UI**：源码在 `frontend/src`（视图 `frontend/src/js/views/*.vue`，工作台为 `Home.vue`，异常处置为 `Incidents.vue`），构建产物 `frontend/dist` 入库；`Onboarding`/`Dashboard`/`roles`/`telemetry` 模块不存在于现行源码。
 > 本文档定位：不重复描述已实现的能力，只定义「还差什么、差在哪、怎么补、怎么验」。
-> 状态：现行（2026-12-22 归档至 docs/product/）。四条路径已上线，新增需求仍按本文的验收格式编写。
+> 状态：设计归档（2026-12-22 归档至 docs/product/；2026-12-25 对齐代码）。**P0-8 四条引导路径整体未实施（已暂缓）**：现行前端无 `#/onboarding` 路由与引导模块；第五~十章作为重新立项时的设计参考，不代表已上线。第十一章 FR-BL-02～07 已落地（`services/baseline.py`、`api/routes_ops.py`）。新增需求仍按本文的验收格式编写。
 
 ---
 
@@ -13,7 +13,7 @@
 | 项 | 内容 |
 |---|---|
 | 版本 | v1.1 |
-| 状态 | 待评审 |
+| 状态 | 设计归档；P0-8（第五~十章）未实施 |
 | 依据 | 现有代码事实（文内均标注文件与实现位置）+ 《P0 迭代路线图》P0-1 / P0-8 / P0-9 |
 | 读者 | 负责实施的 AI 开发、验收方 |
 | 变更记录 | v1.0 首版：四条路径用户故事、原型思路、交互流程、判定规则重构建议<br>v1.1 新增第十一章「基线数据链路缺陷」（5 项缺陷 / 8 条需求）；勘误 B-02 基线门槛（4 小时 → 覆盖 ≥3 天且工作时段样本 ≥30 条）；实施顺序拆为 A/B 双线 |
@@ -24,9 +24,11 @@
 
 这三条是本次方案的核心，也是现有实现里最容易被忽略的问题。如果只做界面不改判定，四条路径会变成"点三下按钮就 100% 完成"的装饰品。
 
+> 现状校准（2026-12-25）：本节及第五~十章中的 `Onboarding.js`、`Dashboard.js`、`Incidents.js`、`roles.js`、`telemetry.js` 均为原设计基线的零构建前端文件，现行前端为 `frontend/src/js/views/*.vue`（工作台 `Home.vue`、异常处置 `Incidents.vue`），且 **P0-8 引导与 P0-9 埋点均未实施（后置）**。文中「现状」描述的是当时的旧实现；改法与验收口径作为 P0-8 重新立项时的设计参考保留。
+
 ### 判断 1：把「完成」和「已读」彻底分离
 
-**现状**：`Onboarding.js` 用 `localStorage` 的 `mh.onboarding.v1.explicit` 记录用户手动点的"标记完成"，与平台真实数据并存，两者谁先命中谁是完成。
+**现状（原设计基线，现行已无该模块）**：当时的 `Onboarding.js` 用 `localStorage` 的 `mh.onboarding.v1.explicit` 记录用户手动点的"标记完成"，与平台真实数据并存，两者谁先命中谁是完成。
 
 **问题**：用户可以在完全没做的情况下点三次「标记完成」拿到 100% 完成度。这个数字不可信，也就无法用来回答"新用户到底会不会用"。
 
@@ -42,7 +44,7 @@
 
 ### 判断 2：「处理异常」路径存在硬阻塞，健康平台永远走不完
 
-**现状**：`Onboarding.js` 的 `incident` 路径第 1 步 `auto: 'incidents'`，判定条件是 `toArray(incidents).length > 0`（第 260 行附近）。
+**现状（原设计基线，现行已无该模块）**：当时 `Onboarding.js` 的 `incident` 路径第 1 步 `auto: 'incidents'`，判定条件是 `toArray(incidents).length > 0`（第 260 行附近）。
 
 **问题**：平台运行健康、没有异常时，用户**永远无法开始**这条路径。而这条路径恰恰是产品最想让人学会的闭环。这是一个设计上的死锁。
 
@@ -71,7 +73,7 @@
 
 ## 三、角色与画像
 
-依据 `js/roles.js` 现有两档角色（`ops` / `mgmt`），引导体系需要更细的区分：前两者是**使用熟练度**，后两者是**视图偏好**，不是同一维度。
+原设计基线基于当时的 `js/roles.js` 两档角色（`ops` / `mgmt`）；现行前端已无角色模块（P1-2 用户角色权限按 2026-12-22 边界决定不做，`roles.js` 随前端迁移移除）。以下画像仅作为 P0-8 重新立项时的设计假设：前两者是**使用熟练度**，后两者是**视图偏好**，不是同一维度。
 
 | 画像 | 身份 | 核心目标 | 使用频率 | 痛点 | 对引导的态度 |
 |---|---|---|---|---|---|
@@ -82,8 +84,8 @@
 **设计含义**：
 
 - 引导只服务「新手模型运营工程师」，但**绝不能挡熟练模型运营工程师的路**（P0-8 验收要求"不阻塞高级用户"）。
-- 业务负责人不应看到引导（其管理视图首页不挂引导条）。
-- 画像基于代码中已有的角色划分与字段推断，**未做用户调研**，标注为待验证假设。
+- 业务负责人不应看到引导（其管理视图首页不挂引导条；管理视图对应现行「运营报告」页）。
+- 画像基于原设计时的角色划分与字段推断，**未做用户调研**，标注为待验证假设；现行代码无角色区分，「业务负责人」体现为只读运营报告。
 
 ---
 
@@ -167,7 +169,7 @@
 - **Given** 我展开了口径说明并阅读，**When** 回到引导，**Then** 该步骤标记为**已读**（不计入完成度，因为无法证明理解）。
 - **Given** 结果中有降级标注，**When** 我查看，**Then** 能看到降级原因（如全量样本超上限降为 1 秒桶）。
 
-**现状与改动**：现为纯手动步骤。建议改为「已读」类型，靠 `js/telemetry.js` 的 `trackTask` 记录"展开过口径说明"事件。
+**现状与改动**：现为纯手动步骤。建议改为「已读」类型，靠 `js/telemetry.js` 的 `trackTask` 记录"展开过口径说明"事件。**注（2026-12-25）**：`telemetry.js` 未随前端迁移保留，P0-9 使用数据与反馈闭环已暂缓（`usage_events` 仅历史迁移保留、无读写），当前无埋点实现。
 
 **优先级**：Should
 
@@ -339,7 +341,7 @@
 - **Given** 我关闭了异常且填了原因、且有验证记录，**When** 我回到引导，**Then** 该步骤标记为**已完成**。
 - **Given** 我关闭异常但无任何验证记录，**When** 我提交，**Then** 允许提交但提示"建议先做验证拨测"，且该步骤**不**计入引导完成。
 
-**现状与改动**：`Incidents.js` 已实现关闭原因必填（`CLOSING_STATUSES`）与验证入口。缺的是"验证结论一键回填"与"引导侧判定需要验证记录"。
+**现状与改动**：`frontend/src/js/views/Incidents.vue` 已实现关闭原因必填（`CLOSING_STATUSES`）与验证入口。缺的是"验证结论一键回填"与"引导侧判定需要验证记录"。
 
 **优先级**：Must
 
@@ -357,7 +359,7 @@
 - **Given** 我是管理视图，**When** 打开总览，**Then** **不**显示引导条。
 - **Given** 引导已全部完成或已收起，**When** 我打开总览，**Then** 引导条不再出现。
 
-**现状与改动**：`Dashboard.js` 有 `priorityItems`（待处理异常 + 事件，按严重度排序取前 4），但**没有引导进度**。需新增一块独立引导条，不混入 priorityItems（优先级不同：异常是"现在要处理"，引导是"以后要会"）。
+**现状与改动**：原 `Dashboard.js` 有 `priorityItems`；现行工作台 `frontend/src/js/views/Home.vue` 为「今日运营待办」（汇总待处置告警、监测待关注目标、最近失败拨测与异常压测），但**没有引导进度**（也无引导页）。需新增一块独立引导条，不混入待办（优先级不同：异常是"现在要处理"，引导是"以后要会"）。
 
 **优先级**：Must
 
@@ -373,7 +375,7 @@
 - **Given** 我已收起，**When** 我需要时，**Then** 仍可从导航「上手引导」进入。
 - **Given** 我重新开始引导，**When** 确认后，**Then** 引导条恢复显示且步骤状态重算（业务数据证据保留，只有本地"已读/已跳过"重置）。
 
-**现状与改动**：现只有"跳过全部待办"与"重启全部引导"，**缺全局收起开关**。需在 `store.js` 增加 `mh.onboarding.dismissed`。
+**现状与改动**（原设计基线）：当时只有"跳过全部待办"与"重启全部引导"，**缺全局收起开关**。方案需在 `frontend/src/js/store.ts` 增加 `mh.onboarding.dismissed`（现行源码无该键与引导模块）。
 
 **优先级**：Must
 
@@ -400,28 +402,28 @@
 
 ### 6.1 页面清单与定位
 
-| 页面 | 现有路由 | 在四条路径中的角色 | 需要改动 |
+| 页面 | 现有路由（2026-12-25 现行） | 在四条路径中的角色 | 需要改动 |
 |---|---|---|---|
-| 上手引导 | `#/onboarding` | 路径总览与进度中心 | 重构：完成判定改为证据驱动、增加 blocked 状态、增加演练入口 |
-| 总览（运营视图） | `#/dashboard` | 引导条入口 + 下一步动作 | 新增独立引导条 |
+| 上手引导 | 交互方案（**未实施**，现行无 `#/onboarding` 路由） | 路径总览与进度中心 | 重构：完成判定改为证据驱动、增加 blocked 状态、增加演练入口 |
+| 工作台（原总览/运营视图） | `#/dashboard`（`frontend/src/js/views/Home.vue`） | 引导条入口 + 下一步动作 | 新增独立引导条（业务负责人的管理视图为 `#/operations` 运营报告） |
 | 模型目标 | `#/targets` | 路径 A 起点 | 保存后引导至探测 |
-| 拨测管理 | `#/dial-management` | 路径 A 执行、路径 D 验证 | 支持从引导/异常带目标参数进入（已有） |
-| 健康监测 | `#/monitor` | 路径 B 主体 | 新增基线进度展示 |
-| 压测与任务组 | `#/stress` | 路径 C 主体 | 档位矩阵显示预计请求数与耗时 |
-| 报告与对比 | `#/reports` | 路径 C 沉淀 | 无需改动 |
-| 异常处置 | `#/incidents` | 路径 D 主体 | 新增无异常空态 + 演练模式 + 空态双路径 |
+| 拨测任务（原拨测管理） | `#/dial-management` | 路径 A 执行、路径 D 验证 | 支持从引导/异常带目标参数进入（已有） |
+| 监测总览（原健康监测） | `#/monitor` | 路径 B 主体 | 新增基线进度展示 |
+| 压测任务（原压测与任务组） | `#/stress` | 路径 C 主体 | 档位矩阵显示预计请求数与耗时 |
+| 压测总览（原报告与对比） | `#/reports` | 路径 C 沉淀 | 无需改动 |
+| 异常处置 | `#/monitor-alerts`、`#/dial-alerts`（模块告警页）；`#/incidents` 仅作兼容的全局告警中心保留（侧栏不展示） | 路径 D 主体 | 新增无异常空态 + 演练模式 + 空态双路径 |
 
 ### 6.2 导航与入口
 
-现有导航（`app.js` 的 `NAV`/`NAV_GROUPS`）共 13 项，当前分为五组：工作台 / 拨测 / 压测 / 健康监测 / 系统（分组以代码与 `DESIGN-DECISIONS.md` 4.2 为准）。
+现行导航（`frontend/src/js/app.js` 的 `NAV`/`NAV_GROUPS`）侧栏共 13 项，分为五组：总览（工作台、模型目标、模型体验）/ 拨测（拨测总览、拨测任务、拨测告警）/ 压测（压测总览、压测任务）/ 监测（监测总览、监测告警）/ 系统（运营报告、时间日历、系统设置）。拨测设置、压测设置、监测设置、压测对比为隐藏入口（保留独立路由），`#/incidents` 仅作兼容保留、侧栏不展示（分组以代码与 `DESIGN-DECISIONS.md` 4.2 为准）。
 
-**保持不变**。引导不新增导航项，理由：13 项已偏多，且引导是阶段性需求，不适合长期占据导航层级。
+**保持不变**。引导不新增导航项，理由：侧栏项已偏多，且引导是阶段性需求，不适合长期占据导航层级。
 
-**入口收敛为三处**：
+**原方案入口收敛为三处（随 P0-8 暂缓，当前均未实现）**：
 
-1. 总览顶部引导条（主入口，可收起）
+1. 工作台顶部引导条（主入口，可收起）
 2. 导航「系统 → 上手引导」（常驻，收起后仍可进）
-3. 命令面板 `Ctrl+K`（已有 `act:onboarding`，保留）
+3. 命令面板 `Ctrl+K` 增加 `act:onboarding` 动作（当前命令面板无该动作）
 
 ### 6.3 引导条的信息层级
 
@@ -499,7 +501,7 @@
 ```
 
 **交互**：
-- 仅在 `role === 'ops'` 且未完成且未收起时显示
+- 仅在 `role === 'ops'` 且未完成且未收起时显示（原方案基于 `roles.js` 两档角色；现行无角色模块，P0-8 落地时需重新确定「非业务负责人视图」的判定方式）
 - 「继续」→ 跳到下一步 action 的 hash
 - 「不再提示」→ 二次确认，写入 `mh.onboarding.dismissed`
 - 全部完成时**不显示**（不做"恭喜完成"弹窗，避免打断）
@@ -521,7 +523,7 @@
 
 ### 7.4 验证结论回填（异常详情）
 
-现状：`Incidents.js` 有「发起验证拨测」按钮跳转拨测页，但**结果不会回流**。
+现状：`frontend/src/js/views/Incidents.vue` 有「发起验证拨测」按钮跳转拨测页，但**结果不会回流**。
 
 改法：拨测完成后回到工作台，处置备注区上方出现一条可点击的引用条：
 
@@ -771,23 +773,25 @@ open ──确认──→ acked ──接手──→ in_progress ──→ res
 
 ### 13.1 需求追踪矩阵（RTM）
 
-| 故事 | PRD 章节 | 涉及文件 | 验收要点 | 优先级 |
+> 路径说明（2026-12-25）：下表「涉及文件」已对齐现行源码（`frontend/src/js/views/*.vue` 等）；原设计基线的 `Onboarding.js`、`Dashboard.js`、`roles.js`、`telemetry.js` 不在现行源码，相关故事（引导页/引导条/埋点/角色判定）**均为 P0-8/P0-9 未实施项**，仅保留原设计映射与验收要点。
+
+| 故事 | PRD 章节 | 涉及文件（现行路径 / 未实施模块） | 验收要点 | 优先级 |
 |---|---|---|---|---|
-| US-A-01 | 五·A | `views/Onboarding.js`、`views/Targets.js` | 探测成功才算完成 | Must |
-| US-A-02 | 五·A | `views/Onboarding.js`、`views/DialManagement.js` | 样本量达标才算完成 | Must |
-| US-A-03 | 五·A | `views/History.js`、`js/telemetry.js` | 展开口径 → 已读 | Should |
-| US-B-01 | 五·B | `views/Monitor.js` | 运行中才算完成 | Must |
-| US-B-02 | 五·B | `views/Monitor.js`、`services/monitor.py`、`api/routes.py` | 覆盖天数+工作时段样本双达标 | Must（含后端） |
-| US-B-03 | 五·B | `views/Incidents.js`、`views/Monitor.js` | 无异常时有替代入口 | Should |
-| US-C-01 | 五·C | `views/Stress.js` | 样本达标且完成 | Must |
-| US-C-02 | 五·C | `views/Stress.js` | 有推荐档才算完成 | Must |
-| US-C-03 | 五·C | `views/Reports.js` | 有报告才算完成 | Should |
-| US-D-01 | 五·D | `views/Incidents.js` | 不因无异常而阻塞 | Must |
-| US-D-02 | 五·D | `views/Incidents.js` | 按操作人判定 | Must |
-| US-D-03 | 五·D | `views/Incidents.js` | 关闭原因+验证记录 | Must |
-| US-E-01 | 五·E | `views/Dashboard.js` | 仅 ops 视图显示 | Must |
-| US-E-02 | 五·E | `js/store.js`、`views/Onboarding.js` | 永久收起可恢复 | Must |
-| US-E-03 | 五·E | `views/Onboarding.js` | 受阻三要素 | Should |
+| US-A-01 | 五·A | `frontend/src/js/views/Home.vue`（引导页未实施）、`views/Targets.vue` | 探测成功才算完成 | Must |
+| US-A-02 | 五·A | （引导页未实施）、`views/DialManagement.vue` | 样本量达标才算完成 | Must |
+| US-A-03 | 五·A | `views/History.vue`（埋点未实施，P0-9 后置） | 展开口径 → 已读 | Should |
+| US-B-01 | 五·B | `views/Monitor.vue` | 运行中才算完成 | Must |
+| US-B-02 | 五·B | `views/Monitor.vue`、`services/monitor.py`、`api/routes.py` | 覆盖天数+工作时段样本双达标 | Must（含后端） |
+| US-B-03 | 五·B | `views/Incidents.vue`、`views/Monitor.vue` | 无异常时有替代入口 | Should |
+| US-C-01 | 五·C | `views/Stress.vue` | 样本达标且完成 | Must |
+| US-C-02 | 五·C | `views/Stress.vue` | 有推荐档才算完成 | Must |
+| US-C-03 | 五·C | `views/Reports.vue` | 有报告才算完成 | Should |
+| US-D-01 | 五·D | `views/Incidents.vue`、`views/MonitorAlerts.vue` | 不因无异常而阻塞 | Must |
+| US-D-02 | 五·D | `views/Incidents.vue` | 按操作人判定 | Must |
+| US-D-03 | 五·D | `views/Incidents.vue` | 关闭原因+验证记录 | Must |
+| US-E-01 | 五·E | `views/Home.vue`（原 `Dashboard.js`） | 仅 ops 视图显示 | Must |
+| US-E-02 | 五·E | `store.ts`（引导模块未实施） | 永久收起可恢复 | Must |
+| US-E-03 | 五·E | （引导页未实施） | 受阻三要素 | Should |
 | FR-BL-01~08 | 十一 | `services/monitor.py`、`services/baseline.py`、`services/recommendations.py` | 见 11.7 逐条验收 | Must×5 / Should×3 |
 
 ### 13.2 建议实施顺序
@@ -804,7 +808,7 @@ open ──确认──→ acked ──接手──→ in_progress ──→ res
 | A4 | FR-BL-04 + FR-BL-05（分桶 + 排除空载） | 是（对比分桶前后基线值） |
 | A5 | FR-BL-08（成功率） | 需单独评审后定 |
 
-**B 线：引导改造（第五章）**
+**B 线：引导改造（第五章）** —— **未执行（P0-8 已暂缓）**，以下为重新立项时建议的拆分。
 
 按「一次只改一件事、每改一次提交」的项目铁律，建议拆成四个可独立回滚的提交：
 
@@ -821,9 +825,9 @@ open ──确认──→ acked ──接手──→ in_progress ──→ res
 
 以下为本次方案中**未经用户确认**的假设，实施前建议确认：
 
-1. 基线成立条件改为"覆盖 ≥3 天 且 工作时段样本 ≥30 条"（`FR-BL-03`）——天数与样本数需业务确认
+1. 基线成立条件改为"覆盖 ≥3 天 且 工作时段样本 ≥30 条"（`FR-BL-03`）——后端已实现 `min_days`（默认 0 保持向后兼容，引导场景显式传 3）与时段分桶/空载排除，具体阈值仍需业务确认
 2. 拨测最小样本取 **30**——依据是 AGENTS.md 中压测单任务的最小样本约定
-3. 业务负责人角色**不看**引导——依据是管理视图定位
+3. 业务负责人角色**不看**引导——依据是管理视图定位（现行无角色模块，业务负责人体现为只读「运营报告」页）
 4. 演练模式**只读回放历史异常**，不做完整模拟数据生成
 5. 成功率基线不进本期（`FR-BL-08`）——需单独评审计量方式
 

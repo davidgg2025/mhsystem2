@@ -5,7 +5,7 @@ import { api } from '../api';
 import { toast } from '../store';
 import { Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../components.js';
 import { StBadge, Kpi, PageHead, SectionHead, Callout, Drawer } from '../ui.js';
-import { fmtTime, slotBadgeClass, errorText, strategySummary } from '../utils';
+import { fmtTime, localDateTime, slotBadgeClass, errorText, strategySummary } from '../utils';
 
 const props = defineProps<{ query?: Record<string, string>; embedded?: boolean }>();
 
@@ -35,13 +35,6 @@ function runStatusTone(status: string): string {
 function runStatusKpiTone(status: string): string {
   const hit = RUN_STATUS[status];
   return hit ? hit.kpi : '';
-}
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-function fmtLocalDate(d: Date): string {
-  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
-    + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
 }
 
 const loading = ref(true);
@@ -291,7 +284,7 @@ const planKpis = computed(() => {
 const nextRunPreview = computed(() => {
   const sec = Number(planForm.interval_sec);
   if (!(sec >= 5)) return '间隔需 ≥ 5 秒';
-  let text = '预计下次执行：约 ' + fmtLocalDate(new Date(Date.now() + sec * 1000)) + '（每 ' + sec + ' 秒）';
+  let text = '预计下次执行：约 ' + localDateTime(new Date(Date.now() + sec * 1000)) + '（每 ' + sec + ' 秒）';
   if (planForm.active_slots.length) {
     const current = currentSlot.value;
     text += '；仅在 ' + planForm.active_slots.join('、') + ' 生效';
@@ -350,6 +343,7 @@ function validateForm(): string {
 }
 
 async function submitPlan() {
+  if (planModal.saving) return;
   formError.value = validateForm();
   if (formError.value) {
     toast(formError.value, 'warn', 5000);
@@ -398,7 +392,7 @@ async function togglePlan(p: any) {
 }
 
 async function runNow(p: any) {
-  if (actionBusy.value[p.id]) return;
+  if (actionBusy.value[p.id] || p.running) return;
   actionBusy.value[p.id] = 'run';
   try {
     await api.post('/api/plans/' + p.id + '/run-now', {});
@@ -417,7 +411,7 @@ function askDelete(p: any) {
 }
 
 async function confirmDelete() {
-  if (!delState.plan) return;
+  if (!delState.plan || delState.loading) return;
   delState.loading = true;
   try {
     await api.del('/api/plans/' + delState.plan.id);
@@ -607,7 +601,7 @@ onBeforeUnmount(() => {
     </template>
 
     <Modal v-if="planModal.open" :title="planModal.id ? '编辑拨测计划' : '新建拨测计划'"
-      :subtitle="planModal.id ? '保存后立即按新配置重新计算下次执行时间' : '选择拨测策略、关联多个模型目标并限定生效时段'" size="modal-wide" @close="closePlan">
+      :subtitle="planModal.id ? '保存后立即按新配置重新计算下次执行时间' : '选择拨测策略、关联多个模型目标并限定生效时段'" size="wide" @close="closePlan">
       <div class="flex-col" style="gap:14px">
         <Callout v-if="!strategies.length" tone="warn" title="还没有拨测策略">
           <div>请先到「拨测策略」页完成一次拨测并保存策略，再回来创建计划。</div>
@@ -683,7 +677,7 @@ onBeforeUnmount(() => {
       </div>
       <template #footer>
         <n-button :disabled="planModal.saving" @click="closePlan">取消</n-button>
-        <n-button type="primary" :loading="planModal.saving" @click="submitPlan">{{ planModal.id ? '保存修改' : '创建计划' }}</n-button>
+        <n-button type="primary" :loading="planModal.saving" :disabled="planModal.saving" @click="submitPlan">{{ planModal.id ? '保存修改' : '创建计划' }}</n-button>
       </template>
     </Modal>
 

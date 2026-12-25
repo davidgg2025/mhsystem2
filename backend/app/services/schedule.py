@@ -529,6 +529,9 @@ class ScheduleManager:
                 continue
             if plan["id"] in self._busy:
                 continue
+            existing = self._run_tasks.get(plan["id"])
+            if existing is not None and not existing.done():
+                continue
             raw = plan.get("next_run_at")
             if not raw:
                 continue
@@ -541,8 +544,28 @@ class ScheduleManager:
         due.sort(key=lambda item: (-int(item[1].get("priority") or 0), item[0], item[1]["id"]))
         return due
 
+    def _track_run_task(self, plan_id: str, task: asyncio.Task) -> None:
+        """登记运行中的计划任务，完成时清理引用并记录未捕获异常。"""
+        self._run_tasks[plan_id] = task
+
+        def _on_done(done: asyncio.Task) -> None:
+            if self._run_tasks.get(plan_id) is done:
+                self._run_tasks.pop(plan_id, None)
+            if done.cancelled():
+                return
+            exc = done.exception()
+            if exc is not None:
+                log.warning(
+                    "拨测计划任务异常（%s）：%s",
+                    plan_id[:8],
+                    exc,
+                    exc_info=(type(exc), exc, exc.__traceback__),
+                )
+
+        task.add_done_callback(_on_done)
+
     async def _dispatch_loop(self) -> None:
-        """单一调度循环：按优先级顺序处理到期计划。"""
+        """单一调度循环：按优先级并发启动到期计划，同一计划不并发执行。"""
         try:
             while self._loops:
                 try:
@@ -564,14 +587,15 @@ class ScheduleManager:
                             continue
                         if fresh["id"] not in self._loops:
                             continue
+                        existing = self._run_tasks.get(fresh["id"])
+                        if existing is not None and not existing.done():
+                            continue
                         task = asyncio.create_task(self._trigger(fresh, scheduled_at))
-                        self._run_tasks[fresh["id"]] = task
-                        await asyncio.wait({task})
-                        self._run_tasks.pop(fresh["id"], None)
+                        self._track_run_task(fresh["id"], task)
                 except asyncio.CancelledError:
                     raise
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.warning("拨测计划调度循环异常：%s", exc, exc_info=True)
                 await asyncio.sleep(DISPATCH_INTERVAL_SEC)
         except asyncio.CancelledError:
             raise
@@ -971,10 +995,11 @@ class ScheduleManager:
         plan = await self.repo.get(plan_id)
         if plan is None:
             raise not_found("计划不存在")
-        if plan_id in self._busy:
+        existing = self._run_tasks.get(plan_id)
+        if plan_id in self._busy or (existing is not None and not existing.done()):
             raise conflict("该计划正在执行中", "PLAN_BUSY")
         task = asyncio.create_task(self._trigger(plan, now_local(), force=True))
-        self._run_tasks[plan_id] = task
+        self._track_run_task(plan_id, task)
         return {"ok": True, "plan_id": plan_id, "message": "已触发执行"}
 
     async def _cancel_running_round(self, plan_id: str) -> None:

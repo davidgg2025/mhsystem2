@@ -50,7 +50,7 @@
 | 文档 | 内容 | 何时读 |
 |---|---|---|
 | [`product/ROADMAP.md`](product/ROADMAP.md) | P0/P1/P2 分期目标、验收标准、发布门槛、明确不做项 | 决定「先做什么、不做什么」 |
-| [`product/USER-STORIES.md`](product/USER-STORIES.md) | 15 个用户故事、GWT 验收、线框、状态机、边界清单 | 改引导 / 基线 / 异常处置时 |
+| [`product/USER-STORIES.md`](product/USER-STORIES.md) | 15 个用户故事、GWT 验收、线框、状态机、边界清单（P0-8 引导未实施，第五~十章仅作设计参考；第十一章基线口径已落地） | 改基线 / 异常处置时；P0-8 重新立项时参考 |
 | [`product/DESIGN-DECISIONS.md`](product/DESIGN-DECISIONS.md) | 产品定位、视觉路线、布局与交互契约、导航分组、被否决方案 | 改界面、加页面、调信息架构前 |
 | [`DESIGN.md`](../DESIGN.md) | 设计系统原始规范（Linear 基线，英文） | 需要查具体令牌/组件规范时 |
 

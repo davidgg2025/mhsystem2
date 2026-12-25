@@ -7,7 +7,7 @@ import { MetricHelp, Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../c
 import { DialResultPanel } from '../components-result.js';
 import { Kpi, PageHead, SectionHead, FilterBar, StBadge, Callout } from '../ui.js';
 import {
-  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtTime, fmtDateTime, hitSourceLabel, metricHelp, strategySummary,
+  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtLocalTime, hitSourceLabel, metricHelp, strategySummary,
 } from '../utils';
 
 const props = defineProps<{ query?: Record<string, string>; embedded?: boolean }>();
@@ -31,18 +31,8 @@ function hasNum(v: any): boolean {
   return v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v));
 }
 
-// 后端返回 naive 本地时间；带时区的时间统一换算为本机时间
-function fmtLocal(iso: any, withDate = false): string {
-  if (!iso) return '—';
-  const s = String(iso);
-  const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(s);
-  if (!hasTz) return withDate ? fmtDateTime(s) : fmtTime(s);
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return '—';
-  const p = (n: number) => String(n).padStart(2, '0');
-  const base = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  return withDate ? `${d.getFullYear()}-${base}` : base;
-}
+// 后端返回 naive 本地时间；带时区的时间统一换算为本机时间（实现见 utils.fmtLocalTime）
+const fmtLocal = fmtLocalTime;
 
 const loading = ref(true);
 const loadError = ref('');
@@ -58,6 +48,7 @@ const formError = ref('');
 const uploading = ref(false);
 const imageInput = ref<HTMLInputElement | null>(null);
 const strategyError = ref('');
+const strategyLoadError = ref('');
 const strategyKeyword = ref('');
 const activePreset = ref('');
 let pollTimer: any = null;
@@ -120,6 +111,7 @@ async function loadAll() {
     images.value = iRes.items || [];
     timeInfo.value = timeRes;
     strategies.value = stRes.items || [];
+    strategyLoadError.value = '';
     if (!formInitialized) {
       form.max_tokens = settings.value.default_dial_max_tokens || 32;
       form.concurrency = settings.value.default_dial_concurrency || 1;
@@ -148,10 +140,14 @@ async function loadStrategies() {
   try {
     const res: any = await api.get('/api/strategies');
     strategies.value = res.items || [];
+    strategyLoadError.value = '';
     if (appliedStrategyId.value && !strategies.value.some((s: any) => s.id === appliedStrategyId.value)) {
       appliedStrategyId.value = '';
     }
-  } catch (e) { /* 静默刷新失败 */ }
+  } catch (e) {
+    // 保留上次策略并显式提示，成功后自动清除
+    strategyLoadError.value = errorText(e);
+  }
 }
 
 watch(() => form.target_id, () => {
@@ -226,6 +222,7 @@ function validate(): string {
 }
 
 async function startDial() {
+  if (running.value) return;
   formError.value = validate();
   if (formError.value) return;
   running.value = true;
@@ -386,6 +383,7 @@ function closeStrategyModal() {
 }
 
 async function submitStrategy() {
+  if (strategyModal.saving) return;
   const name = String(strategyModal.name || '').trim();
   if (!name) {
     strategyError.value = '请填写策略名称';
@@ -424,7 +422,7 @@ function askDeleteStrategy(s: any) {
 }
 
 async function confirmDeleteStrategy() {
-  if (!delStrategy.strategy) return;
+  if (!delStrategy.strategy || delStrategy.loading) return;
   delStrategy.loading = true;
   try {
     await api.del('/api/strategies/' + delStrategy.strategy.id);
@@ -563,9 +561,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
               <label>附带图片（可选，多模态拨测）</label>
               <div class="flex" style="gap:6px;flex-wrap:wrap" v-if="images.length">
                 <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: form.image_id === img.id }"
-                  @click="form.image_id = (form.image_id === img.id ? '' : img.id)" :title="img.filename">
+                  role="button" tabindex="0" :aria-label="'选择图片 ' + img.filename" :aria-pressed="form.image_id === img.id ? 'true' : 'false'"
+                  @click="form.image_id = (form.image_id === img.id ? '' : img.id)" @keydown.enter.self.prevent="form.image_id = (form.image_id === img.id ? '' : img.id)" @keydown.space.self.prevent="form.image_id = (form.image_id === img.id ? '' : img.id)" :title="img.filename">
                   <img :src="img.url" :alt="img.filename" />
-                  <span v-if="form.image_id === img.id" class="thumb-x" @click.stop="form.image_id = ''">×</span>
+                  <span v-if="form.image_id === img.id" class="thumb-x" role="button" tabindex="0" aria-label="移除已选图片"
+                    @click.stop="form.image_id = ''" @keydown.enter.self.prevent.stop="form.image_id = ''" @keydown.space.self.prevent.stop="form.image_id = ''">×</span>
                 </div>
               </div>
               <div class="flex" style="gap:8px">
@@ -745,6 +745,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         </template>
       </SectionHead>
 
+      <Callout v-if="strategyLoadError" tone="warn" title="拨测策略加载失败" class="mb12">
+        <div>原因：{{ strategyLoadError }}。建议：确认平台进程仍在运行后重试；当前展示的可能不是最新策略。</div>
+        <div class="mt8"><n-button size="small" @click="loadStrategies">重试</n-button></div>
+      </Callout>
+
       <FilterBar>
         <span class="filter-label">搜索</span>
         <n-input class="filter-grow" v-model:value="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" clearable />
@@ -752,11 +757,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
       </FilterBar>
 
-      <EmptyState v-if="!strategies.length" title="还没有拨测策略" desc="完成一次拨测后点击「保存为策略」，或直接保存左侧当前配置；策略可在「拨测计划」中关联多个模型复用。" />
-      <EmptyState v-else-if="!filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
+      <EmptyState v-if="!strategies.length && !strategyLoadError" title="还没有拨测策略" desc="完成一次拨测后点击「保存为策略」，或直接保存左侧当前配置；策略可在「拨测计划」中关联多个模型复用。" />
+      <EmptyState v-else-if="strategies.length && !filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
         <n-button @click="clearStrategyKeyword">清空搜索</n-button>
       </EmptyState>
-      <div v-else class="table-wrap">
+      <div v-else-if="strategies.length" class="table-wrap">
         <table class="table dense strategies-table" aria-label="拨测策略列表">
           <thead>
             <tr><th>策略名称</th><th>参数摘要</th><th class="num">更新时间</th><th class="actions-col"></th></tr>

@@ -4,6 +4,7 @@
 - **检查基线**：commit `748bc0b`（2026-12-22，`master`，`git status --short` 输出为空 = 工作区干净）
 - **检查范围**：现状架构模型（`docs/architecture/system-model.*`）对代码/配置/迁移/测试/文档的一致性与可信度
 - **检查时间**：2026-12-22
+- **路径说明（2026-12-25 补注）**：本报告是 commit `748bc0b` 的时点快照。文中 `frontend/dist/js/**`、`views/*.js`、`styles.css` 等均为迁移前零构建产物路径；现行前端已迁移为 Vite + TypeScript + Vue SFC + Naive UI，源码位于 `frontend/src/js/`（视图 `frontend/src/js/views/*.vue`，令牌见 `frontend/src/styles.css`），`frontend/dist` 为构建产物入库。正文结论仅作历史依据，不代表当前目录仍含这些 JS 文件。
 
 ## 1. 结论摘要（信任级别）
 

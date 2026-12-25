@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch, h, defineComponent, type PropType } from 'vue';
+import { ref, reactive, computed, onMounted, nextTick, watch, h, defineComponent, type PropType } from 'vue';
 import { NButton, NButtonGroup, NInput, NSelect } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
@@ -9,6 +9,7 @@ import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from 
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, slotBadgeClass, scenarioLabel, errorText, metricHelp, triggerLabel,
 } from '../utils';
+import { useSeq, useDebounced } from '../composables';
 
 const props = defineProps<{ query?: Record<string, string> }>();
 
@@ -91,6 +92,9 @@ const detail = reactive<{ open: boolean; loading: boolean; error: string; id: st
 const delState = reactive<{ open: boolean; record: any; loading: boolean }>({ open: false, record: null, loading: false });
 // 地址栏同步开关：挂载时先按深链回填筛选，回填过程不写地址栏、也不触发额外请求
 let hashReady = false;
+let resetting = false;
+const dialsSeq = useSeq();
+const trendSeq = useSeq();
 
 const targetOptions = computed(() => [
   { label: '全部目标', value: '' },
@@ -131,20 +135,24 @@ function dialQuery() {
 }
 
 async function loadDials() {
+  const seq = dialsSeq.next();
   loading.value = true;
   error.value = '';
   try {
     const res: any = await api.get('/api/dials?' + dialQuery());
+    if (!dialsSeq.isCurrent(seq)) return;
     dials.value = res.items || [];
     total.value = res.total || 0;
   } catch (e) {
+    if (!dialsSeq.isCurrent(seq)) return;
     error.value = errorText(e);
   } finally {
-    loading.value = false;
+    if (dialsSeq.isCurrent(seq)) loading.value = false;
   }
 }
 
 async function loadTrend() {
+  const seq = trendSeq.next();
   trendLoading.value = true;
   trendError.value = '';
   try {
@@ -157,12 +165,14 @@ async function loadTrend() {
     if (filters.status) params.set('status', filters.status);
     if (keyword.value && String(keyword.value).trim()) params.set('keyword', String(keyword.value).trim());
     const res: any = await api.get('/api/dials/trend?' + params.toString());
+    if (!trendSeq.isCurrent(seq)) return;
     trendItems.value = res.items || [];
   } catch (e) {
+    if (!trendSeq.isCurrent(seq)) return;
     trendItems.value = [];
     trendError.value = errorText(e);
   } finally {
-    trendLoading.value = false;
+    if (trendSeq.isCurrent(seq)) trendLoading.value = false;
   }
 }
 
@@ -207,7 +217,13 @@ function syncHash() {
   }
 }
 
+// 关键词逐字输入，300ms 防抖后由服务端检索（覆盖全部历史，不再只筛当前页）
+// 防抖器挂在组件作用域上：卸载时自动取消未触发的定时器
+const keywordDebounce = useDebounced(() => applyFilters(), 300);
+
 function applyFilters() {
+  // 手动点「查询」时取消尚未触发的关键词防抖，避免同一次检索发两遍请求
+  keywordDebounce.cancel();
   page.value = 0;
   refreshAll();
   syncHash();
@@ -217,25 +233,27 @@ function applyFilters() {
 watch(
   () => [filters.target_id, filters.time_slot, filters.status],
   () => {
-    if (!hashReady) return;
+    if (!hashReady || resetting) return;
     applyFilters();
   }
 );
 
-// 关键词逐字输入，300ms 防抖后由服务端检索（覆盖全部历史，不再只筛当前页）
-let keywordTimer: any = null;
 watch(keyword, () => {
-  if (!hashReady) return;
-  if (keywordTimer) clearTimeout(keywordTimer);
-  keywordTimer = setTimeout(() => applyFilters(), 300);
+  if (!hashReady || resetting) return;
+  keywordDebounce.trigger();
 });
 
 function resetFilters() {
+  resetting = true;
   filters.target_id = '';
   filters.time_slot = '';
   filters.status = '';
   keyword.value = '';
-  applyFilters();
+  keywordDebounce.cancel();
+  nextTick(() => {
+    resetting = false;
+    applyFilters();
+  });
 }
 
 function nextPage() {
@@ -292,7 +310,7 @@ function askDeleteFromDrawer(record: any) {
 }
 
 async function confirmDelete() {
-  if (!delState.record) return;
+  if (!delState.record || delState.loading) return;
   delState.loading = true;
   try {
     await api.del('/api/dials/' + delState.record.id);
@@ -591,7 +609,7 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="d in visibleDials" :key="d.id" class="table-click" @click="openDetail(d.id)">
+                <tr v-for="d in visibleDials" :key="d.id" class="table-click" tabindex="0" @click="openDetail(d.id)" @keydown.enter.self.prevent="openDetail(d.id)" @keydown.space.self.prevent="openDetail(d.id)">
                   <td class="nowrap">
                     <div class="mono small">{{ fmtTime(d.created_at) }}</div>
                     <span class="badge" :class="slotBadgeClass(d.time_slot)" style="margin-top:2px">{{ d.time_slot || '—' }}</span>

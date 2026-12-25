@@ -8,6 +8,8 @@ from typing import Any
 
 SENSITIVE_KEYWORDS = (
     "authorization",
+    "authentication",
+    "x-auth",
     "api-key",
     "api_key",
     "apikey",
@@ -22,7 +24,8 @@ _MASK_PATTERNS = [
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-••••"),
     (
         re.compile(
-            r"(?i)((?:api[_-]?key|authorization|x-local-token)[\"']?\s*[:=]\s*[\"']?)([^\s\"',}]{6,})"
+            r"(?i)((?:api[_-]?key|authorization|authentication|x-auth(?:[-_][a-z0-9_-]+)?|"
+            r"x-local-token|proxy-authorization)[\"']?\s*[:=]\s*[\"']?)([^\s\"',}][^\r\n\"',}]*)"
         ),
         r"\1••••",
     ),

@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from ..core.errors import AppError
 from .providers import get_profile, resolve_provider
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -137,10 +138,14 @@ class LLMClient:
         if not target.get("tls_verify", True):
             verify = False
         elif target.get("ca_cert_path"):
+            # 自定义 CA 加载失败必须显式报错：静默降级为 verify=False 会绕过证书校验
             try:
                 verify = ssl.create_default_context(cafile=target["ca_cert_path"])
-            except Exception:
-                verify = False
+            except Exception as exc:
+                raise AppError(
+                    "INVALID_CA_CERT",
+                    f"无法加载自定义 CA 证书（{target['ca_cert_path']}）：{exc}；请检查证书路径与格式",
+                ) from exc
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(self.timeout_sec, connect=min(10.0, self.timeout_sec)),
             trust_env=False,

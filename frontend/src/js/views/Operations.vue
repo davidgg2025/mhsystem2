@@ -331,7 +331,7 @@ onMounted(() => load());
 
     <div v-if="loading" class="card card-pad"><LoadingBlock :rows="5" /></div>
 
-    <template v-else>
+    <template v-else-if="!error">
       <div class="kpi-grid mb16">
         <Kpi label="可用性" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
           :tone="availability.pct === null ? '' : (availability.pct >= 99 ? 'ok' : (availability.pct >= 90 ? 'warn' : 'bad'))"

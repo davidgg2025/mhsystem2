@@ -742,9 +742,52 @@ class StressManager:
         self._runtimes: dict[str, StressRuntime] = {}
         self._active: dict | None = None
         self._lock = asyncio.Lock()
-        self._group_tasks: dict[str, asyncio.Task] = {}
+        # 统一跟踪所有运行中的任务（单任务 + 任务组），shutdown 时取消并等待收尾落库
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._group_tasks = self._tasks
         self._group_state: dict[str, dict] = {}
         self._circuit_notified: set[str] = set()
+
+    def _track_task(self, key: str, task: asyncio.Task) -> None:
+        self._tasks[key] = task
+
+        def _on_done(done: asyncio.Task) -> None:
+            if self._tasks.get(key) is done:
+                self._tasks.pop(key, None)
+            if done.cancelled():
+                return
+            exc = done.exception()
+            if exc is not None:
+                log.warning(
+                    "压测任务运行异常（%s）：%s",
+                    key[:8],
+                    exc,
+                    exc_info=(type(exc), exc, exc.__traceback__),
+                )
+
+        task.add_done_callback(_on_done)
+
+    async def _persist_runtime_safe(
+        self,
+        runtime: StressRuntime,
+        *,
+        parent_id: str | None = None,
+        status: str | None = None,
+    ) -> None:
+        """收尾落库：用 shield 防止被二次取消打断，失败只记日志不影响关停。"""
+        task = asyncio.ensure_future(self._persist_runtime(runtime, parent_id=parent_id, status=status))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # 外层再次被取消时也等待已提交的落库任务完成，保证关库前状态已写入
+            if not task.done():
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            raise
+        except Exception as exc:
+            log.warning("压测任务收尾落库失败（%s）：%s", runtime.id[:8], exc, exc_info=True)
 
     # ---------------- 配置 ----------------
     @property
@@ -919,7 +962,7 @@ class StressManager:
             runtime.time_slot = time_slot
             self._runtimes[task_id] = runtime
             self._active = {"kind": "single", "id": task_id}
-            asyncio.create_task(self._run_single(task_id))
+            self._track_task(task_id, asyncio.create_task(self._run_single(task_id)))
             return runtime.public()
 
     async def _run_single(self, task_id: str) -> None:
@@ -929,21 +972,26 @@ class StressManager:
         try:
             await runtime.execute()
         except asyncio.CancelledError:
-            runtime.status = "cancelled"
-            runtime.cancel_reason = runtime.cancel_reason or "任务被取消"
+            # 关闭流程会先把状态置为 interrupted，这里不得覆盖该终态
+            if runtime.status == "running":
+                runtime.status = "cancelled"
+                runtime.cancel_reason = runtime.cancel_reason or "任务被取消"
         finally:
-            await self._persist_runtime(runtime)
-            if runtime.status == "circuit_open":
-                await self._notify_circuit(
-                    task_id,
-                    title="压测任务已自动熔断",
-                    name=str(runtime.task.get("name") or task_id),
-                    target_name=str(runtime.target.get("name") or ""),
-                    reason=str(runtime.cancel_reason or (runtime.circuit or {}).get("reason") or ""),
-                )
-            self._runtimes.pop(task_id, None)
-            if self._active and self._active.get("id") == task_id:
-                self._active = None
+            try:
+                await self._persist_runtime_safe(runtime)
+                if runtime.status == "circuit_open":
+                    await self._notify_circuit(
+                        task_id,
+                        title="压测任务已自动熔断",
+                        name=str(runtime.task.get("name") or task_id),
+                        target_name=str(runtime.target.get("name") or ""),
+                        reason=str(runtime.cancel_reason or (runtime.circuit or {}).get("reason") or ""),
+                    )
+            finally:
+                self._runtimes.pop(task_id, None)
+                if self._active and self._active.get("id") == task_id:
+                    self._active = None
+                self._tasks.pop(task_id, None)
             await self.hub.broadcast(
                 {"type": "stress_done", "task_id": task_id, "data": runtime.public(live=False)},
                 channels=[f"task:{task_id}", f"target:{runtime.target.get('id')}"],
@@ -1128,6 +1176,7 @@ class StressManager:
                 "fail_strategy": config["fail_strategy"],
             }
             self._group_tasks[group_id] = asyncio.create_task(self._run_group(group_id))
+            self._track_task(group_id, self._group_tasks[group_id])
             return self._group_public(group_id, live=True)
 
     async def _run_group(self, group_id: str) -> None:
@@ -1168,11 +1217,15 @@ class StressManager:
                 try:
                     await runtime.execute()
                 except asyncio.CancelledError:
-                    runtime.status = "cancelled"
-                    runtime.cancel_reason = runtime.cancel_reason or "任务组取消"
+                    if runtime.status == "running":
+                        runtime.status = "cancelled"
+                        runtime.cancel_reason = runtime.cancel_reason or "任务组取消"
+                    raise
                 finally:
-                    await self._persist_runtime(runtime, parent_id=group_id)
-                    self._runtimes.pop(child["id"], None)
+                    try:
+                        await self._persist_runtime_safe(runtime, parent_id=group_id)
+                    finally:
+                        self._runtimes.pop(child["id"], None)
                 if runtime.status == "circuit_open":
                     had_circuit = True
                 state["current_id"] = None
@@ -1217,7 +1270,7 @@ class StressManager:
             await self._finalize_group(group_id, forced_status="cancelled")
             raise
         finally:
-            self._group_tasks.pop(group_id, None)
+            self._tasks.pop(group_id, None)
             self._group_state.pop(group_id, None)
             if self._active and self._active.get("id") == group_id:
                 self._active = None
@@ -1470,11 +1523,15 @@ class StressManager:
     async def shutdown(self) -> None:
         for runtime in list(self._runtimes.values()):
             runtime.stop("服务进程关闭，任务中断", status="interrupted")
-        for task in list(self._group_tasks.values()):
+        tasks = [task for task in list(self._tasks.values()) if not task.done()]
+        for task in tasks:
             task.cancel()
-        for task in list(self._group_tasks.values()):
+        for task in tasks:
             try:
                 await task
             except (asyncio.CancelledError, Exception):
                 pass
+        # 兜底：异常路径仍留在运行期表里的任务，关库前用 shield 补写中断状态
+        for runtime in list(self._runtimes.values()):
+            await self._persist_runtime_safe(runtime, status="interrupted")
         await asyncio.sleep(0)

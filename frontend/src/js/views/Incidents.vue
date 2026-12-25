@@ -6,7 +6,8 @@ import { api } from '../api';
 import { toast, store, setSilenceMinutes } from '../store';
 import { EmptyState, LoadingBlock } from '../components.js';
 import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
-import { errorText, fmtDuration, eventDetailText } from '../utils';
+import { errorText, fmtDuration, eventDetailText, localIso, localDateTime } from '../utils';
+import { useSeq } from '../composables';
 
 const props = defineProps<{ query?: Record<string, any>; lockedSource?: string }>();
 
@@ -242,9 +243,7 @@ function normalizeAudit(res: any): any[] {
 }
 
 function defaultSilenceUntil(): string {
-  const d = new Date(Date.now() + 3600 * 1000);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return localDateTime(new Date(Date.now() + 3600 * 1000)).slice(0, 16);
 }
 
 // 批量静默与总览快捷静默共用同一套时长档位与本地时间格式
@@ -255,14 +254,16 @@ function silenceLabel(minutes: number): string {
   return `${minutes} 分钟`;
 }
 function localIsoAfterMinutes(minutes: number): string {
-  const d = new Date(Date.now() + minutes * 60000);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  return localIso(new Date(Date.now() + minutes * 60000));
 }
 
 // 异步回调可能在组件卸载后才完成，避免旧页面把地址栏改回自己的路由
 let alive = true;
 onBeforeUnmount(() => { alive = false; });
+const listSeq = useSeq();
+const allSeq = useSeq();
+const detailSeq = useSeq();
+const sourceSeq = useSeq();
 const lockedSource = computed(() => (props.lockedSource === 'dial' || props.lockedSource === 'monitor' ? props.lockedSource : ''));
 const hashBase = computed(() => (lockedSource.value === 'dial' ? '#/dial-alerts' : lockedSource.value === 'monitor' ? '#/monitor-alerts' : '#/incidents'));
 const pageTitle = computed(() => {
@@ -368,13 +369,10 @@ function normalizeItem(raw: any) {
 
 const visibleItems = computed<any[]>(() => {
   const list = items.value.map(normalizeItem);
-  // 级别由服务端筛选（保证分页总数准确），这里再兜一层，切换瞬间也不会闪出无关行
-  let filtered = list;
-  if (filters.severity) filtered = filtered.filter((x: any) => x.severity === filters.severity);
-  return filtered.slice().sort((a: any, b: any) => {
-    if (a.severityMeta.rank !== b.severityMeta.rank) return a.severityMeta.rank - b.severityMeta.rank;
-    return String(b.lastSeen).localeCompare(String(a.lastSeen));
-  });
+  // 级别由服务端筛选（保证分页总数准确），这里再兜一层，切换瞬间也不会闪出无关行；
+  // 顺序保持后端返回的 last_seen_at DESC，前端不再按级别重排，避免与分页/文案口径不一致
+  if (!filters.severity) return list;
+  return list.filter((x: any) => x.severity === filters.severity);
 });
 
 const statusCounts = computed(() => {
@@ -399,15 +397,19 @@ async function loadTargets() {
 }
 
 async function loadAll() {
+  const seq = allSeq.next();
   try {
     const res: any = await api.get(`/api/incidents?limit=200&source=${filters.source}`);
+    if (!allSeq.isCurrent(seq)) return;
     allItems.value = toArray(res);
   } catch (e) {
+    if (!allSeq.isCurrent(seq)) return;
     allItems.value = [];
   }
 }
 
 async function loadList(silent = false) {
+  const seq = listSeq.next();
   if (!silent) loading.value = true;
   refreshing.value = true;
   listError.value = '';
@@ -420,16 +422,20 @@ async function loadList(silent = false) {
     qs.set('limit', String(filters.limit));
     qs.set('offset', String(filters.offset));
     const res: any = await api.get(`/api/incidents?${qs.toString()}`);
+    if (!listSeq.isCurrent(seq)) return;
     const arr = toArray(res);
     items.value = arr;
     total.value = res && hasNum(res.total) ? Number(res.total) : arr.length;
   } catch (e) {
+    if (!listSeq.isCurrent(seq)) return;
     listError.value = errorText(e);
     items.value = [];
     total.value = 0;
   } finally {
-    loading.value = false;
-    refreshing.value = false;
+    if (listSeq.isCurrent(seq)) {
+      loading.value = false;
+      refreshing.value = false;
+    }
   }
 }
 
@@ -488,20 +494,29 @@ watch(
 );
 
 function resetFilters() {
+  const changed = !!(filters.status || filters.target_id || filters.severity);
   filters.status = '';
   filters.target_id = '';
   filters.severity = '';
   filters.offset = 0;
-  loadList(true);
+  // 筛选值变化时由 watch 统一触发一次加载与地址栏同步；未变化时手动刷新一次
+  if (!changed) {
+    applyFilters();
+    syncHash();
+  }
 }
 
 // 健康平台零异常时，引导用户查看历史已处置案例，避免"无从下手"。
 function showResolvedIncidents() {
+  const changed = filters.status !== 'resolved' || !!filters.target_id || !!filters.severity;
   filters.status = 'resolved';
   filters.target_id = '';
   filters.severity = '';
   filters.offset = 0;
-  loadList(true);
+  if (!changed) {
+    applyFilters();
+    syncHash();
+  }
 }
 
 function changePage(delta: number) {
@@ -648,18 +663,24 @@ async function loadSourceEvent() {
   const id = sourceEventId.value;
   if (!id || sourceEventLoadedFor === id) return;
   sourceEventLoadedFor = id;
+  const seq = sourceSeq.next();
   sourceEventLoading.value = true;
   try {
-    sourceEvent.value = await api.get('/api/monitor/events/' + encodeURIComponent(id));
+    const res = await api.get('/api/monitor/events/' + encodeURIComponent(id));
+    if (!sourceSeq.isCurrent(seq)) return;
+    sourceEvent.value = res;
   } catch (e) {
+    if (!sourceSeq.isCurrent(seq)) return;
     sourceEvent.value = null;
   } finally {
-    sourceEventLoading.value = false;
+    if (sourceSeq.isCurrent(seq)) sourceEventLoading.value = false;
   }
 }
 watch(sourceEventId, () => {
+  sourceSeq.invalidate();
   sourceEvent.value = null;
   sourceEventLoadedFor = '';
+  sourceEventLoading.value = false;
   loadSourceEvent();
 }, { immediate: true });
 const sourceEventText = computed(() => (sourceEvent.value ? eventDetailText(sourceEvent.value.detail, '') : ''));
@@ -731,45 +752,57 @@ const drawerSub = computed(() => {
   return parts.filter(Boolean).join(' · ');
 });
 
-async function loadEvents(id: string) {
+function detailStale(seq?: number): boolean {
+  return seq !== undefined && !detailSeq.isCurrent(seq);
+}
+
+async function loadEvents(id: string, seq?: number) {
   eventsNote.value = '';
   try {
     const res: any = await api.get(`/api/incidents/${encodeURIComponent(id)}/events`);
+    if (detailStale(seq)) return;
     events.value = normalizeEvents(res);
   } catch (e) {
+    if (detailStale(seq)) return;
     events.value = [];
     eventsNote.value = errorText(e);
   }
 }
 
-async function loadAudit(id: string) {
+async function loadAudit(id: string, seq?: number) {
   auditNote.value = '';
   try {
     const res: any = await api.get(`/api/audit?object_type=incident&object_id=${encodeURIComponent(id)}&limit=50&offset=0`);
+    if (detailStale(seq)) return;
     audit.value = normalizeAudit(res);
   } catch (e) {
+    if (detailStale(seq)) return;
     audit.value = [];
     auditNote.value = errorText(e);
   }
 }
 
-async function loadBaseline(targetId: string) {
+async function loadBaseline(targetId: string, seq?: number) {
   baselineNote.value = '';
   try {
     const res: any = await api.get(`/api/targets/${encodeURIComponent(targetId)}/baseline?days=7`);
+    if (detailStale(seq)) return;
     baseline.value = normalizeBaseline(res);
   } catch (e) {
+    if (detailStale(seq)) return;
     baseline.value = null;
     baselineNote.value = errorText(e);
   }
 }
 
-async function loadChanges(targetId: string) {
+async function loadChanges(targetId: string, seq?: number) {
   changesNote.value = '';
   try {
     const res: any = await api.get(`/api/targets/${encodeURIComponent(targetId)}/changes`);
+    if (detailStale(seq)) return;
     changes.value = normalizeChanges(res);
   } catch (e) {
+    if (detailStale(seq)) return;
     changes.value = [];
     changesNote.value = errorText(e);
   }
@@ -777,6 +810,7 @@ async function loadChanges(targetId: string) {
 
 async function openDetail(id: string) {
   if (!id || !alive) return;
+  const seq = detailSeq.next();
   selectedId.value = String(id);
   drawerOpen.value = true;
   activeTab.value = 'actions';
@@ -788,28 +822,33 @@ async function openDetail(id: string) {
   audit.value = [];
   baseline.value = null;
   changes.value = [];
+  clearErrors();
   try {
     const res: any = await api.get(`/api/incidents/${encodeURIComponent(id)}`);
+    if (!detailSeq.isCurrent(seq)) return;
     detail.value = res && res.incident ? res.incident : res;
   } catch (e) {
+    if (!detailSeq.isCurrent(seq)) return;
     detailError.value = errorText(e);
   } finally {
-    detailLoading.value = false;
+    if (detailSeq.isCurrent(seq)) detailLoading.value = false;
   }
-  if (!alive) return;
+  if (!alive || !detailSeq.isCurrent(seq)) return;
   const tid = detailTargetId.value;
   const isDialAlert = String((detail.value && detail.value.kind) || '') === 'slo';
   baselineNote.value = '';
   if (tid && isDialAlert) baselineNote.value = '拨测告警不展示监测基线';
   await Promise.all([
-    loadEvents(String(id)),
-    loadAudit(String(id)),
-    tid && !isDialAlert ? loadBaseline(tid) : Promise.resolve(),
-    tid ? loadChanges(tid) : Promise.resolve(),
+    loadEvents(String(id), seq),
+    loadAudit(String(id), seq),
+    tid && !isDialAlert ? loadBaseline(tid, seq) : Promise.resolve(),
+    tid ? loadChanges(tid, seq) : Promise.resolve(),
   ]);
 }
 
 function closeDetail() {
+  detailSeq.invalidate();
+  sourceSeq.invalidate();
   drawerOpen.value = false;
   selectedId.value = '';
   syncHash();
@@ -822,15 +861,22 @@ function clearErrors() {
   errors.until = '';
 }
 
+// 输入变更时即时清掉对应字段错误，避免提交后才消失
+watch(() => form.owner, () => { if (errors.owner) errors.owner = ''; });
+watch(() => form.close_reason, () => { if (errors.close_reason) errors.close_reason = ''; });
+watch(() => form.until, () => { if (errors.until) errors.until = ''; });
+
 function markError(field: string, message: string) {
   errors[field] = message;
   toast(message, 'warn');
 }
 
 async function refreshAfterAction(id: string) {
-  await Promise.all([loadList(true), loadAll(), loadEvents(id), loadAudit(id)]);
+  const seq = detailSeq.next();
+  await Promise.all([loadList(true), loadAll(), loadEvents(id, seq), loadAudit(id, seq)]);
   try {
     const res: any = await api.get(`/api/incidents/${encodeURIComponent(id)}`);
+    if (!detailSeq.isCurrent(seq)) return;
     detail.value = res && res.incident ? res.incident : res;
   } catch (e) {
     /* 详情刷新失败不阻断：保留上一次详情 */
@@ -1000,7 +1046,7 @@ onMounted(async () => {
     </div>
 
     <div class="card card-pad">
-      <SectionHead :title="filters.source === 'dial' ? '拨测告警列表' : '监测告警列表'" :desc="(filters.source === 'dial' ? '来自拨测 SLO 看门狗' : '来自监测事件') + '；按级别排序，状态 / 目标 / 级别 / 来源筛选均由服务端生效'">
+      <SectionHead :title="filters.source === 'dial' ? '拨测告警列表' : '监测告警列表'" :desc="(filters.source === 'dial' ? '来自拨测 SLO 看门狗' : '来自监测事件') + '；按最近更新时间倒序，状态 / 目标 / 级别 / 来源筛选均由服务端生效'">
         <template #actions>
           <span class="small muted">共 {{ visibleItems.length }} / {{ total }} 条</span>
         </template>
@@ -1068,7 +1114,7 @@ onMounted(async () => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="it in visibleItems" :key="it.id" class="table-click" @click="openDetail(it.id)">
+            <tr v-for="it in visibleItems" :key="it.id" class="table-click" tabindex="0" @click="openDetail(it.id)" @keydown.enter.self.prevent="openDetail(it.id)" @keydown.space.self.prevent="openDetail(it.id)">
               <td @click.stop>
                 <n-checkbox :checked="selectedIds.includes(it.id)" :disabled="!it.selectable"
                   :aria-label="'选择异常：' + it.title" @update:checked="() => toggleOne(it.id)" />

@@ -8,6 +8,7 @@ import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText, metricHelp,
 } from '../utils';
+import { useSeq } from '../composables';
 
 const props = defineProps<{ query?: Record<string, any> }>();
 
@@ -106,6 +107,8 @@ function dimDetailText(dim: any): string {
 
 const loading = ref(true);
 const error = ref('');
+const pollError = ref('');
+const eventsError = ref('');
 const targets = ref<any[]>([]);
 const status = ref<any>(null);
 const overview = ref<any[]>([]);
@@ -136,11 +139,15 @@ const eventTotalPages = computed(() => Math.max(1, Math.ceil((eventsTotal.value 
 const thresholds = ref<any>(null);
 const samplingId = ref('');
 const confirm = reactive<any>({ open: false, action: 'start', loading: false });
+const overviewSeq = useSeq();
+const detailSeq = useSeq();
+const eventsSeq = useSeq();
 let pollTimer: any = null;
 
 const configured = computed(() => !!(status.value && status.value.configured_targets && status.value.configured_targets.length));
 
 async function load() {
+  const seq = overviewSeq.next();
   loading.value = true;
   error.value = '';
   try {
@@ -149,9 +156,11 @@ async function load() {
       api.get('/api/monitor/status'),
       api.get('/api/monitor/overview'),
     ]);
+    if (!overviewSeq.isCurrent(seq)) return;
     targets.value = tRes.items || [];
     status.value = sRes;
     overview.value = oRes.items || [];
+    pollError.value = '';
     const previous = selectedId.value;
     const wanted = props.query && props.query.target ? String(props.query.target) : '';
     if (!previous && wanted && overview.value.some((c) => c.target_id === wanted)) {
@@ -161,32 +170,43 @@ async function load() {
     // 选中目标变化时由 watch 触发详情加载，此处只处理目标未变化的刷新
     if (previous && previous === selectedId.value) await loadDetail(true);
   } catch (e) {
+    if (!overviewSeq.isCurrent(seq)) return;
     error.value = errorText(e);
   } finally {
-    loading.value = false;
+    if (overviewSeq.isCurrent(seq)) loading.value = false;
   }
 }
 
 async function refreshOverview() {
+  const seq = overviewSeq.next();
   try {
     const [sRes, oRes]: any[] = await Promise.all([
       api.get('/api/monitor/status'),
       api.get('/api/monitor/overview'),
     ]);
+    if (!overviewSeq.isCurrent(seq)) return;
     status.value = sRes;
     overview.value = oRes.items || [];
+    pollError.value = '';
   } catch (e) {
-    // 轮询失败静默，保留上次数据
+    if (!overviewSeq.isCurrent(seq)) return;
+    // 轮询失败保留上次数据，但显式提示；下次成功自动清除
+    pollError.value = errorText(e);
   }
 }
 
 async function poll() {
+  // 首次加载/手动重试尚未结束时跳过本轮轮询，避免旧轮询把加载中的请求判为过期导致 loading 卡住
+  if (loading.value) return;
   await refreshOverview();
+  if (loading.value) return;
   if (selectedId.value) await loadDetail(true);
 }
 
 async function loadDetail(silent = false) {
   if (!selectedId.value) return;
+  const seq = detailSeq.next();
+  const evSeq = eventsSeq.next();
   if (!silent) detailLoading.value = true;
   detailError.value = '';
   const downsample = range.value === '1h' || range.value === '24h' ? 'raw' : 'minute';
@@ -197,16 +217,21 @@ async function loadDetail(silent = false) {
       api.get(eventsUrl()),
       api.get('/api/monitor/thresholds/' + base),
     ]);
+    if (!detailSeq.isCurrent(seq)) return;
     history.value = hRes.items || [];
-    events.value = eRes.items || [];
-    eventsTotal.value = eRes.total || 0;
-    await applyEventFocus();
     thresholds.value = thRes || null;
+    if (eventsSeq.isCurrent(evSeq)) {
+      events.value = eRes.items || [];
+      eventsTotal.value = eRes.total || 0;
+      eventsError.value = '';
+      await applyEventFocus();
+    }
   } catch (e) {
+    if (!detailSeq.isCurrent(seq)) return;
     detailError.value = errorText(e);
     if (!silent) toast(errorText(e), 'error');
   } finally {
-    if (!silent) detailLoading.value = false;
+    if (detailSeq.isCurrent(seq)) detailLoading.value = false;
   }
 }
 
@@ -272,13 +297,18 @@ async function applyEventFocus() {
 
 async function reloadEvents() {
   if (!selectedId.value) return;
+  const seq = eventsSeq.next();
   try {
     const res: any = await api.get(eventsUrl());
+    if (!eventsSeq.isCurrent(seq)) return;
     events.value = res.items || [];
     eventsTotal.value = res.total || 0;
+    eventsError.value = '';
     await applyEventFocus();
   } catch (e) {
-    // 刷新失败保留上次结果，避免时间线整块消失
+    if (!eventsSeq.isCurrent(seq)) return;
+    // 刷新失败保留上次结果，并显式提示
+    eventsError.value = errorText(e);
   }
 }
 
@@ -299,6 +329,7 @@ function askStop() {
 }
 
 async function confirmAction() {
+  if (confirm.loading) return;
   confirm.loading = true;
   try {
     if (confirm.action === 'start') {
@@ -802,6 +833,12 @@ const selectedKpis = computed<any[]>(() => {
         <div style="margin-top:8px"><n-button size="small" @click="load()">重试</n-button></div>
       </Callout>
     </div>
+    <div v-if="pollError" class="card card-pad mb16">
+      <Callout tone="warn" title="监测数据轮询刷新失败">
+        原因：{{ pollError }}。已保留上次数据；下次轮询成功会自动清除该提示。
+        <div style="margin-top:8px"><n-button size="small" @click="poll()">立即重试</n-button></div>
+      </Callout>
+    </div>
     <div v-if="loading" class="card card-pad"><LoadingBlock :rows="4" /></div>
 
     <template v-else>
@@ -855,7 +892,9 @@ const selectedKpis = computed<any[]>(() => {
       </div>
 
       <div v-else class="grid mb16" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px">
-        <div v-for="c in cards" :key="c.id" class="card lift" :style="cardStyle(c)" @click="selectTarget(c.id)">
+        <div v-for="c in cards" :key="c.id" class="card lift monitor-card" :style="cardStyle(c)" role="button" tabindex="0"
+             :aria-label="'查看目标 ' + c.name + ' 的监测详情'" :aria-pressed="selectedId === c.id ? 'true' : 'false'"
+             @click="selectTarget(c.id)" @keydown.enter.self.prevent="selectTarget(c.id)" @keydown.space.self.prevent="selectTarget(c.id)">
           <div class="target-card-head">
             <div style="min-width:0">
               <div class="target-name">{{ c.name }}</div>
@@ -1004,7 +1043,7 @@ const selectedKpis = computed<any[]>(() => {
                           </tbody>
                         </table>
                       </div>
-                      <div v-if="serverDetail.familyRows.length" class="table-wrap" style="max-height:240px;overflow-y:auto">
+                      <div v-if="serverDetail.familyRows.length" class="table-wrap scroll-box-240">
                         <table class="table dense">
                           <thead><tr><th>其余指标族</th><th>类型</th><th class="num">样本</th><th class="num">合计</th><th class="num">均值</th><th class="num">最大</th></tr></thead>
                           <tbody>
@@ -1064,6 +1103,10 @@ const selectedKpis = computed<any[]>(() => {
                 <n-button size="small" :disabled="eventPage >= eventTotalPages" @click="changeEventPage(1)">下一页</n-button>
               </div>
             </div>
+            <Callout v-if="eventsError" tone="warn" title="事件时间线刷新失败" class="mb8">
+              原因：{{ eventsError }}。已保留上次结果，可重试刷新。
+              <div style="margin-top:8px"><n-button size="small" @click="reloadEvents">重试</n-button></div>
+            </Callout>
             <Callout v-if="focusEventId" class="mb8" :tone="eventFocusMissing ? 'warn' : 'info'"
               :title="eventFocusMissing ? '找不到通知指向的事件' : (focusedEvent ? '该事件不在当前页，已单独展示' : '已定位到通知里的事件')">
               <div class="small flex between" style="gap:10px">
@@ -1094,7 +1137,7 @@ const selectedKpis = computed<any[]>(() => {
             <div v-if="!eventRows.length && eventPage > 1" class="small muted" style="text-align:center;margin-top:6px">
               当前页没有事件，可用右上方「上一页」返回或调整筛选条件。
             </div>
-            <div v-else class="flex-col" style="gap:9px;max-height:430px;overflow-y:auto">
+            <div v-else class="flex-col event-list-scroll">
               <div v-for="e in eventRows" :key="e.id" :id="'monitor-event-' + e.id"
                    :class="{ 'event-focus': String(e.id) === focusEventId }"
                    :style="{ borderLeft: '3px solid ' + e.color, padding: '2px 0 2px 10px' }">
@@ -1123,3 +1166,13 @@ const selectedKpis = computed<any[]>(() => {
       @cancel="confirm.open = false" @confirm="confirmAction" />
   </div>
 </template>
+
+<style scoped>
+.scroll-box-240 { max-height: 240px; overflow-y: auto; }
+.event-list-scroll { gap: 9px; max-height: 430px; overflow-y: auto; }
+/* 低视口下取消嵌套滚动，交给页面整体滚动 */
+@media (max-height: 720px) {
+  .scroll-box-240,
+  .event-list-scroll { max-height: none; overflow-y: visible; }
+}
+</style>

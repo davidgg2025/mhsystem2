@@ -3,13 +3,7 @@ import vue from '@vitejs/plugin-vue';
 
 export default defineConfig({
   plugins: [vue()],
-  resolve: {
-    // 迁移期：存量视图用字符串模板，需要带运行时编译器的 Vue 构建；
-    // 全部迁入 SFC 后改回默认运行时构建以减小体积。
-    alias: {
-      vue: 'vue/dist/vue.esm-bundler.js',
-    },
-  },
+  // 全部视图与共享组件均为 SFC，使用标准 Vue 运行时构建（不引运行时模板编译器）
   define: {
     __VUE_OPTIONS_API__: 'true',
     __VUE_PROD_DEVTOOLS__: 'false',

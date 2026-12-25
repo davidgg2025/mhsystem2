@@ -61,7 +61,6 @@ const timeInfo = ref<any>(null);
 
 const mode = ref('single'); // single | group
 const phase = ref('idle'); // idle | running | finished
-const busy = ref(false);
 const formError = ref('');
 
 const form = reactive<any>({
@@ -275,10 +274,11 @@ function validateGroup(): string {
 function circuitPayload() {
   return {
     enabled: !!form.breaker_enabled,
-    window_sec: Number(form.breaker_window) || 5,
-    success_rate_threshold: Number(form.breaker_success) || 90,
-    error_ratio_threshold: Number(form.breaker_error) || 20,
-    consecutive_connection_failures: Number(form.breaker_conn) || 5,
+    window_sec: numOrNull(form.breaker_window) ?? 5,
+    success_rate_threshold: numOrNull(form.breaker_success) ?? 90,
+    // 错误占比阈值允许填 0，不能用 || 吞掉
+    error_ratio_threshold: numOrNull(form.breaker_error) ?? 20,
+    consecutive_connection_failures: numOrNull(form.breaker_conn) ?? 5,
   };
 }
 
@@ -477,6 +477,7 @@ function askRerun() {
 }
 
 async function confirmOk() {
+  if (confirmState.loading) return;
   const kind = confirmState.kind;
   confirmState.loading = true;
   try {
@@ -1479,10 +1480,10 @@ const conclusionText = computed(() => {
               <n-button v-if="preview.removed.length" size="small" quaternary @click="restoreSpecs">恢复已移除 {{ preview.removed.length }} 个</n-button>
             </div>
             <div v-if="preview.loading"><LoadingBlock :rows="2" /></div>
-            <div v-else class="flex flex-wrap" style="gap:5px;max-height:132px;overflow-y:auto">
+            <div v-else class="flex flex-wrap spec-list">
               <span v-for="s in visibleSpecs" :key="s.label" class="badge badge-muted" style="gap:5px">
                 {{ s.label }}
-                <span style="cursor:pointer;color:var(--danger)" @click="removeSpec(s)">×</span>
+                <span role="button" tabindex="0" style="cursor:pointer;color:var(--danger)" :aria-label="'移除档位 ' + s.label" @click="removeSpec(s)" @keydown.enter.self.prevent="removeSpec(s)" @keydown.space.self.prevent="removeSpec(s)">×</span>
               </span>
               <span v-if="!visibleSpecs.length" class="small muted">全部档位已移除，请恢复或调整矩阵。</span>
             </div>
@@ -1492,7 +1493,8 @@ const conclusionText = computed(() => {
             <label>图片库（可选，多选后按{{ form.image_mode === 'cycle' ? '轮询' : '随机' }}方式附加）</label>
             <div v-if="images.length" class="flex flex-wrap" style="gap:6px">
               <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: form.image_ids.indexOf(img.id) >= 0 }"
-                @click="toggleImage(img.id)" :title="img.filename">
+                role="button" tabindex="0" :aria-label="'选择图片 ' + img.filename" :aria-pressed="form.image_ids.indexOf(img.id) >= 0 ? 'true' : 'false'"
+                @click="toggleImage(img.id)" @keydown.enter.self.prevent="toggleImage(img.id)" @keydown.space.self.prevent="toggleImage(img.id)" :title="img.filename">
                 <img :src="img.url" :alt="img.filename" />
               </div>
             </div>
@@ -1562,7 +1564,7 @@ const conclusionText = computed(() => {
             </span>
           </Callout>
 
-          <n-button type="primary" size="large" style="width:100%" @click="askStart" :disabled="busy || phase === 'running' || !form.target_id" :loading="busy">
+          <n-button type="primary" size="large" style="width:100%" @click="askStart" :disabled="phase === 'running' || !form.target_id">
             {{ phase === 'running' ? '已有任务运行中' : (mode === 'group' ? '启动任务组' : '启动压测') }}
           </n-button>
         </div>
@@ -1663,7 +1665,7 @@ const conclusionText = computed(() => {
             <SectionHead title="子任务进度" desc="按矩阵顺序串行执行，失败策略见配置">
               <template #actions><StBadge status="unknown" :label="groupChildren.length + ' 个'" /></template>
             </SectionHead>
-            <div class="flex-col" style="gap:6px;max-height:320px;overflow-y:auto">
+            <div class="flex-col child-list">
               <div v-for="c in groupChildren" :key="c.id" class="flex between" style="gap:10px;padding:5px 0;border-bottom:1px dashed var(--border)">
                 <div style="min-width:0">
                   <div class="small" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.name }}</div>
@@ -1880,7 +1882,7 @@ const conclusionText = computed(() => {
                         </tbody>
                       </table>
                     </div>
-                    <div v-if="serverFamilyRows.length" class="table-wrap" style="max-height:240px;overflow-y:auto">
+                    <div v-if="serverFamilyRows.length" class="table-wrap family-scroll">
                       <table class="table dense">
                         <thead><tr><th>其余指标族</th><th>类型</th><th class="num">样本</th><th class="num">合计</th><th class="num">均值</th><th class="num">最大</th></tr></thead>
                         <tbody>
@@ -1939,3 +1941,15 @@ const conclusionText = computed(() => {
       @cancel="confirmState.open = false" @confirm="confirmOk" />
   </div>
 </template>
+
+<style scoped>
+.spec-list { gap: 5px; max-height: 132px; overflow-y: auto; }
+.child-list { gap: 6px; max-height: 320px; overflow-y: auto; }
+.family-scroll { max-height: 240px; overflow-y: auto; }
+/* 低视口下取消嵌套滚动，交给页面整体滚动 */
+@media (max-height: 720px) {
+  .spec-list,
+  .child-list,
+  .family-scroll { max-height: none; overflow-y: visible; }
+}
+</style>

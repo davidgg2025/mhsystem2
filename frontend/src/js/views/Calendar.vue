@@ -6,17 +6,13 @@ import { api } from '../api';
 import { toast } from '../store';
 import { Modal, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { PageHead, SectionHead, Callout } from '../ui.js';
-import { fmtDateTime, slotBadgeClass, errorText } from '../utils';
+import { fmtDateTime, localDateTime, slotBadgeClass, errorText } from '../utils';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const DAY_TYPE_LABELS: Record<string, string> = { normal: '默认规则', holiday: '节假日', special_workday: '特殊工作日' };
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
-}
-function fmtLocalDate(d: Date): string {
-  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
-    + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
 }
 
 const loading = ref(true);
@@ -172,7 +168,7 @@ const countdownText = computed(() => {
 });
 
 function tick() {
-  clock.value = fmtLocalDate(new Date());
+  clock.value = localDateTime(new Date());
   if (countdown.value > 0) countdown.value -= 1;
   if (countdown.value <= 0 && !switching.value) {
     switching.value = true;
@@ -255,7 +251,8 @@ onBeforeUnmount(() => {
           <div v-for="(w, wi) in WEEKDAYS" :key="'wd-' + wi" class="small muted" style="text-align:center;padding:3px 0">{{ w }}</div>
           <template v-for="cell in cells" :key="cell.key">
             <div v-if="cell.blank" class="cal-day-blank"></div>
-            <div v-else class="cal-day" :style="dayStyle(cell)" @click="openDay(cell)">
+            <div v-else class="cal-day" :style="dayStyle(cell)" role="button" tabindex="0" :aria-label="'查看 ' + cell.date + ' 详情'"
+                 @click="openDay(cell)" @keydown.enter.self.prevent="openDay(cell)" @keydown.space.self.prevent="openDay(cell)">
               <div class="flex between" style="gap:4px">
                 <span class="mono small" :style="cell.date === today ? 'font-weight:600;color:var(--primary-600)' : ''">{{ cell.day }}</span>
                 <span v-if="dayTypeShort(cell)" class="badge cal-day-type"

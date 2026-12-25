@@ -73,7 +73,7 @@ from .services.chat import ChatService
 from .services.dialer import Dialer
 from .services.image_service import ImageService
 from .services.incidents import IncidentService
-from .services.maintenance import MaintenanceService
+from .services.maintenance import AUTO_CLEANUP_INTERVAL_SEC, MaintenanceService
 from .services.monitor import MonitorManager
 from .services.notify import NotifyService
 from .services.operations import OperationsService
@@ -283,6 +283,31 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
         except Exception as exc:  # 备份失败不阻断启动，但要记录
             log.warning("启动自动备份失败：%s", exc)
             app.state.startup_backup = {"error": str(exc)}
+
+        # 启动时执行一次自动清理；之后由后台循环每日执行，可取消且异常只记录日志
+        try:
+            startup_cleanup = await maintenance.auto_cleanup()
+            app.state.startup_cleanup = startup_cleanup
+            if any(int(value or 0) for value in (startup_cleanup.get("deleted") or {}).values()):
+                log.info("启动自动清理完成：%s", startup_cleanup.get("deleted"))
+        except Exception as exc:
+            log.warning("启动自动清理失败：%s", exc, exc_info=True)
+            app.state.startup_cleanup = {"error": str(exc)}
+
+        async def _auto_cleanup_loop() -> None:
+            """每日自动清理：保留策略见 maintenance 模块常量，异常记录日志不终止循环。"""
+            while True:
+                try:
+                    await asyncio.sleep(AUTO_CLEANUP_INTERVAL_SEC)
+                    result = await maintenance.auto_cleanup()
+                    if any(int(value or 0) for value in (result.get("deleted") or {}).values()):
+                        log.info("每日自动清理完成：%s", result.get("deleted"))
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.warning("每日自动清理失败：%s", exc, exc_info=True)
+
+        cleanup_task = asyncio.create_task(_auto_cleanup_loop())
         schema_version = await asyncio.to_thread(current_schema_version, cfg.db_path)
         log.info(
             "平台已启动：http://%s:%s（版本 %s，实例 %s，schema v%s，中断任务复位 %s）",
@@ -298,7 +323,8 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
         finally:
             escalation_task.cancel()
             brief_task.cancel()
-            for task in (escalation_task, brief_task):
+            cleanup_task.cancel()
+            for task in (escalation_task, brief_task, cleanup_task):
                 try:
                     await task
                 except (asyncio.CancelledError, Exception):

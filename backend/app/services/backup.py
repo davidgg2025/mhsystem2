@@ -29,6 +29,20 @@ async def backup_database(db_path: Path, dest_path: Path) -> Path:
     return dest_path
 
 
+# 各类备份文件按前缀保留最近 N 份（模块常量默认值，不新增配置项与数据库迁移）。
+# 只匹配已知前缀与扩展名，避免误删当前主库 app.db 或其他无关文件。
+BACKUP_KEEP_DEFAULTS: dict[str, int] = {
+    "daily-": 7,
+    "startup-": 7,
+    "manual-": 10,
+    "pre-clean-": 5,
+    "pre-restore-": 5,
+    "pre-migrate-": 5,
+    "export-": 10,
+}
+BACKUP_PREFIX_SUFFIX: dict[str, str] = {"export-": ".zip"}
+
+
 def prune_backups(directory: Path, prefix: str, keep: int = 7) -> list[str]:
     if not directory.exists():
         return []
@@ -40,6 +54,55 @@ def prune_backups(directory: Path, prefix: str, keep: int = 7) -> list[str]:
             removed.append(old.name)
         except OSError:
             pass
+    return removed
+
+
+def prune_retained_backups(
+    directory: Path,
+    keep_map: dict[str, int] | None = None,
+    *,
+    protect: set[Path] | None = None,
+) -> list[str]:
+    """按前缀保留最近的备份文件，返回被删除的文件名列表。
+
+    - 只处理 BACKUP_KEEP_DEFAULTS 中声明的前缀，绝不触碰 app.db / app.db-wal / app.db-shm；
+    - 每个前缀至少保留 1 份（最新文件不会被删）；
+    - protect 中的路径（如正在使用的备份）跳过；
+    - 纯同步操作，调用方负责放进线程池。
+    """
+    if not directory.exists():
+        return []
+    rules = keep_map or BACKUP_KEEP_DEFAULTS
+    protected: set[Path] = set()
+    for item in protect or set():
+        try:
+            protected.add(Path(item).resolve())
+        except OSError:
+            continue
+    removed: list[str] = []
+    for prefix, keep in rules.items():
+        try:
+            keep_count = max(1, int(keep))
+        except Exception:
+            keep_count = 1
+        suffix = BACKUP_PREFIX_SUFFIX.get(prefix, ".db")
+        files: list[Path] = []
+        for path in directory.glob(f"{prefix}*{suffix}"):
+            try:
+                if not path.is_file():
+                    continue
+                if path.resolve() in protected:
+                    continue
+                files.append(path)
+            except OSError:
+                continue
+        files.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+        for old in files[keep_count:]:
+            try:
+                old.unlink()
+                removed.append(old.name)
+            except OSError:
+                pass
     return removed
 
 
@@ -61,8 +124,7 @@ async def startup_backup(cfg: AppConfig) -> dict:
         result["daily"] = daily_path.name
         result["created"].append(daily_path.name)
 
-    await asyncio.to_thread(prune_backups, cfg.backups_dir, "daily-", 7)
-    await asyncio.to_thread(prune_backups, cfg.backups_dir, "startup-", 7)
+    await asyncio.to_thread(prune_retained_backups, cfg.backups_dir)
     return result
 
 

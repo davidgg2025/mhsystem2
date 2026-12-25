@@ -8,6 +8,7 @@ import secrets
 import time
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 from fastapi import APIRouter, Body, File, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -17,10 +18,37 @@ from ..core.errors import AppError, bad_request, not_found
 from ..core.security import origin_allowed
 from ..core.timeutil import now_iso, now_local
 from ..services.backup import list_backups, manual_backup
-from ..services.report import build_comparison, compare_diagnostic_points, write_stress_report
+from ..services.report import build_comparison, compare_diagnostic_points, sanitize_filename, write_stress_report
 from ..db.migrations import current_schema_version
 
 router = APIRouter(prefix="/api")
+
+UPLOAD_CHUNK_BYTES = 1024 * 1024
+MAX_RESTORE_UPLOAD_BYTES = 500 * 1024 * 1024
+_DIAL_TREND_HOURS = {"1h": 1, "24h": 24, "7d": 24 * 7, "all": None}
+
+
+def _limit_text(max_bytes: int) -> str:
+    if max_bytes >= 1024 * 1024 and max_bytes % (1024 * 1024) == 0:
+        return f"{max_bytes // (1024 * 1024)}MB"
+    if max_bytes >= 1024 and max_bytes % 1024 == 0:
+        return f"{max_bytes // 1024}KB"
+    return f"{max_bytes} 字节"
+
+
+async def _read_upload_limited(file: UploadFile, max_bytes: int, code: str, label: str) -> bytes:
+    """按块读取上传文件并在超限时立即拒绝，避免一次性把超大文件读入内存。"""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise AppError(code, f"{label}超过大小上限 {_limit_text(max_bytes)}", status_code=413)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _st(request: Request):
@@ -140,7 +168,7 @@ async def system_export(request: Request, include_images: bool = Query(True)):
 @router.post("/system/restore")
 async def system_restore(request: Request, file: UploadFile = File(...)):
     st = _st(request)
-    data = await file.read()
+    data = await _read_upload_limited(file, MAX_RESTORE_UPLOAD_BYTES, "BACKUP_TOO_LARGE", "备份文件")
     result = await st.maintenance.restore_archive(data)
     await st.audit.record(
         "system.restore",
@@ -274,8 +302,11 @@ async def list_images(request: Request):
 
 @router.post("/images")
 async def upload_image(request: Request, file: UploadFile = File(...)):
-    data = await file.read()
-    meta = await _st(request).images.upload(file.filename or "image", data)
+    st = _st(request)
+    settings = await st.settings.all()
+    max_mb = max(1, int(settings.get("max_image_size_mb", 10)))
+    data = await _read_upload_limited(file, max_mb * 1024 * 1024, "IMAGE_TOO_LARGE", "图片")
+    meta = await st.images.upload(file.filename or "image", data)
     return meta
 
 
@@ -409,14 +440,12 @@ async def dials_trend(
     limit: int = 500,
 ):
     st = _st(request)
+    range_key = str(range_ or "24h").strip().lower()
+    if range_key not in _DIAL_TREND_HOURS:
+        raise bad_request("range 仅支持 1h、24h、7d 或 all", "INVALID_RANGE")
     now = now_local()
-    since = None
-    if range_ == "1h":
-        since = (now - timedelta(hours=1)).isoformat(timespec="seconds")
-    elif range_ == "24h":
-        since = (now - timedelta(hours=24)).isoformat(timespec="seconds")
-    elif range_ == "7d":
-        since = (now - timedelta(days=7)).isoformat(timespec="seconds")
+    hours = _DIAL_TREND_HOURS[range_key]
+    since = None if hours is None else (now - timedelta(hours=hours)).isoformat(timespec="seconds")
     points = await st.dials.trend(
         target_id,
         since,
@@ -425,7 +454,7 @@ async def dials_trend(
         status=status,
         keyword=(keyword or "")[:64] or None,
     )
-    return {"items": points, "range": range_}
+    return {"items": points, "range": range_key}
 
 
 @router.get("/dials")
@@ -719,18 +748,51 @@ async def stress_compare(request: Request, ids: str = Query(...)):
     return build_comparison(tasks, thresholds=await _compare_thresholds(st))
 
 
-@router.get("/stress/tasks/{task_id}/report")
-async def stress_report(request: Request, task_id: str, format: str = Query("html")):
-    st = _st(request)
+def _report_file_paths(cfg, task: dict) -> tuple[Path, Path]:
+    """与 write_stress_report 一致的命名规则，用于在 GET 时命中已留存的报告文件。"""
+    stamp = (task.get("finished_at") or task.get("created_at") or now_iso()).replace("-", "").replace(":", "").replace("T", "-")
+    base = sanitize_filename(f"{task.get('name') or '压测报告'}-{task.get('id', '')[:8]}-{stamp}")
+    return cfg.reports_dir / f"{base}.html", cfg.reports_dir / f"{base}.csv"
+
+
+async def _load_stress_task(st, task_id: str) -> dict:
     task = await st.stress.get_task(task_id)
     if task.get("kind") == "group":
         children, _ = await st.stress.repo.list(parent_id=task_id, limit=500)
         task["children"] = sorted(children, key=lambda c: c.get("queue_index") or 0)
-    info = await asyncio.to_thread(write_stress_report, st.cfg, task)
-    await st.stress.repo.update(
-        task_id,
-        {"report_html_path": info["html_path"], "report_csv_path": info["csv_path"]},
-    )
+    return task
+
+
+async def _stress_report_info(st, task: dict) -> dict:
+    """优先复用已存在的报告文件，仅在缺失时生成；GET 不更新数据库中的报告路径字段。"""
+    stored_html = str(task.get("report_html_path") or "")
+    stored_csv = str(task.get("report_csv_path") or "")
+    if stored_html and stored_csv:
+        html_path, csv_path = Path(stored_html), Path(stored_csv)
+    else:
+        html_path, csv_path = _report_file_paths(st.cfg, task)
+
+    def _existing() -> dict | None:
+        if html_path.is_file() and csv_path.is_file():
+            return {
+                "html_path": str(html_path),
+                "csv_path": str(csv_path),
+                "html_name": html_path.name,
+                "csv_name": csv_path.name,
+            }
+        return None
+
+    info = await asyncio.to_thread(_existing)
+    if info is None:
+        info = await asyncio.to_thread(write_stress_report, st.cfg, task)
+    return info
+
+
+@router.get("/stress/tasks/{task_id}/report")
+async def stress_report(request: Request, task_id: str, format: str = Query("html")):
+    st = _st(request)
+    task = await _load_stress_task(st, task_id)
+    info = await _stress_report_info(st, task)
     fmt = (format or "html").lower()
     path = info["html_path"] if fmt == "html" else info["csv_path"]
     media = "text/html; charset=utf-8" if fmt == "html" else "text/csv; charset=utf-8"
@@ -740,14 +802,8 @@ async def stress_report(request: Request, task_id: str, format: str = Query("htm
 @router.get("/stress/tasks/{task_id}/report/info")
 async def stress_report_info(request: Request, task_id: str):
     st = _st(request)
-    task = await st.stress.get_task(task_id)
-    if task.get("kind") == "group":
-        children, _ = await st.stress.repo.list(parent_id=task_id, limit=500)
-        task["children"] = sorted(children, key=lambda c: c.get("queue_index") or 0)
-    info = await asyncio.to_thread(write_stress_report, st.cfg, task)
-    await st.stress.repo.update(
-        task_id, {"report_html_path": info["html_path"], "report_csv_path": info["csv_path"]}
-    )
+    task = await _load_stress_task(st, task_id)
+    info = await _stress_report_info(st, task)
     info["reports_dir"] = str(st.cfg.reports_dir)
     return info
 

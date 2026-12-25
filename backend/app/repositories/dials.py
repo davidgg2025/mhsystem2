@@ -276,9 +276,11 @@ class DialRepository:
                 success_rate, qps, ttft_p95_ms, tpot_p95_ms, e2e_p95_ms,
                 theoretical_hit_rate, actual_hit_rate, actual_hit_rate_source,
                 deviation_pp, status, time_slot, created_at
-                FROM dial_records{clause} ORDER BY created_at ASC LIMIT ?""",
+                FROM dial_records{clause} ORDER BY created_at DESC, id DESC LIMIT ?""",
             [*params, int(limit)],
         )
+        # 先取最新 N 条，再反转为时间升序，满足前端折线图从左到右的时间轴
+        rows.reverse()
         return rows
 
     async def mark_running_interrupted(self) -> int:

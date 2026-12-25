@@ -4,10 +4,13 @@ import {
   errorText,
   eventDetailText,
   fmtDuration,
+  fmtLocalTime,
   fmtMs,
   fmtNum,
   fmtPct,
   fmtTime,
+  localDateTime,
+  localIso,
   headersToText,
   hitBarColor,
   hitSourceLabel,
@@ -43,6 +46,22 @@ describe('数值与时间格式', () => {
 
   it('时间戳截取本地时间', () => {
     expect(fmtTime('2026-12-25T19:00:00')).toBe('12-25 19:00:00');
+  });
+
+  it('本地 naive ISO 时间不受 UTC 偏移影响且补零', () => {
+    expect(localIso(new Date(2026, 0, 2, 3, 4, 5))).toBe('2026-01-02T03:04:05');
+    expect(localIso(new Date(2026, 11, 25, 19, 0, 0))).toBe('2026-12-25T19:00:00');
+    expect(localDateTime(new Date(2026, 11, 25, 9, 8, 7))).toBe('2026-12-25 09:08:07');
+  });
+
+  it('本地时间展示兼容 naive 与带时区时间', () => {
+    expect(fmtLocalTime('2026-12-25T19:05:09')).toBe('12-25 19:05:09');
+    expect(fmtLocalTime('2026-12-25T19:05:09', true)).toBe('2026-12-25 19:05:09');
+    expect(fmtLocalTime('', true)).toBe('—');
+    expect(fmtLocalTime(null)).toBe('—');
+    expect(fmtLocalTime('2026-13-45T99:99:99Z')).toBe('—');
+    expect(fmtLocalTime('2026-12-25T19:05:09Z')).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(fmtLocalTime('2026-12-25T19:05:09+08:00', true)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   });
 });
 

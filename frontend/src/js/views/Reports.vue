@@ -8,6 +8,7 @@ import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from 
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText,
 } from '../utils';
+import { useSeq, useDebounced } from '../composables';
 
 const props = defineProps<{ query?: Record<string, string> }>();
 
@@ -74,6 +75,8 @@ const selected = ref<string[]>([]);
 const peerBusy = ref('');
 // 地址栏同步开关：挂载时先按深链回填筛选，回填过程不写地址栏、也不触发额外请求
 let hashReady = false;
+const listSeq = useSeq();
+const detailSeq = useSeq();
 
 const targetOptions = computed(() => [
   { label: '全部目标', value: '' },
@@ -121,18 +124,21 @@ async function exportTasks() {
 }
 
 async function loadList() {
+  const seq = listSeq.next();
   loading.value = true;
   error.value = '';
   try {
     const res: any = await api.get('/api/stress/tasks?' + listQuery());
+    if (!listSeq.isCurrent(seq)) return;
     items.value = res.items || [];
     total.value = res.total || 0;
   } catch (e) {
+    if (!listSeq.isCurrent(seq)) return;
     error.value = errorText(e);
     items.value = [];
     total.value = 0;
   } finally {
-    loading.value = false;
+    if (listSeq.isCurrent(seq)) loading.value = false;
   }
 }
 
@@ -155,7 +161,13 @@ function syncHash() {
   }
 }
 
+// 关键词逐字输入，300ms 防抖后查询，避免每敲一个字就打一次接口
+// 防抖器挂在组件作用域上：卸载时自动取消未触发的定时器
+const keywordDebounce = useDebounced(() => applyFilters(), 300);
+
 function applyFilters() {
+  // 手动点「刷新」时取消尚未触发的关键词防抖，避免同一次检索发两遍请求
+  keywordDebounce.cancel();
   page.value = 0;
   loadList();
   syncHash();
@@ -170,14 +182,11 @@ watch(
   }
 );
 
-// 关键词逐字输入，300ms 防抖后查询，避免每敲一个字就打一次接口
-let keywordTimer: any = null;
 watch(
   () => filters.keyword,
   () => {
     if (!hashReady) return;
-    if (keywordTimer) clearTimeout(keywordTimer);
-    keywordTimer = setTimeout(() => applyFilters(), 300);
+    keywordDebounce.trigger();
   }
 );
 function nextPage() {
@@ -217,6 +226,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize))
 // ---------------- 详情 ----------------
 let detailId = '';
 async function openDetail(id: string) {
+  const seq = detailSeq.next();
   detailId = id;
   detail.open = true;
   detail.loading = true;
@@ -225,15 +235,19 @@ async function openDetail(id: string) {
   detail.report = null;
   syncHash();
   try {
-    detail.record = await api.get('/api/stress/tasks/' + id);
+    const record = await api.get('/api/stress/tasks/' + id);
+    if (!detailSeq.isCurrent(seq)) return;
+    detail.record = record;
   } catch (e) {
+    if (!detailSeq.isCurrent(seq)) return;
     detail.error = errorText(e);
     toast(errorText(e), 'error');
   } finally {
-    detail.loading = false;
+    if (detailSeq.isCurrent(seq)) detail.loading = false;
   }
 }
 function closeDetail() {
+  detailSeq.invalidate();
   detail.open = false;
   detailId = '';
   syncHash();
@@ -429,7 +443,7 @@ function askRerun(record: any) {
   rerunState.record = record;
 }
 async function confirmRerun() {
-  if (!rerunState.record) return;
+  if (!rerunState.record || rerunState.loading) return;
   rerunState.loading = true;
   try {
     await api.post(`/api/stress/tasks/${rerunState.record.id}/rerun`, {});
@@ -448,7 +462,7 @@ function askDelete(record: any) {
   delState.record = record;
 }
 async function confirmDelete() {
-  if (!delState.record) return;
+  if (!delState.record || delState.loading) return;
   delState.loading = true;
   try {
     await api.del('/api/stress/tasks/' + delState.record.id);
@@ -610,7 +624,7 @@ const detailKpis = computed(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in rows" :key="row.id" class="table-click" @click="openDetail(row.id)">
+              <tr v-for="row in rows" :key="row.id" class="table-click" tabindex="0" @click="openDetail(row.id)" @keydown.enter.self.prevent="openDetail(row.id)" @keydown.space.self.prevent="openDetail(row.id)">
                 <td @click.stop>
                   <n-checkbox :checked="selected.indexOf(row.id) >= 0" :disabled="!row.selectable" @update:checked="(v: boolean) => toggleSelect(row.id, v)" :aria-label="'选择报告 ' + (row.name || row.id)" />
                 </td>

@@ -30,6 +30,33 @@ export function fmtBytes(v: unknown): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+// 本地 naive ISO 时间（YYYY-MM-DDTHH:mm:ss），与后端持久化口径一致；禁止用 toISOString（UTC）
+export function localIso(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+    + `T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+// 本地时间展示（YYYY-MM-DD HH:mm:ss），用于表单预览等本机时间文案
+export function localDateTime(d: Date = new Date()): string {
+  return localIso(d).replace('T', ' ');
+}
+
+// 展示后端时间：无时区按 naive 原样截取，带时区（Z/±hh:mm）换算成本地时间
+export function fmtLocalTime(iso: unknown, withDate = false): string {
+  if (!iso) return '—';
+  const s = String(iso);
+  const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(s);
+  if (!hasTz) return withDate ? fmtDateTime(s) : fmtTime(s);
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '—';
+  const mdhm = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return withDate ? `${d.getFullYear()}-${mdhm}` : mdhm;
+}
+
 export function fmtTime(iso: unknown): string {
   if (!iso) return '—';
   const s = String(iso);

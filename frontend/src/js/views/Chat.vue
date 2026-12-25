@@ -5,7 +5,7 @@ import { api, LOCAL_TOKEN } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, EmptyState, LoadingBlock } from '../components.js';
 import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
-import { errorText, fmtMs, fmtNum, fmtPct, fmtTime } from '../utils';
+import { errorText, fmtMs, fmtNum, fmtPct, fmtTime, localIso } from '../utils';
 
 function newSessionState() {
   return { id: '', target_id: '', title: '', messages: [] as any[] };
@@ -319,7 +319,7 @@ async function send() {
     content: text,
     image_id: imageId || null,
     image_name: imageMeta ? imageMeta.filename : null,
-    created_at: new Date().toISOString().slice(0, 19),
+    created_at: localIso(),
   });
   const assistant = reactive<any>({
     role: 'assistant',
@@ -328,7 +328,7 @@ async function send() {
     error: null,
     streaming: true,
     started_at: Date.now(),
-    created_at: new Date().toISOString().slice(0, 19),
+    created_at: localIso(),
   });
   session.messages.push(assistant);
   form.text = '';
@@ -578,7 +578,7 @@ onBeforeUnmount(() => {
           </Callout>
           <EmptyState v-else-if="!sessions.length" title="暂无会话" desc="发送第一条消息即可开始。" />
           <div v-else class="chat-session-list">
-            <div v-for="s in sessions" :key="s.id" class="chat-session" :class="{ 'is-active': session.id === s.id }" @click="openSession(s)">
+            <div v-for="s in sessions" :key="s.id" class="chat-session" :class="{ 'is-active': session.id === s.id }" role="button" tabindex="0" :aria-label="'打开会话 ' + (s.title || s.id)" @click="openSession(s)" @keydown.enter.self.prevent="openSession(s)" @keydown.space.self.prevent="openSession(s)">
               <div class="chat-session-main">
                 <div class="chat-session-title" :title="s.title">{{ s.title || '未命名会话' }}</div>
                 <div class="chat-session-meta">{{ s.target_name }} · {{ s.message_count }} 条 · {{ fmtTime(s.updated_at) }}</div>

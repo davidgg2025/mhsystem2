@@ -86,10 +86,24 @@ class ChatService:
         if not text and not image_id:
             raise bad_request("请输入消息内容", "INVALID_CHAT")
         settings = await self.settings.all()
-        max_tokens = int(payload.get("max_tokens") or min(512, int(settings.get("default_dial_max_tokens", 32)) * 8))
+        raw_max_tokens = payload.get("max_tokens")
+        if raw_max_tokens is None or raw_max_tokens == "":
+            max_tokens = min(512, int(settings.get("default_dial_max_tokens", 32)) * 8)
+        else:
+            try:
+                max_tokens = int(raw_max_tokens)
+            except (TypeError, ValueError) as exc:
+                raise bad_request("max_tokens 应为整数", "INVALID_MAX_TOKENS") from exc
         if not (1 <= max_tokens <= 8192):
             raise bad_request("max_tokens 应在 1–8192 之间", "INVALID_MAX_TOKENS")
-        temperature = float(payload.get("temperature") if payload.get("temperature") is not None else 0.7)
+        raw_temperature = payload.get("temperature")
+        if raw_temperature is None or raw_temperature == "":
+            temperature = 0.7
+        else:
+            try:
+                temperature = float(raw_temperature)
+            except (TypeError, ValueError) as exc:
+                raise bad_request("temperature 应为数字", "INVALID_TEMPERATURE") from exc
         if not (0.0 <= temperature <= 2.0):
             raise bad_request("temperature 应在 0–2 之间", "INVALID_TEMPERATURE")
         session_id = payload.get("session_id")
@@ -100,6 +114,10 @@ class ChatService:
                 raise not_found("会话不存在")
             if session["target_id"] != target_id:
                 raise bad_request("会话所属目标与当前目标不一致", "INVALID_CHAT")
+        # 先校验图片再创建会话，避免图片不存在时遗留空会话
+        image_data = None
+        if image_id:
+            image_data = await self.images.data_url(str(image_id))
         if session is None:
             title = text[:24] if text else "图片对话"
             session = await self.repo.create(
@@ -112,9 +130,6 @@ class ChatService:
                     "messages": [],
                 }
             )
-        image_data = None
-        if image_id:
-            image_data = await self.images.data_url(str(image_id))
         history = list(session.get("messages") or [])[-MAX_HISTORY_MESSAGES:]
         messages = [{"role": m["role"], "content": m["content"]} for m in history if m.get("content")]
         if image_data:

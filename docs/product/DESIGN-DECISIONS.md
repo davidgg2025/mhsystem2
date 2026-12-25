@@ -1,8 +1,8 @@
 # 设计与产品决策记录（DESIGN-DECISIONS）
 
-> 状态：现行 · 2026-12-22 归档
+> 状态：现行 · 2026-12-22 归档（2026-12-25 对齐前端 Vite + Vue SFC + Naive UI 现状）
 > 作用：把「为什么这样设计」沉淀在一处，避免同一结论散落在多份阶段性方案里。
-> 视觉规范本身以 `DESIGN.md` + `frontend/dist/styles.css` 的 `:root` 为准；本文只记录**决策与取舍**。
+> 视觉规范本身以 `DESIGN.md` + `frontend/src/styles.css` 的 `:root` 为准（Vite 构建产物为 `frontend/dist`，入库）；本文只记录**决策与取舍**。
 
 ---
 
@@ -24,9 +24,9 @@
 
 原始诊断指出 10 个问题，最终收敛为 3 个必须动作，均已落地或纳入 P1：
 
-1. **明确第一用户与核心任务**：模型运营工程师的「持续验证 + 异常处置」→ 角色化总览（模型运营/管理视图）。
-2. **做异常处置工作台**：把告警、目标、证据、建议、历史、处置记录串起来 → `views/Incidents.js` + `services/incidents.py`。
-3. **补运营化能力**：IM/Webhook 告警、认领/静默、审计日志、7 天基线与变更时间线 → `services/notify.py`、`baseline.py`、`audit.py`、`target_changes`。
+1. **明确第一用户与核心任务**：模型运营工程师的「持续验证 + 异常处置」→ 工作台「今日运营待办」（`#/dashboard`，`frontend/src/js/views/Home.vue`）+ 独立「运营报告」管理视图（`views/Operations.vue`）。用户角色切换按 2026-12-22 边界决定不做。
+2. **做异常处置工作台**：把告警、目标、证据、建议、历史、处置记录串起来 → `frontend/src/js/views/Incidents.vue` + `services/incidents.py`。
+3. **补运营化能力**：IM/Webhook 告警（含超时升级）、认领/静默、审计日志、基线与变更时间线 → `services/notify.py`、`baseline.py`、`audit.py`、`target_changes`。
 
 其余诊断结论的处理：
 
@@ -35,18 +35,19 @@
 | 指标多但缺决策支持 | 页面统一「结论 → 依据 → 明细」，每个指标带口径与样本量 |
 | 计划调度弱 | 已补每日/每周/一次性、维护窗口、重试、优先级与三种取消方式 |
 | 报告偏技术 | 已补管理视图与运营周报/月报导出（CSV/HTML） |
-| 新用户理解成本高 | 四条上手路径 + 术语抽屉 + 命令面板 |
-| 无产品数据闭环 | 本机埋点与反馈（`services/usage.py`，不外发） |
+| 新用户理解成本高 | 术语抽屉 + 命令面板 + 工作台模块入口（四条上手路径 P0-8 已暂缓，现行前端无引导页） |
+| 无产品数据闭环 | 未实施（P0-9 已暂缓）：无埋点/反馈服务，`usage_events` 仅作为迁移历史表保留、无读写；不对外发送任何数据 |
 
 ---
 
 ## 三、视觉方向与技术路线
 
-- **路线选择**：自研设计系统（路线 A），以 Linear 品牌规范为蓝本，**不引入组件库**。
-  理由：离线约束下引入组件库会带来包体与两套样式体系冲突，收益低于成本。
-- **唯一令牌来源**：`frontend/dist/styles.css` 顶部 `:root`（颜色、字阶、圆角、阴影、间距）。
-  页面只允许使用令牌与既有 class，**禁止行内色值与自造 token**。
-- **外观主题**：默认浅色，支持「跟随系统 / 浅色 / 深色」三档（`mh.theme` 本地持久化，`index.html` 首屏前内联脚本避免闪白，顶栏按钮循环切换）；深色令牌见 `styles.css` 的 `:root[data-theme="dark"]`。
+- **路线选择（2026-12-25 已切换为路线 2）**：**Vite + TypeScript + Vue SFC**，并按模块整体切换 **Naive UI**，图表用 **ECharts 按需**引入（见 `frontend/src/echarts.ts`）。
+  理由：零构建自研组件维护成本高；Naive UI 提供完整组件与暗色主题，依赖锁定在 `frontend/package-lock.json`，仍可离线构建。运行期只加载 `frontend/dist` 静态产物，**零外链、不依赖 Node**；原「路线 A：自研设计系统、不引入组件库」已被路线 2 取代。
+  源码入口：`frontend/src`（壳/路由/状态 `frontend/src/js/app.js`、`store.ts`、`api.ts`、`utils.ts`，视图 `frontend/src/js/views/*.vue`，共享组件 `ui.js`、`shell.js`、`components.js`、`NaiveBridge.vue`）；构建产物 `frontend/dist/` 提交入库。
+- **唯一令牌来源**：`frontend/src/styles.css` 顶部 `:root`（颜色、字阶、圆角、阴影、间距；由 Vite 打包进 `frontend/dist`）。
+  页面优先使用 Naive UI 组件与既有令牌/class，**禁止行内色值与自造 token**。
+- **外观主题**：默认浅色，支持「跟随系统 / 浅色 / 深色」三档（`mh.theme` 本地持久化，`frontend/index.html` 首屏前内联脚本避免闪白，顶栏按钮循环切换）；深色令牌见 `frontend/src/styles.css` 的 `:root[data-theme="dark"]`。
 - **硬规则**：单一强调色仅用于主操作与激活态；字重 400/500/600；标题负字距；
   圆角 6/8/12/999；深度靠 1px 细线与背景亮度阶梯，不用渐变、内发光、装饰性阴影；所有数字 `tabular-nums`。
 - **状态语义**：健康 / 亚健康 / 异常 / 离线 / 运行中 / 未知，全站（页面、托盘、通知）共用一套词与色。
@@ -79,7 +80,7 @@
 
 > **模块解耦（2026-12-22 所有者决定）**：拨测、压测、监测相互独立，不互相阻塞、不互相读取数据；运行期去掉监测的 `during_stress` 标记与拨测计划的「压测期间跳过」；删除跨来源观测聚合；各模块拥有独立总览、历史查询与告警（处置页分为监测告警 / 拨测告警两栏）；首页改为工作台入口，运营汇总迁至独立「运营报告」页。
 
-> 变更导航分组时必须同步：`app.js` 的 `NAV_GROUPS`、`AGENTS.md` 的界面基线、本表。
+> 变更导航分组时必须同步：`frontend/src/js/app.js` 的 `NAV`/`NAV_GROUPS`、`AGENTS.md` 的界面基线、本表。
 
 ### 4.3 交互规则
 
@@ -101,11 +102,11 @@
 
 | 能力 | 决策 | 实现位置 |
 |---|---|---|
-| 命令面板 | 页面 / 操作 / 模型目标 / 拨测计划统一检索 | `js/shell.js` `CommandPalette` |
-| 通知中心 | 与托盘告警同源，支持已读与跳转 | `js/shell.js` `deriveNotifications` |
-| 后台任务条 | 压测/任务组/计划/监测进度常驻底部 | `js/shell.js` `TaskBar` |
-| 侧栏折叠与收藏 | 折叠为图标栏，收藏置顶 | `js/store.js` + `app.js` |
-| 术语抽屉 | 指标口径就地解释 | `js/ui.js` `GlossaryDrawer` |
+| 命令面板 | 页面 / 操作 / 模型目标 / 拨测计划统一检索 | `frontend/src/js/shell.js` `CommandPalette` |
+| 通知中心 | 与托盘告警同源，支持已读与跳转 | `frontend/src/js/shell.js` `deriveNotifications` |
+| 后台任务条 | 压测/任务组/计划/监测进度常驻底部 | `frontend/src/js/shell.js` `TaskBar` |
+| 侧栏折叠与收藏 | 折叠为图标栏，收藏置顶 | `frontend/src/js/store.ts` + `frontend/src/js/app.js` |
+| 术语抽屉 | 指标口径就地解释 | `frontend/src/js/ui.js` `GlossaryDrawer` |
 | Windows 托盘 | 同进程后台线程，四态图标、右键菜单、气泡告警、优雅退出 | `backend/app/tray.py` |
 
 托盘的设计约束：只做 HTTP 调用与菜单动作，**不直接操作 asyncio 对象**；写令牌只从进程内读取，

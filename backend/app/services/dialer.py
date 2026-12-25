@@ -26,6 +26,30 @@ SCENARIO_TARGET = "target"
 log = logging.getLogger(__name__)
 
 
+def _parse_int(value, default, message: str, code: str) -> int:
+    """解析整型参数；未提供（None/空串）时回退默认值，非法值转结构化 400。"""
+    if value is None or value == "":
+        return int(default)
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise bad_request(message, code)
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        raise bad_request(message, code) from exc
+
+
+def _parse_float(value, default, message: str, code: str) -> float:
+    """解析浮点参数；未提供（None/空串）时回退默认值，非法值转结构化 400。"""
+    if value is None or value == "":
+        return float(default)
+    if isinstance(value, bool):
+        raise bad_request(message, code)
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise bad_request(message, code) from exc
+
+
 class Dialer:
     def __init__(
         self,
@@ -68,13 +92,23 @@ class Dialer:
         s = await self.settings.all()
         stream = bool(params.get("stream", True))
         need_tokenize = True
-        max_tokens = int(params.get("max_tokens") or s["default_dial_max_tokens"])
-        temperature = float(params.get("temperature", 0.0) if params.get("temperature") is not None else 0.0)
-        concurrency = int(params.get("concurrency") or s["default_dial_concurrency"])
-        block_size = int(params.get("block_size") or s["default_block_size"])
-        warmup_count = int(params.get("warmup_count") if params.get("warmup_count") is not None else s["default_warmup_requests"])
+        max_tokens = _parse_int(
+            params.get("max_tokens"), s["default_dial_max_tokens"], "max_tokens 应为整数", "INVALID_MAX_TOKENS"
+        )
+        temperature = _parse_float(
+            params.get("temperature"), 0.0, "temperature 应为数字", "INVALID_TEMPERATURE"
+        )
+        concurrency = _parse_int(
+            params.get("concurrency"), s["default_dial_concurrency"], "并发数应为整数", "INVALID_CONCURRENCY"
+        )
+        block_size = _parse_int(
+            params.get("block_size"), s["default_block_size"], "block 大小应为整数", "INVALID_BLOCK_SIZE"
+        )
+        warmup_count = _parse_int(
+            params.get("warmup_count"), s["default_warmup_requests"], "预热请求数应为整数", "INVALID_WARMUP"
+        )
         ignore_eos = bool(params.get("ignore_eos") if params.get("ignore_eos") is not None else s["default_ignore_eos"])
-        input_tokens = int(params.get("input_tokens") or 512)
+        input_tokens = _parse_int(params.get("input_tokens"), 512, "输入长度应为整数", "INVALID_INPUT_TOKENS")
         scenario = str(params.get("cache_scenario") or SCENARIO_COLD)
         raw_hit = params.get("hit_rate")
         if raw_hit is None:
@@ -85,7 +119,7 @@ class Dialer:
             hit_percent = 100.0
         else:
             scenario = SCENARIO_TARGET
-            hit_percent = float(raw_hit if raw_hit is not None else 0.0)
+            hit_percent = _parse_float(raw_hit, 0.0, "理论命中率应为数字", "INVALID_HIT_RATE")
 
         max_concurrency = int(s.get("max_dial_concurrency", 50))
         if not (1 <= concurrency <= max_concurrency):

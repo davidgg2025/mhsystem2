@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue';
 import { naiveToast } from './toast-bridge';
+import { localIso } from './utils';
 
 interface ToastItem {
   id: number;
@@ -194,7 +195,7 @@ export function setNotifications(items: NotificationItem[]): void {
     return {
       ...item,
       read: old ? old.read : store.readKeys.includes(item.key),
-      time: item.time || (old ? old.time : new Date().toISOString()),
+      time: item.time || (old ? old.time : localIso()),
     };
   });
   // 已静默的排到最后（不干扰当前处置），其余按时间倒序

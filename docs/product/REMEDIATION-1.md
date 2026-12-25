@@ -4,6 +4,7 @@
 > 面向：实现者（AI）。所有者白话版已合并到本文末尾「执行结果」，原可视化页 `REMEDIATION-PLAN.html` 于 2026-12-22 归档删除，避免同一计划两处维护。
 > 状态：**已执行完成**（R-01、R-03a 等全部落地并有回归测试），保留作为整改决策与验证口径的历史依据。
 > 基线提交：`043c30b` ｜ 体检：4 项全过 / 95 秒 ｜ 测试：126 后端 + 76 前端
+> **路径说明（2026-12-25 补注）**：本文为整改期 1 的历史记录，文中 `frontend/dist/js/**`、`styles.css`、`Reports.js:337`、`Settings.js:355/627` 等是当时零构建产物路径；现行前端已迁移为 Vite + TypeScript + Vue SFC + Naive UI（源码 `frontend/src`，视图 `frontend/src/js/views/Reports.vue`、`Settings.vue` 等，构建产物 `frontend/dist` 入库），且开发期已允许 npm 依赖（路线 2）。正文保留历史原文，不作逐行改路径。
 
 ---
 
@@ -13,7 +14,7 @@
 |---|---|
 | **零 schema 变更** | 期 1 不得修改 `db/migrations.py` 的 `MIGRATIONS`，不得新增表或列。R-02 已从"迁移 v5"收敛为纯逻辑改动 |
 | **零前端改动** | 不改 `frontend/dist/js/**`、`index.html`、`styles.css`。R-04a 通过后端 `build_comparison` 的 `label` 影响前端对比视图（`Reports.js:337` 原样渲染） |
-| 不新增依赖 | 项目哲学是离线可用、零构建 |
+| 不新增依赖 | 整改期 1 当时的约束：离线可用、零构建（**2026-12-25 起已按路线 2 放开**：开发期允许 Node + Vite + TypeScript + Vue SFC + Naive UI + ECharts，运行期仍离线零外链） |
 | 不动 `data/` | 真实运行数据 |
 | 一次一提交 | 每项改动独立 commit，可精准回滚 |
 

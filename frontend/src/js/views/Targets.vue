@@ -6,8 +6,9 @@ import { toast } from '../store';
 import { Modal, ConfirmDialog, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { Kpi, PageHead, SectionHead, FilterBar, StBadge, Callout, Drawer } from '../ui.js';
 import {
-  fmtMs, fmtNum, fmtPct, fmtTime, fmtDateTime, errorText, parseHeadersText, headersToText, metricHelp,
+  fmtMs, fmtNum, fmtPct, fmtLocalTime, errorText, parseHeadersText, headersToText, metricHelp,
 } from '../utils';
+import { useSeq } from '../composables';
 
 const props = defineProps<{ query?: Record<string, any> }>();
 
@@ -59,18 +60,8 @@ function hasNum(v: any): boolean {
   return v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v));
 }
 
-// 后端返回 naive 本地时间；带时区的时间统一换算为本机时间
-function fmtLocal(iso: any, withDate = false): string {
-  if (!iso) return '—';
-  const s = String(iso);
-  const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(s);
-  if (!hasTz) return withDate ? fmtDateTime(s) : fmtTime(s);
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return '—';
-  const p = (n: number) => String(n).padStart(2, '0');
-  const base = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  return withDate ? `${d.getFullYear()}-${base}` : base;
-}
+// 后端返回 naive 本地时间；带时区的时间统一换算为本机时间（实现见 utils.fmtLocalTime）
+const fmtLocal = fmtLocalTime;
 
 function readView(): string {
   try { return window.localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cards'; } catch (e) { return 'cards'; }
@@ -95,6 +86,7 @@ const batch = reactive({ running: false, done: 0, total: 0, ok: 0, fail: 0 });
 
 const editor = reactive<any>({ open: false, mode: 'create', id: '', saving: false, gpuTouched: false });
 const form = reactive<any>(emptyForm());
+const formErrors = reactive<Record<string, string>>({ name: '', base_url: '', model: '' });
 const delState = reactive<any>({ open: false, target: null, loading: false });
 const providers = ref<any[]>(PROVIDER_FALLBACK.slice());
 
@@ -154,21 +146,26 @@ const importModal = reactive<any>({
 const detail = reactive<any>({
   open: false, id: '', target: null, loading: false, error: '',
 });
+const loadSeq = useSeq();
+const detailSeq = useSeq();
 // 地址栏同步开关：挂载时先按深链回填筛选，回填过程不写地址栏
 let hashReady = false;
 
 async function load() {
+  const seq = loadSeq.next();
   loading.value = true;
   error.value = '';
   try {
     const res: any = await api.get('/api/targets');
+    if (!loadSeq.isCurrent(seq)) return;
     targets.value = res.items || [];
     const alive = new Set(targets.value.map((t: any) => t.id));
     selectedIds.value = selectedIds.value.filter((id) => alive.has(id));
   } catch (e) {
+    if (!loadSeq.isCurrent(seq)) return;
     error.value = errorText(e);
   } finally {
-    loading.value = false;
+    if (loadSeq.isCurrent(seq)) loading.value = false;
   }
 }
 
@@ -273,9 +270,22 @@ watch([keyword, statusFilter], () => {
 });
 
 // ---------------- 表单 ----------------
+function clearFormErrors() {
+  formErrors.name = '';
+  formErrors.base_url = '';
+  formErrors.model = '';
+}
+
+watch(() => form.name, () => { formErrors.name = ''; });
+watch(() => form.base_url, () => { formErrors.base_url = ''; });
+watch(() => form.model, () => { formErrors.model = ''; });
+
 function resetForm() {
   Object.assign(form, emptyForm());
   form.slo = { ...DEFAULT_SLO };
+  formErrors.name = '';
+  formErrors.base_url = '';
+  formErrors.model = '';
   editor.gpuTouched = false;
 }
 
@@ -377,9 +387,16 @@ function buildPayload() {
 }
 
 async function saveTarget() {
-  if (!form.name.trim()) return toast('请填写目标名称', 'warn');
-  if (!/^https?:\/\//.test(form.base_url.trim())) return toast('Base URL 需以 http:// 或 https:// 开头', 'warn');
-  if (!form.model.trim()) return toast('请填写模型名', 'warn');
+  if (editor.saving) return;
+  clearFormErrors();
+  if (!form.name.trim()) formErrors.name = '请填写目标名称';
+  if (!/^https?:\/\//.test(form.base_url.trim())) formErrors.base_url = 'Base URL 需以 http:// 或 https:// 开头';
+  if (!form.model.trim()) formErrors.model = '请填写模型名';
+  const firstError = formErrors.name || formErrors.base_url || formErrors.model;
+  if (firstError) {
+    toast(firstError, 'warn');
+    return;
+  }
   editor.saving = true;
   try {
     const payload = buildPayload();
@@ -419,6 +436,7 @@ async function probe(t: any) {
 }
 
 async function probeSelected() {
+  if (batch.running) return;
   const ids = selectedIds.value.slice();
   if (!ids.length) return toast('请先勾选需要探测的目标', 'warn');
   batch.running = true;
@@ -482,7 +500,7 @@ function askDelete(t: any) {
   delState.target = t;
 }
 async function confirmDelete() {
-  if (!delState.target) return;
+  if (!delState.target || delState.loading) return;
   delState.loading = true;
   try {
     await api.del(`/api/targets/${delState.target.id}`);
@@ -511,14 +529,18 @@ async function diagnostics(t: any) {
 
 // ---------------- 详情抽屉 ----------------
 async function loadDetail(id: string) {
+  const seq = detailSeq.next();
   detail.loading = true;
   detail.error = '';
   try {
-    detail.target = await api.get('/api/targets/' + id);
+    const target = await api.get('/api/targets/' + id);
+    if (!detailSeq.isCurrent(seq)) return;
+    detail.target = target;
   } catch (e) {
+    if (!detailSeq.isCurrent(seq)) return;
     detail.error = errorText(e);
   } finally {
-    detail.loading = false;
+    if (detailSeq.isCurrent(seq)) detail.loading = false;
   }
 }
 
@@ -531,6 +553,7 @@ function openDetail(t: any) {
 }
 
 function closeDetail() {
+  detailSeq.invalidate();
   detail.open = false;
   syncHash();
 }
@@ -541,6 +564,7 @@ function openExport() {
   exportModal.includeKey = false;
 }
 async function confirmExport() {
+  if (exportModal.loading) return;
   exportModal.loading = true;
   try {
     const name = await api.download('/api/targets/export', {
@@ -591,6 +615,7 @@ async function onImportFile(ev: Event) {
   }
 }
 async function previewImport() {
+  if (importModal.loading) return;
   if (!importModal.payload) return toast('请先选择导入文件', 'warn');
   importModal.loading = true;
   importModal.error = '';
@@ -604,6 +629,7 @@ async function previewImport() {
   }
 }
 async function commitImport() {
+  if (importModal.loading) return;
   importModal.loading = true;
   importModal.error = '';
   try {
@@ -811,7 +837,7 @@ onMounted(async () => {
                 <div class="kv"><span class="kv-k">量化 / TP</span><span class="kv-v">{{ r.raw.quantization || '—' }} / TP{{ r.raw.tensor_parallel }}</span></div>
                 <div class="kv"><span class="kv-k">最大上下文</span><span class="kv-v">{{ r.raw.max_model_len || '未知' }}{{ r.raw.max_model_len_source === 'auto' ? '（自动探测）' : (r.raw.max_model_len_source === 'manual' ? '（手动）' : '') }}</span></div>
                 <div class="kv"><span class="kv-k">超时</span><span class="kv-v">{{ r.raw.timeout_sec }} s</span></div>
-                <div class="kv"><span class="kv-k">SLO</span><span class="kv-v">成功率 ≥ {{ (r.raw.slo && r.raw.slo.success_rate_min) || 95 }}%，TTFT P95 ≤ {{ (r.raw.slo && r.raw.slo.ttft_p95_ms) || 3000 }} ms</span></div>
+                <div class="kv"><span class="kv-k">SLO</span><span class="kv-v">成功率 ≥ {{ r.raw.slo && hasNum(r.raw.slo.success_rate_min) ? r.raw.slo.success_rate_min : 95 }}%，TTFT P95 ≤ {{ r.raw.slo && hasNum(r.raw.slo.ttft_p95_ms) ? r.raw.slo.ttft_p95_ms : 3000 }} ms</span></div>
                 <div class="kv"><span class="kv-k">API Key</span><span class="kv-v mono">{{ r.raw.has_api_key ? r.raw.api_key_masked : '未配置' }}</span></div>
               </div>
               <div class="small muted">最近探测：{{ r.raw.last_probe_at ? fmtLocal(r.raw.last_probe_at) : '未探测' }}<template v-if="r.raw.capabilities && hasNum(r.raw.capabilities.roundtrip_ms)"> · 往返 {{ fmtNum(r.raw.capabilities.roundtrip_ms, 0) }} ms</template><template v-if="r.raw.capabilities && r.raw.capabilities.metrics_reason && !r.raw.capabilities.metrics_supported"> · 指标：{{ r.raw.capabilities.metrics_reason }}</template></div>
@@ -912,7 +938,7 @@ onMounted(async () => {
     <!-- 编辑 / 新增 -->
     <Modal v-if="editor.open" :title="editor.mode === 'create' ? '新增模型目标' : '编辑模型目标'"
       :subtitle="editor.mode === 'create' ? '选择接入类型并填写连接与硬件信息；仅需标准 OpenAI 兼容接口即可拨测' : 'API Key 留空表示保持不变；探测可随后在卡片上执行'"
-      size="modal-wide" @close="editor.open = false">
+      size="wide" @close="editor.open = false">
       <div class="flex-col" style="gap:16px">
         <div>
           <div class="card-title mb8" style="font-size:13.5px">接入类型</div>
@@ -935,7 +961,8 @@ onMounted(async () => {
           <div class="form-grid">
             <div class="form-row">
               <label>目标名称 <span style="color:var(--danger)">*</span></label>
-              <n-input v-model:value="form.name" placeholder="例如：生产 Qwen2.5-VL-7B 节点" :input-props="{ 'aria-label': '目标名称' }" />
+              <n-input v-model:value="form.name" :status="formErrors.name ? 'error' : undefined" placeholder="例如：生产 Qwen2.5-VL-7B 节点" :input-props="{ 'aria-label': '目标名称', 'aria-invalid': formErrors.name ? 'true' : 'false' }" />
+              <div v-if="formErrors.name" class="field-error" role="alert">{{ formErrors.name }}</div>
             </div>
             <div class="form-row">
               <label>备注</label>
@@ -949,12 +976,14 @@ onMounted(async () => {
           <div class="form-grid">
             <div class="form-row span-2">
               <label>Base URL <span style="color:var(--danger)">*</span></label>
-              <n-input class="mono" v-model:value="form.base_url" :placeholder="selectedProfile ? selectedProfile.base_url_example : 'http://127.0.0.1:8000/v1'" :input-props="{ 'aria-label': 'Base URL' }" />
+              <n-input class="mono" v-model:value="form.base_url" :status="formErrors.base_url ? 'error' : undefined" :placeholder="selectedProfile ? selectedProfile.base_url_example : 'http://127.0.0.1:8000/v1'" :input-props="{ 'aria-label': 'Base URL', 'aria-invalid': formErrors.base_url ? 'true' : 'false' }" />
+              <div v-if="formErrors.base_url" class="field-error" role="alert">{{ formErrors.base_url }}</div>
               <span class="form-hint">仅允许 http:// 与 https://；OpenAI 兼容地址通常以 /v1 结尾，平台会按接入类型推导根路径与可选探测端点</span>
             </div>
             <div class="form-row">
               <label>模型名 <span style="color:var(--danger)">*</span></label>
-              <n-input class="mono" v-model:value="form.model" :placeholder="selectedProfile ? selectedProfile.model_example : 'qwen2-vl-2b-awq'" :input-props="{ 'aria-label': '模型名' }" />
+              <n-input class="mono" v-model:value="form.model" :status="formErrors.model ? 'error' : undefined" :placeholder="selectedProfile ? selectedProfile.model_example : 'qwen2-vl-2b-awq'" :input-props="{ 'aria-label': '模型名', 'aria-invalid': formErrors.model ? 'true' : 'false' }" />
+              <div v-if="formErrors.model" class="field-error" role="alert">{{ formErrors.model }}</div>
             </div>
             <div class="form-row">
               <label>API Key</label>
@@ -1064,7 +1093,7 @@ onMounted(async () => {
 
     <!-- 导入 -->
     <Modal v-if="importModal.open" title="导入目标配置" :subtitle="'格式版本 format_version=1；导入为单事务原子写入，任一项校验失败则整体取消'"
-      size="modal-wide" @close="importModal.open = false">
+      size="wide" @close="importModal.open = false">
       <div v-if="importModal.step === 'input'">
         <div class="form-row mb12">
           <label>选择 JSON 文件</label>

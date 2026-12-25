@@ -68,7 +68,10 @@ class ImageService:
         if detected is None:
             raise AppError("INVALID_IMAGE", "不支持的图片格式，仅支持 jpg/png/webp/bmp")
         ext, mime = detected
-        if ext_from_name and ext_from_name not in ALLOWED_EXT and ext_from_name != ext:
+        alias_match = ext == "jpg" and ext_from_name == "jpeg"
+        if ext_from_name and ext_from_name in ALLOWED_EXT and ext_from_name != ext and not alias_match:
+            raise AppError("INVALID_IMAGE", "文件扩展名与图片内容不一致")
+        if ext_from_name and ext_from_name not in ALLOWED_EXT:
             raise AppError("INVALID_IMAGE", "文件扩展名与图片内容不一致")
         image_id = uuid.uuid4().hex
         stored_name = f"{image_id}.{ext}"

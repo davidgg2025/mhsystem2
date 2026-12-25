@@ -245,3 +245,14 @@ curl -s http://127.0.0.1:8765/api/health
 - **对比分析**：压测对比独立成页，支持勾选 2–4 个任务、同配置匹配、结论归因、关键差异/配置差异/指标并列、复制结论与导出 CSV；压测总览保留快捷对比弹窗入口。
 - **设置边界**：模块专属设置由 `ModuleSettings.vue` 承载（拨测默认值/SLO/保留；压测上限/任务组/对比阈值/模板/报告保留；监测采样/活跃时段/阈值/保留/目标）；`Settings.vue` 只保留平台共性配置（工作时间、通用限制、告警通知、备份恢复、数据清理、操作留痕、系统信息）。`PUT /api/settings` 支持局部字段提交，`default_slo` 局部提交与现有值合并。
 - **路由同步防护**：各视图 `syncHash` 仅在当前地址仍属于本视图时 `replaceState`，且页面卸载后异步回调不再写地址栏，避免跨页异步竞态回退旧路由。
+
+## 0.3.0 稳定性、安全与前端收敛（2026-12-25）
+
+- **自动清理与保留策略**：`MaintenanceService.auto_cleanup()` 在启动时执行一次并在 lifespan 内每日循环执行（串行锁 `_maintenance_lock`，清理前自动备份）。监测样本按 `raw_retention_days`、汇总按 `rollup_retention_days` 清理，已关闭监测事件保留 90 天，`audit_logs` 保留 180 天，`incident_events`/`target_changes` 保留 90 天，过期拨测/压测/计划运行/对话保留 180 天；报告文件按 `report_retention_days`（上限为清理天数）清理；仅删除超过 30 天且未被拨测/压测/计划/对话/策略引用的孤儿图片；备份按前缀保留最近 N 份（daily/startup 各 7，manual/export 各 10，pre-clean/pre-restore/pre-migrate 各 5），不触碰 `app.db`。`POST /api/system/cleanup` 默认 scopes 含 `monitor`，返回结构向后兼容。
+- **恢复安全**：恢复失败或并发恢复返回 `RESTORE_BUSY` / `RESTORE_IN_PROGRESS`；恢复前检测运行中的压测/拨测任务；解压路径校验改用 `Path.is_relative_to()`；恢复与清理互斥。
+- **调度与压测收尾**：到期计划并发派发（同一计划仍不并发），调度异常记录日志不再静默吞掉；压测单任务与任务组统一跟踪，`shutdown()` 取消/等待全部任务并在关库前确保中断状态与收尾结果落库（单任务中断态为 `interrupted`）。
+- **上传与证书**：图片上传按 `max_image_size_mb` 限制（超限 413 `IMAGE_TOO_LARGE`），备份恢复上传上限 500MB（413 `BACKUP_TOO_LARGE`）；目标 `ca_cert_path` 加载失败返回 400 `INVALID_CA_CERT`，不再静默关闭 TLS 校验；日志脱敏覆盖 `authentication`、`X-Auth*`、`Proxy-Authorization`。
+- **查询与实时通道**：`GET /api/dials/trend` 的 `range` 仅允许 `1h|24h|7d|all`，非法返回 400 `INVALID_RANGE`，取最新 N 条并按时间升序返回；`GET /api/stress/tasks/{id}/report` 优先复用已生成报告文件且不再因 GET 回写任务路径字段；WebSocket 广播并发发送并对单客户端设置 2 秒超时，超时/异常连接移除；`GET /api/targets/{id}/changes` 回显钳制后的 `limit`/`offset`。
+- **参数校验**：拨测与体验对话的数值参数非法值返回结构化 400（`INVALID_MAX_TOKENS`/`INVALID_TEMPERATURE`/`INVALID_CONCURRENCY`/`INVALID_BLOCK_SIZE`/`INVALID_WARMUP`/`INVALID_INPUT_TOKENS`/`INVALID_HIT_RATE`），0 不再被当作未提供；体验对话先校验图片再创建会话；图片扩展名与内容不一致时拒绝上传。
+- **前端架构与口径**：壳/UI 组件已迁移为 SFC + TS（保留 `ui.js`/`components.js`/`components-result.js`/`shell.js` 导出兼容壳），移除 `compat.ts` 与 Vue 运行时编译 alias；时间显示/写入统一本地 naive 口径（`utils.ts` 的 `localIso`/`localDateTime`/`fmtLocalTime`）；新增 `composables.ts`（请求序号、防抖清理）并清理视图定时器与请求竞态；运营页/监测/拨测策略显式错误态；可点击元素补键盘可达；`styles.css` 清理已确认无引用的旧规则。
+- **产品文档**：`docs/product/*` 已同步为 Vite + TypeScript + Vue SFC + Naive UI + ECharts 按需现状与 P0-8/P0-9 未实施标注。

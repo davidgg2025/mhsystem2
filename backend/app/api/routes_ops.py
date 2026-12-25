@@ -136,10 +136,10 @@ async def incident_events(request: Request, incident_id: str, limit: int = 100, 
 @router.get("/targets/{target_id}/changes")
 async def target_changes(request: Request, target_id: str, limit: int = 50, offset: int = 0):
     st = _st(request)
-    items, total = await st.target_changes_repo.list(
-        target_id, limit=min(max(1, limit), 200), offset=max(0, offset)
-    )
-    return {"items": items, "total": total, "limit": limit, "offset": offset}
+    lim = min(max(1, limit), 200)
+    off = max(0, offset)
+    items, total = await st.target_changes_repo.list(target_id, limit=lim, offset=off)
+    return {"items": items, "total": total, "limit": lim, "offset": off}
 
 
 @router.get("/targets/{target_id}/baseline")
