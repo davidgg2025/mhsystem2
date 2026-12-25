@@ -68,7 +68,6 @@ export const ChatView = {
     const pendingDelete = ref(null);
     const scroller = ref(null);
     const wsState = ref('connecting');
-    const viewport = ref(typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1280);
     let controller = null;
     let pollTimer = null;
     let ws = null;
@@ -177,12 +176,6 @@ export const ChatView = {
       if (wsState.value === 'open') return '已连接';
       if (wsState.value === 'connecting') return '连接中';
       return '已断开';
-    });
-
-    const layoutColumns = computed(() => {
-      if (viewport.value >= 1500) return '250px minmax(0, 1fr) 320px';
-      if (viewport.value >= 1240) return '204px minmax(0, 1fr) 264px';
-      return 'minmax(0, 1fr)';
     });
 
     const currentTarget = computed(() => targets.value.find((t) => t.id === form.target_id) || null);
@@ -507,19 +500,13 @@ export const ChatView = {
       ];
     });
 
-    function onResize() {
-      viewport.value = window.innerWidth || 1280;
-    }
-
     onMounted(async () => {
       connectWs();
-      window.addEventListener('resize', onResize);
       await load();
       pollTimer = setInterval(loadSessionList, 20000);
     });
     onBeforeUnmount(() => {
       unmounted = true;
-      window.removeEventListener('resize', onResize);
       if (ws && ws.readyState === WebSocket.OPEN && currentRequestId) {
         try {
           ws.send(JSON.stringify({ type: 'chat_cancel', request_id: currentRequestId }));
@@ -539,7 +526,7 @@ export const ChatView = {
 
     return {
       loading, loadError, sessionsLoading, sessionsError, targets, sessions, images, session, form, sending, uploading,
-      showSessions, showMetrics, pendingDelete, wsState, wsStateLabel, layoutColumns,
+      showSessions, showMetrics, pendingDelete, wsState, wsStateLabel,
       currentTarget, canSend, messages, scroller, turnRows, turnKpis,
       load, resetSession, openSession, deleteSession, uploadImage, send, stop, retry, clearChat, copyText,
       reconnectWs, fmtMetrics, msgOf, fmtMs, fmtNum, fmtPct, fmtTime, errorText,
@@ -567,8 +554,8 @@ export const ChatView = {
         <button class="btn btn-sm mt8" @click="reconnectWs">重新连接</button>
       </Callout>
 
-      <div class="grid chat-layout" :style="{ gridTemplateColumns: layoutColumns }">
-        <div class="card card-pad" v-if="showSessions">
+      <div class="chat-layout" :class="{ 'has-sessions': showSessions, 'has-metrics': showMetrics }">
+        <aside class="card card-pad chat-sessions" v-if="showSessions">
           <SectionHead title="会话历史" :desc="sessions.length + ' 个会话'" />
           <div v-if="sessionsLoading && !sessions.length"><LoadingBlock :rows="3" /></div>
           <Callout v-else-if="sessionsError" tone="bad" title="会话列表加载失败">
@@ -576,38 +563,41 @@ export const ChatView = {
             <button class="btn btn-sm mt8" @click="loadSessionList">重试</button>
           </Callout>
           <EmptyState v-else-if="!sessions.length" title="暂无会话" desc="发送第一条消息即可开始。" />
-          <div v-else class="flex-col" style="gap:8px;max-height:560px;overflow-y:auto">
-            <div v-for="s in sessions" :key="s.id" class="card card-pad chat-session" :class="{ 'is-active': session.id === s.id }"
-              :style="{ padding: '10px', cursor: 'pointer', borderColor: session.id === s.id ? 'var(--primary)' : '', boxShadow: session.id === s.id ? '0 0 0 3px rgba(36,88,230,.12)' : '' }" @click="openSession(s)">
-              <div class="flex between" style="gap:8px">
-                <div style="min-width:0">
-                  <div class="small" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ s.title }}</div>
-                  <div class="small muted">{{ s.target_name }} · {{ s.message_count }} 条 · {{ fmtTime(s.updated_at) }}</div>
-                </div>
-                <button class="btn btn-sm" @click.stop="pendingDelete = s" title="删除会话">×</button>
+          <div v-else class="chat-session-list">
+            <div v-for="s in sessions" :key="s.id" class="chat-session" :class="{ 'is-active': session.id === s.id }" @click="openSession(s)">
+              <div class="chat-session-main">
+                <div class="chat-session-title" :title="s.title">{{ s.title || '未命名会话' }}</div>
+                <div class="chat-session-meta">{{ s.target_name }} · {{ s.message_count }} 条 · {{ fmtTime(s.updated_at) }}</div>
               </div>
+              <button class="chat-session-del" @click.stop="pendingDelete = s" title="删除会话" aria-label="删除会话">×</button>
             </div>
           </div>
-        </div>
+        </aside>
 
-        <div class="card card-pad chat-main">
-          <div class="flex between flex-wrap mb12" style="gap:10px">
-            <div style="min-width:220px">
-              <label class="small muted">目标</label>
+        <section class="card card-pad chat-main">
+          <div class="chat-toolbar-row">
+            <div class="chat-field chat-field-target">
+              <label class="chat-field-label">模型目标</label>
               <select class="select" v-model="form.target_id" :disabled="sending" aria-label="选择模型目标">
                 <option v-for="t in targets" :key="t.id" :value="t.id">{{ t.name }}（{{ t.model }}）</option>
               </select>
             </div>
-            <div class="flex flex-wrap" style="gap:10px;align-items:flex-end">
-              <div class="form-row" style="margin:0"><label class="small muted">max_tokens</label><input class="input" style="width:110px" type="number" min="1" max="8192" v-model.number="form.max_tokens" :disabled="sending" aria-label="最大输出 tokens" /></div>
-              <div class="form-row" style="margin:0"><label class="small muted">temperature</label><input class="input" style="width:110px" type="number" step="0.1" min="0" max="2" v-model.number="form.temperature" :disabled="sending" aria-label="采样温度" /></div>
-              <div class="small muted" v-if="session.id">会话：{{ session.title || session.id.slice(0, 8) }}</div>
+            <div class="chat-field chat-field-num">
+              <label class="chat-field-label">max_tokens</label>
+              <input class="input" type="number" min="1" max="8192" v-model.number="form.max_tokens" :disabled="sending" aria-label="最大输出 tokens" />
+            </div>
+            <div class="chat-field chat-field-num">
+              <label class="chat-field-label">temperature</label>
+              <input class="input" type="number" step="0.1" min="0" max="2" v-model.number="form.temperature" :disabled="sending" aria-label="采样温度" />
+            </div>
+            <div class="chat-toolbar-status">
+              <span v-if="session.id" class="chat-session-chip" :title="session.title || session.id">当前会话 · {{ session.title || session.id.slice(0, 8) }}</span>
               <StBadge :status="wsState === 'open' ? 'ok' : (wsState === 'connecting' ? 'running' : 'offline')" :label="'通道' + wsStateLabel" />
             </div>
           </div>
 
-          <div ref="scroller" class="chat-scroll">
-            <div v-if="!messages.length" class="empty" style="margin:auto">
+          <div ref="scroller" class="chat-scroll" :class="{ 'is-empty': !messages.length }">
+            <div v-if="!messages.length" class="empty chat-empty">
               <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg></div>
               <div class="empty-title">开始与模型对话</div>
               <div class="empty-desc">输入文本，或附加一张图片（jpg/png/webp/bmp）一起提问；支持流式输出与逐轮指标。</div>
@@ -619,85 +609,88 @@ export const ChatView = {
             </div>
             <div v-for="(m, idx) in messages" :key="idx" class="chat-row" :class="m.role">
               <div class="chat-bubble" :class="m.role">
-                <div class="flex between mb8" style="gap:10px">
-                  <span class="small" style="font-weight:700;color:var(--ink)">{{ m.role === 'user' ? '你' : '模型' }}</span>
-                  <span class="small muted" v-if="m.created_at">{{ fmtTime(m.created_at) }}</span>
+                <div class="chat-msg-head">
+                  <span class="chat-role" :class="m.role">{{ m.role === 'user' ? '你' : '模型' }}</span>
+                  <span class="chat-msg-time" v-if="m.created_at">{{ fmtTime(m.created_at) }}</span>
                 </div>
-                <div style="white-space:pre-wrap;line-height:1.68;font-size:13.5px">{{ m.content || (m.streaming ? '正在生成…' : '（空）') }}</div>
-                <div v-if="m.image_name" class="small muted mt8">附带图片：{{ m.image_name }}</div>
-                <div v-if="msgOf(m.error)" class="alert alert-warn mt8" style="margin-bottom:0"><span>!</span><span>{{ msgOf(m.error) }}</span></div>
-                <div v-if="m.metrics" class="flex flex-wrap mt8" style="gap:6px">
-                  <span v-for="pair in fmtMetrics(m.metrics)" :key="pair[0]" class="badge badge-muted">{{ pair[0] }}：{{ pair[1] }}</span>
+                <div class="chat-msg-content">{{ m.content || (m.streaming ? '正在生成…' : '（空）') }}</div>
+                <div v-if="m.image_name" class="chat-msg-image">附带图片：{{ m.image_name }}</div>
+                <div v-if="msgOf(m.error)" class="alert alert-warn chat-msg-error"><span>!</span><span>{{ msgOf(m.error) }}</span></div>
+                <div v-if="m.metrics" class="chat-msg-metrics">
+                  <span v-for="pair in fmtMetrics(m.metrics)" :key="pair[0]" class="chat-metric-chip">{{ pair[0] }}<b>{{ pair[1] }}</b></span>
                 </div>
-                <div class="flex mt8" style="gap:8px">
-                  <button class="btn btn-sm" @click="copyText(m.content)">复制</button>
-                  <button v-if="m.role === 'assistant' && !m.streaming" class="btn btn-sm" @click="retry">重试</button>
+                <div class="chat-msg-actions">
+                  <button class="chat-msg-action" @click="copyText(m.content)">复制</button>
+                  <button v-if="m.role === 'assistant' && !m.streaming" class="chat-msg-action" @click="retry">重试</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="chat-composer mt12">
-            <div class="flex flex-wrap mb8" style="gap:10px;align-items:center">
-              <label class="btn btn-sm" style="cursor:pointer">
+          <div class="chat-composer">
+            <div class="chat-attach-row">
+              <label class="chat-attach-btn" :class="{ 'is-uploading': uploading }">
                 <input type="file" accept=".jpg,.jpeg,.png,.webp,.bmp" style="display:none" @change="uploadImage" :disabled="uploading" aria-label="上传对话图片" />
                 {{ uploading ? '上传中…' : '上传图片' }}
               </label>
-              <select class="select" style="max-width:260px" v-model="form.image_id" :disabled="sending" aria-label="选择附带图片">
+              <select class="select chat-image-select" v-model="form.image_id" :disabled="sending" aria-label="选择附带图片">
                 <option value="">不附带图片</option>
                 <option v-for="img in images" :key="img.id" :value="img.id">{{ img.filename }}</option>
               </select>
-              <span class="small muted" v-if="form.image_id">本次请求将附带 1 张图片</span>
+              <span class="chat-attach-hint" v-if="form.image_id">将附带 1 张图片</span>
+              <span class="chat-attach-hint" v-else>可选附加单张图片（jpg / png / webp / bmp）</span>
             </div>
-            <div class="flex" style="gap:10px;align-items:flex-end">
-              <textarea class="input" rows="3" style="flex:1;resize:vertical" placeholder="输入消息，Ctrl+Enter 发送" v-model="form.text" :disabled="sending" @keydown.ctrl.enter.prevent="send" aria-label="消息输入框"></textarea>
-              <div class="flex-col" style="gap:8px">
-                <button class="btn btn-primary" @click="send" :disabled="!canSend"><span v-if="sending" class="spinner"></span>{{ sending ? '输出中' : '发送' }}</button>
-                <button class="btn btn-danger" v-if="sending" @click="stop">停止</button>
+            <div class="chat-input-row">
+              <textarea class="input chat-textarea" rows="3" placeholder="输入消息，Ctrl+Enter 发送" v-model="form.text" :disabled="sending" @keydown.ctrl.enter.prevent="send" aria-label="消息输入框"></textarea>
+              <div class="chat-send-col">
+                <button class="btn btn-primary chat-send-btn" @click="send" :disabled="!canSend"><span v-if="sending" class="spinner"></span>{{ sending ? '输出中' : '发送' }}</button>
+                <button class="btn chat-stop-btn" v-if="sending" @click="stop">停止</button>
               </div>
             </div>
-            <div class="small muted mt8">提示：停止后仍会保留已生成内容；错误时输入与已选图片会保留。</div>
+            <div class="chat-composer-hint">Ctrl + Enter 发送 · 停止后仍会保留已生成内容，错误时输入与已选图片不丢失</div>
           </div>
-        </div>
+        </section>
 
-        <div class="card card-pad" v-if="showMetrics">
+        <aside class="card card-pad chat-metrics" v-if="showMetrics">
           <SectionHead title="逐轮指标" desc="当前会话每轮模型回复的延迟与 Token" />
-          <div class="kpi-grid mb12" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="kpi-grid chat-metrics-grid">
             <Kpi v-for="k in turnKpis" :key="k.label" v-bind="k" />
           </div>
           <EmptyState v-if="!turnRows.length" title="暂无轮次" desc="发送一条消息后，这里会列出每一轮的指标。" />
           <template v-else>
-            <div class="table-wrap">
-              <table class="table dense">
-                <thead>
-                  <tr>
-                    <th>轮次</th><th class="num">TTFT</th><th class="num">TPOT</th><th class="num">TPS</th>
-                    <th class="num">E2E</th><th class="num">Token 入/出</th><th class="num">命中</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="r in turnRows" :key="r.no">
-                    <td>
-                      <div class="mono">#{{ r.no }}</div>
-                      <div class="small muted mono">{{ r.time }}</div>
-                    </td>
-                    <td class="num"><MetricCell :value="r.ttft" why="该轮未返回 TTFT（可能非流式或未产出内容）" /></td>
-                    <td class="num"><MetricCell :value="r.tpot" why="该轮未返回 TPOT（输出不足 2 Token）" /></td>
-                    <td class="num"><MetricCell :value="r.tps" kind="num" :digits="2" why="该轮未返回 TPS（输出不足 2 Token）" /></td>
-                    <td class="num"><MetricCell :value="r.e2e" why="该轮未返回 E2E" /></td>
-                    <td class="num mono nowrap">
-                      <span v-if="r.prompt == null && r.completion == null" class="muted small" title="目标未返回 usage">— 未提供</span>
-                      <span v-else>{{ r.prompt == null ? '—' : r.prompt }} / {{ r.completion == null ? '—' : r.completion }}</span>
-                      <span v-if="r.source === 'estimated'" class="badge badge-muted" style="margin-left:4px">估算</span>
-                    </td>
-                    <td class="num"><MetricCell :value="r.hit" kind="pct" why="目标未返回缓存命中数据" /></td>
-                  </tr>
-                </tbody>
-              </table>
+            <div class="chat-metrics-scroll">
+              <div class="table-wrap">
+                <table class="table dense">
+                  <thead>
+                    <tr>
+                      <th>轮次</th><th class="num">TTFT</th><th class="num">TPOT</th><th class="num">TPS</th>
+                      <th class="num">E2E</th><th class="num">Token 入/出</th><th class="num">命中</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="r in turnRows" :key="r.no">
+                      <td>
+                        <div class="mono">#{{ r.no }}</div>
+                        <div class="small muted mono">{{ r.time }}</div>
+                      </td>
+                      <td class="num"><MetricCell :value="r.ttft" why="该轮未返回 TTFT（可能非流式或未产出内容）" /></td>
+                      <td class="num"><MetricCell :value="r.tpot" why="该轮未返回 TPOT（输出不足 2 Token）" /></td>
+                      <td class="num"><MetricCell :value="r.tps" kind="num" :digits="2" why="该轮未返回 TPS（输出不足 2 Token）" /></td>
+                      <td class="num"><MetricCell :value="r.e2e" why="该轮未返回 E2E" /></td>
+                      <td class="num mono nowrap">
+                        <span v-if="r.prompt == null && r.completion == null" class="muted small" title="目标未返回 usage">— 未提供</span>
+                        <span v-else>{{ r.prompt == null ? '—' : r.prompt }} / {{ r.completion == null ? '—' : r.completion }}</span>
+                        <span v-if="r.source === 'estimated'" class="badge badge-muted" style="margin-left:4px">估算</span>
+                      </td>
+                      <td class="num"><MetricCell :value="r.hit" kind="pct" why="目标未返回缓存命中数据" /></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div class="small muted mt8">「— 未提供」表示目标未返回该指标，不等于 0；Token 来源标注「估算」表示按输出文本估算而非响应 usage。</div>
+            <div class="chat-metrics-note">「— 未提供」表示目标未返回该指标，不等于 0；Token 来源标注「估算」表示按输出文本估算而非响应 usage。</div>
           </template>
-        </div>
+        </aside>
       </div>
     </template>
 
