@@ -429,6 +429,24 @@ const cards = computed(() => overview.value.map((item: any) => {
 
 const selectedCard = computed(() => cards.value.find((c) => c.id === selectedId.value) || null);
 
+// 顶部概览指标：用户进入页面先看「整体是否健康、有没有待处理事件」，再看单个目标
+const overviewStats = computed(() => {
+  const list = cards.value;
+  let healthy = 0;
+  let attention = 0;
+  let learning = 0;
+  let openEvents = 0;
+  let lastSample = '';
+  for (const c of list) {
+    if (c.status === 'healthy') healthy += 1;
+    else if (c.status === 'learning' || c.learning || !c.hasScore) learning += 1;
+    else attention += 1;
+    openEvents += Number(c.openCount || 0);
+    if (c.lastSampleAt && c.lastSampleAt > lastSample) lastSample = c.lastSampleAt;
+  }
+  return { total: list.length, healthy, attention, learning, openEvents, lastSample };
+});
+
 const serverDetail = computed(() => {
   const card = selectedCard.value;
   if (!card) return null;
@@ -1035,10 +1053,7 @@ const selectedKpis = computed<any[]>(() => {
         <MoreActions :options="MONITOR_MORE_OPTIONS" @select="onMonitorMore" />
       </template>
     </PageHead>
-    <div class="page-meta-row">
-      <StBadge :status="status && status.running ? 'running' : 'offline'" :label="status && status.running ? '监测运行中' : '监测已停止'" />
-      <StBadge :status="status && status.in_active_window ? 'ok' : 'unknown'" :label="status && status.in_active_window ? '活跃时段内' : '活跃时段外'" />
-    </div>
+
 
     <div v-if="error" class="card card-pad mb16">
       <Callout tone="bad" title="监测数据加载失败">
@@ -1055,36 +1070,45 @@ const selectedKpis = computed<any[]>(() => {
     <div v-if="loading" class="card card-pad"><LoadingBlock :rows="4" /></div>
 
     <template v-else>
-      <div class="card card-pad mb16">
-        <SectionHead title="监测配置摘要" desc="采样参数与监测目标统一在「监测设置」维护，此处仅展示当前配置">
-          <template #actions>
-            <n-button size="small" @click="go('#/monitor-settings')">修改监测配置</n-button>
-          </template>
-        </SectionHead>
-        <div class="grid g3" style="gap:10px">
+      <div class="card card-pad mb16 monitor-overview-card">
+        <div class="monitor-overview-head">
+          <div class="flex flex-wrap" style="gap:8px;align-items:center">
+            <StBadge :status="status && status.running ? 'running' : 'offline'" :label="status && status.running ? '监测运行中' : '监测已停止'" />
+            <StBadge :status="status && status.in_active_window ? 'ok' : 'unknown'" :label="status && status.in_active_window ? '活跃时段内' : '活跃时段外'" />
+            <span class="small muted">
+              每 {{ status && status.interval_sec != null ? status.interval_sec + ' 秒' : '—' }} 采样
+              · 活跃 {{ status && status.active_window ? status.active_window : '—' }}
+              · 推理探活 {{ status && status.inference_probe_sec != null ? status.inference_probe_sec + ' 秒' : '—' }}
+              · 学习期 {{ status && status.learning_samples != null ? status.learning_samples + ' 条' : '—' }}
+              · 启动 {{ status && status.started_at ? fmtTime(status.started_at) : '未启动' }}
+            </span>
+          </div>
+          <n-button size="small" @click="go('#/monitor-settings')">修改监测配置</n-button>
+        </div>
+        <div class="monitor-stat-grid">
           <div class="tm">
-            <div class="tm-label">活跃时段</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.active_window ? status.active_window : '—' }}</div>
+            <div class="tm-label">监测目标</div>
+            <div class="tm-value">{{ overviewStats.total }}</div>
           </div>
           <div class="tm">
-            <div class="tm-label">采样间隔</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.interval_sec != null ? status.interval_sec + ' 秒' : '—' }}</div>
+            <div class="tm-label">健康</div>
+            <div class="tm-value" :style="overviewStats.healthy ? 'color:var(--st-ok)' : ''">{{ overviewStats.healthy }}</div>
           </div>
           <div class="tm">
-            <div class="tm-label">推理探活</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.inference_probe_sec != null ? status.inference_probe_sec + ' 秒' : '—' }}</div>
+            <div class="tm-label">需关注</div>
+            <div class="tm-value" :style="overviewStats.attention ? 'color:var(--st-bad)' : ''">{{ overviewStats.attention }}</div>
           </div>
           <div class="tm">
-            <div class="tm-label">学习期样本</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.learning_samples != null ? status.learning_samples + ' 条' : '—' }}</div>
+            <div class="tm-label">学习中</div>
+            <div class="tm-value">{{ overviewStats.learning }}</div>
           </div>
           <div class="tm">
-            <div class="tm-label">目标（配置 / 运行）</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.configured_targets ? status.configured_targets.length : 0 }} / {{ status && status.running_targets ? status.running_targets.length : 0 }}</div>
+            <div class="tm-label">未恢复事件</div>
+            <div class="tm-value" :style="overviewStats.openEvents ? 'color:var(--st-bad)' : ''">{{ overviewStats.openEvents }}</div>
           </div>
           <div class="tm">
-            <div class="tm-label">启动时间</div>
-            <div class="tm-value" style="font-size:13px">{{ status && status.started_at ? fmtTime(status.started_at) : '未启动' }}</div>
+            <div class="tm-label">最近采样</div>
+            <div class="tm-value" style="font-size:13px">{{ overviewStats.lastSample ? fmtTime(overviewStats.lastSample) : '暂无' }}</div>
           </div>
         </div>
 
@@ -1110,6 +1134,7 @@ const selectedKpis = computed<any[]>(() => {
               <div class="target-model">{{ c.model }}</div>
             </div>
             <div class="flex flex-wrap" style="gap:5px;justify-content:flex-end">
+              <span v-if="selectedId === c.id" class="badge badge-info">当前查看</span>
               <StBadge :status="badgeStatus(c.status)" :label="badgeLabel(c.status, c.badge.label)" />
               <StBadge v-if="!c.monitoring" status="unknown" :label="c.lastSampleAt ? '未监测' : '未采样'" />
             </div>
@@ -1124,7 +1149,8 @@ const selectedKpis = computed<any[]>(() => {
             </div>
             <div style="min-width:0;flex:1">
               <div class="small muted" v-if="c.learning || !c.hasScore">数据积累中，暂不评分</div>
-              <div class="small muted" v-else>最近一次评分依据见下方维度</div>
+              <div class="small muted" v-else-if="selectedId === c.id">已选中，下方查看评分依据、阈值与趋势</div>
+              <div class="small muted" v-else>点击卡片查看评分依据、阈值与趋势</div>
               <div class="flex flex-wrap" style="gap:5px;margin-top:6px">
                 <StBadge v-if="c.openCount" status="error" :label="'未恢复事件 ' + c.openCount" />
                 <span class="small muted" v-if="c.timeSlot">{{ c.timeSlot }}</span>
@@ -1143,24 +1169,11 @@ const selectedKpis = computed<any[]>(() => {
             <span class="small muted truncate" style="min-width:0;flex:1" :title="'吞吐 ' + c.throughputText + ' tok/s · ' + c.loadText + ' · 推理探活 ' + c.inferenceText">吞吐 {{ c.throughputText }} tok/s · {{ c.loadText }} · 推理探活 {{ c.inferenceText }}</span>
             <n-button size="small" quaternary style="flex-shrink:0" @click.stop="sampleNow(c.id)" :disabled="!!samplingId" :loading="samplingId === c.id">{{ samplingId === c.id ? '采样中' : '立即采样' }}</n-button>
           </div>
-
-          <details class="adv monitor-dimensions">
-            <summary>查看五维评分依据</summary>
-            <div class="flex-col" style="gap:5px;margin-top:8px">
-              <div v-for="d in c.dims" :key="d.key" class="small" style="border-top:1px dashed var(--border-soft);padding-top:5px">
-                <div class="flex between" style="gap:8px">
-                  <span class="muted">{{ d.label }}（权重 {{ d.weight }}）</span>
-                  <span class="mono" :class="d.missing ? 'muted' : ''">{{ d.missing ? '— 未提供' : (fmtNum(d.score, 1) + ' / ' + d.weight) }}</span>
-                </div>
-                <div class="muted" style="font-size:12px;margin-top:2px;line-height:1.5">{{ d.detail || (d.missing ? '未提供' : '') }}</div>
-              </div>
-            </div>
-          </details>
         </div>
       </div>
 
-      <div v-if="selectedCard" class="card card-pad mb16">
-        <SectionHead :title="'健康分与五维依据 · ' + selectedCard.name"
+      <div v-if="selectedCard" class="card card-pad mb16 monitor-decision-card">
+        <SectionHead :title="'当前状态与评分依据 · ' + selectedCard.name"
           :desc="selectedCard.model + ' · 最新采样 ' + (selectedCard.lastSampleAt ? fmtTime(selectedCard.lastSampleAt) + '（本地时间）' : '暂无')">
           <template #actions>
             <StBadge :status="badgeStatus(selectedCard.status)" :label="badgeLabel(selectedCard.status, selectedCard.badge.label)" />
@@ -1170,57 +1183,86 @@ const selectedKpis = computed<any[]>(() => {
         <div class="kpi-grid">
           <Kpi v-for="k in selectedKpis" :key="k.label" :label="k.label" :value="k.value" :unit="k.unit" :sub="k.sub" :tone="k.tone" :tip="k.tip" />
         </div>
-        <div class="table-wrap mt12">
-          <table class="table dense">
-            <thead><tr><th>维度</th><th class="num">权重</th><th class="num">得分</th><th class="num">达成率</th><th>依据</th></tr></thead>
-            <tbody>
-              <tr v-for="d in dimRows" :key="d.key">
-                <td class="nowrap">{{ d.label }}</td>
-                <td class="num">{{ d.weight }}</td>
-                <td class="num">{{ d.score === null ? '—' : fmtNum(d.score, 1) }}</td>
-                <td class="num">{{ d.ratioText }}</td>
-                <td class="small muted">{{ d.detail || '未提供' }}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="monitor-decision-grid mt12">
+          <div class="decision-pane">
+            <div class="decision-pane-title">五维评分依据</div>
+            <div class="table-wrap">
+              <table class="table dense">
+                <thead><tr><th>维度</th><th class="num">权重</th><th class="num">得分</th><th class="num">达成率</th><th>依据</th></tr></thead>
+                <tbody>
+                  <tr v-for="d in dimRows" :key="d.key">
+                    <td class="nowrap">{{ d.label }}</td>
+                    <td class="num">{{ d.weight }}</td>
+                    <td class="num">{{ d.score === null ? '—' : fmtNum(d.score, 1) }}</td>
+                    <td class="num">{{ d.ratioText }}</td>
+                    <td class="small muted">{{ d.detail || '未提供' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="decision-pane">
+            <div class="decision-pane-title">阈值对比<span class="small muted" style="font-weight:400"> · {{ thresholdsNote }}</span></div>
+            <EmptyState v-if="!thresholdRows.length" title="暂无阈值数据" desc="当前目标尚未产生可对比的采样值，或阈值接口暂不可用。" />
+            <div v-else class="table-wrap">
+              <table class="table dense">
+                <thead><tr><th>指标</th><th class="num">当前值</th><th class="num">阈值</th><th class="num">差值</th><th>状态</th></tr></thead>
+                <tbody>
+                  <tr v-for="row in thresholdRows" :key="row.key">
+                    <td class="small">{{ row.label }}<MetricHelp v-if="row.help" :text="row.help" /></td>
+                    <td class="num mono small">{{ row.valueText }}</td>
+                    <td class="num mono small">{{ row.thresholdText }}</td>
+                    <td class="num mono small">{{ row.diffText }}</td>
+                    <td><StBadge :status="row.bad ? 'error' : (row.stateLabel === '正常' ? 'ok' : 'unknown')" :label="row.stateLabel" /></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
         <Callout v-if="missingDims.length" tone="warn" title="部分维度未参与评分" class="mt12">
           {{ missingDims.join('、') }} 数据不足，已从评分中剔除并按可用维度归一化；这不会拉低健康分，但结论覆盖面受限。
         </Callout>
       </div>
 
-      <div v-if="selectedCard" class="grid monitor-split">
-        <div class="flex-col" style="gap:16px">
-          <div class="card card-pad">
-            <SectionHead :title="'健康分趋势 · ' + selectedCard.name" desc="按采样时间展示，超过 24 小时自动使用 1 分钟聚合口径；黄色虚线为参考线（80 健康 / 60 异常），浅色区为学习期">
-              <template #actions>
-                <div class="segmented">
-                  <button v-for="r in RANGES" :key="r.key" :class="{ active: range === r.key }" @click="range = r.key">{{ r.label }}</button>
-                </div>
-                <n-button size="small" @click="loadDetail(false)" :disabled="detailLoading">刷新</n-button>
-                <n-button size="small" type="primary" @click="sampleNow(selectedId)" :disabled="!!samplingId">立即采样</n-button>
-              </template>
-            </SectionHead>
-            <Callout v-if="detailError" tone="bad" title="趋势数据加载失败" class="mb12">
-              原因：{{ detailError }}。建议：确认平台进程仍在运行后点击「刷新」重试。
-              <div style="margin-top:8px"><n-button size="small" @click="loadDetail(false)">重试</n-button></div>
-            </Callout>
-            <div v-if="detailLoading" class="skeleton" style="height:250px"></div>
-            <ChartBox v-else-if="scoreOption" :option="scoreOption" height="250px" />
-            <EmptyState v-else title="暂无评分样本" desc="启动监测并积累样本后，这里会显示健康分变化曲线。" />
-          </div>
-
-          <div class="card card-pad">
-            <SectionHead title="服务端指标全览"
-              desc="来自目标 /metrics（实例级口径，可能包含其他业务流量）；可趋势化的指标均展示曲线，问号解释指标含义，红色虚线为已启用的健康阈值（在「监测设置 → 健康阈值」配置）">
-              <template #actions>
-                <StBadge :status="serverDetail && serverDetail.available ? 'ok' : 'unknown'" :label="serverDetail && serverDetail.available ? '已解析' : '不可用'" />
-              </template>
-            </SectionHead>
-            <div class="flex between mb8" style="gap:8px;flex-wrap:wrap">
-              <span class="small muted">调用量：{{ selectedCard.loadText }}</span>
-              <span class="small muted">趋势范围：{{ RANGES.find((r) => r.key === range)?.label || range }} · 超过 24 小时为 1 分钟均值</span>
+      <div v-if="selectedCard" class="card card-pad mb16 monitor-trend-card">
+        <SectionHead :title="'趋势分析 · ' + selectedCard.name"
+          desc="同一时间范围内查看健康分与服务端指标；超过 24 小时自动使用 1 分钟聚合口径，可趋势化的指标均展示曲线，问号解释指标含义，红色虚线为已启用的健康阈值（在「监测设置 → 健康阈值」配置）">
+          <template #actions>
+            <div class="segmented">
+              <button v-for="r in RANGES" :key="r.key" :class="{ active: range === r.key }" @click="range = r.key">{{ r.label }}</button>
             </div>
+            <n-button size="small" @click="loadDetail(false)" :disabled="detailLoading">刷新</n-button>
+            <n-button size="small" type="primary" @click="sampleNow(selectedId)" :disabled="!!samplingId">立即采样</n-button>
+          </template>
+        </SectionHead>
+        <Callout v-if="detailError" tone="bad" title="趋势数据加载失败" class="mb12">
+          原因：{{ detailError }}。建议：确认平台进程仍在运行后点击「刷新」重试。
+          <div style="margin-top:8px"><n-button size="small" @click="loadDetail(false)">重试</n-button></div>
+        </Callout>
+
+        <div class="monitor-trend-block">
+          <div class="flex between mb8" style="gap:8px;flex-wrap:wrap;align-items:baseline">
+            <span class="monitor-subtitle">健康分趋势</span>
+            <span class="small muted">黄色虚线为参考线（80 健康 / 60 异常），浅色区为学习期</span>
+          </div>
+          <div v-if="detailLoading" class="skeleton" style="height:250px"></div>
+          <ChartBox v-else-if="scoreOption" :option="scoreOption" height="250px" />
+          <EmptyState v-else title="暂无评分样本" desc="启动监测并积累样本后，这里会显示健康分变化曲线。" />
+        </div>
+
+        <div class="monitor-trend-block">
+          <div class="flex between mb8" style="gap:8px;flex-wrap:wrap;align-items:flex-start">
+            <div style="min-width:0">
+              <div class="monitor-subtitle">服务端指标全览</div>
+              <div class="small muted" style="line-height:1.55">来自目标 /metrics（实例级口径，可能包含其他业务流量）；缺失指标不绘制，不冒充 0</div>
+            </div>
+            <StBadge :status="serverDetail && serverDetail.available ? 'ok' : 'unknown'" :label="serverDetail && serverDetail.available ? '已解析' : '不可用'" />
+          </div>
+          <div class="flex between mb8" style="gap:8px;flex-wrap:wrap">
+            <span class="small muted">调用量：{{ selectedCard.loadText }}</span>
+            <span class="small muted">趋势范围：{{ RANGES.find((r) => r.key === range)?.label || range }} · 超过 24 小时为 1 分钟均值</span>
+          </div>
             <template v-if="serverDetail && serverDetail.available">
               <div class="server-key-grid mb12">
                 <div class="tm" v-for="m in serverDetail.keyMetrics" :key="m.label">
@@ -1299,30 +1341,10 @@ const selectedKpis = computed<any[]>(() => {
             <Callout v-else tone="info" title="暂无服务端快照">
               目标未开启 metrics，或当前还没有采样样本。建议：确认目标服务暴露 /metrics 后点击「立即采样」。
             </Callout>
-          </div>
         </div>
+      </div>
 
-        <div class="flex-col" style="gap:16px">
-          <div class="card card-pad">
-            <SectionHead title="阈值对比" :desc="thresholdsNote" />
-            <EmptyState v-if="!thresholdRows.length" title="暂无阈值数据" desc="当前目标尚未产生可对比的采样值，或阈值接口暂不可用。" />
-            <div v-else class="table-wrap">
-              <table class="table dense">
-                <thead><tr><th>指标</th><th class="num">当前值</th><th class="num">阈值</th><th class="num">差值</th><th>状态</th></tr></thead>
-                <tbody>
-                  <tr v-for="row in thresholdRows" :key="row.key">
-                    <td class="small">{{ row.label }}<MetricHelp v-if="row.help" :text="row.help" /></td>
-                    <td class="num mono small">{{ row.valueText }}</td>
-                    <td class="num mono small">{{ row.thresholdText }}</td>
-                    <td class="num mono small">{{ row.diffText }}</td>
-                    <td><StBadge :status="row.bad ? 'error' : (row.stateLabel === '正常' ? 'ok' : 'unknown')" :label="row.stateLabel" /></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card card-pad">
+      <div class="card card-pad mb16">
             <SectionHead title="异常事件时间线" :desc="'共 ' + eventsTotal + ' 条 · 每页 ' + EVENT_PAGE_SIZE + ' 条 · 支持按类型与状态筛选'" />
             <div class="filter-bar mb8 flex flex-wrap" style="gap:8px;align-items:center">
               <n-select style="width:120px" v-model:value="eventStatus" :options="EVENT_STATUS_OPTIONS" aria-label="按事件状态筛选" />
@@ -1387,8 +1409,6 @@ const selectedKpis = computed<any[]>(() => {
                 </div>
               </div>
             </div>
-          </div>
-        </div>
       </div>
     </template>
 
@@ -1400,7 +1420,16 @@ const selectedKpis = computed<any[]>(() => {
 </template>
 
 <style scoped>
-.page-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -2px 0 12px; }
+.monitor-overview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.monitor-stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+.monitor-decision-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.decision-pane { min-width: 0; }
+.decision-pane-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.monitor-subtitle { font-size: 13px; font-weight: 600; }
+.monitor-trend-block + .monitor-trend-block { border-top: 1px solid var(--border-soft); margin-top: 16px; padding-top: 16px; }
+@media (max-width: 1100px) {
+  .monitor-decision-grid { grid-template-columns: 1fr; }
+}
 .scroll-box-240 { max-height: 240px; overflow-y: auto; }
 .event-list-scroll { gap: 9px; max-height: 430px; overflow-y: auto; }
 .server-key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 10px; }

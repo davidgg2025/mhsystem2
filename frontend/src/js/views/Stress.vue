@@ -113,9 +113,25 @@ const strategyModal = reactive<any>({ open: false, id: '', name: '', description
 const strategyDraft = reactive<any>({});
 const strategyError = ref('');
 const delStrategy = reactive<any>({ open: false, template: null, loading: false });
+const selectedStrategyId = ref('');
 
 const targetOptions = computed(() => targets.value.map((t: any) => ({ value: t.id, label: `${t.name} · ${t.model}` })));
+const strategyOptions = computed(() => templates.value.map((t: any) => ({
+  value: t.id,
+  label: `${t.name}${t.builtin ? '（内置）' : ''} · ${strategySummary(t)}`,
+})));
+const selectedStrategy = computed<any>(() => templates.value.find((t: any) => t.id === selectedStrategyId.value) || null);
 const selectedTarget = computed<any>(() => targets.value.find((t: any) => t.id === form.target_id) || null);
+const draftTierCount = computed(() => {
+  const d = strategyDraft;
+  const c = parseTierList(d.concurrency_text);
+  const i = parseTierList(d.input_text);
+  const o = parseTierList(d.output_text);
+  const h = parseTierList(d.hit_text);
+  if (c.error || i.error || o.error || h.error) return null;
+  const repeats = Number.isFinite(Number(d.repeats)) && Number(d.repeats) >= 1 ? Math.min(3, Math.floor(Number(d.repeats))) : 1;
+  return c.values.length * i.values.length * o.values.length * h.values.length * repeats;
+});
 const maxModelLen = computed<any>(() => (selectedTarget.value && selectedTarget.value.max_model_len) || null);
 const maxConcurrency = computed(() => Number(settings.value.max_stress_concurrency || 200));
 const tierState = computed(() => {
@@ -234,6 +250,9 @@ async function loadAll() {
       form.target_id = props.query.target;
     } else if (!form.target_id && targets.value.length) {
       form.target_id = targets.value[0].id;
+    }
+    if (!selectedStrategyId.value && templates.value.length) {
+      applyTemplate(templates.value[0], true);
     }
     await restoreRunning();
   } catch (e) {
@@ -1085,6 +1104,17 @@ function strategyDefaults(): any {
     warmup_count: Number(settings.value.default_warmup_requests ?? 0),
     block_size: Number(settings.value.default_block_size || 16),
     ignore_eos: settings.value.default_ignore_eos !== false,
+    ramp_up_sec: 0,
+    timeout_sec: 0,
+    image_ids: [] as string[],
+    image_mode: 'cycle',
+    dataset_text: '',
+    dataset_mode: 'cycle',
+    breaker_enabled: true,
+    breaker_window: 5,
+    breaker_success: 90,
+    breaker_error: 20,
+    breaker_conn: 5,
   };
 }
 
@@ -1130,6 +1160,21 @@ function templateToDraft(cfg: any): any {
   out.warmup_count = draftNum(c.warmup_count, out.warmup_count);
   out.block_size = draftNum(c.block_size, out.block_size);
   if (c.ignore_eos !== undefined) out.ignore_eos = !!c.ignore_eos;
+  out.ramp_up_sec = draftNum(c.ramp_up_sec, out.ramp_up_sec);
+  out.timeout_sec = draftNum(c.timeout_sec, out.timeout_sec);
+  if (Array.isArray(c.image_ids)) out.image_ids = c.image_ids.filter((x: any) => typeof x === 'string' && x);
+  if (c.image_mode) out.image_mode = c.image_mode === 'random' ? 'random' : 'cycle';
+  if (Array.isArray(c.dataset)) out.dataset_text = c.dataset.join('\n');
+  else if (typeof c.dataset === 'string') out.dataset_text = c.dataset;
+  if (c.dataset_mode) out.dataset_mode = c.dataset_mode === 'random' ? 'random' : 'cycle';
+  const cb = c.circuit_breaker;
+  if (cb && typeof cb === 'object') {
+    out.breaker_enabled = cb.enabled !== false;
+    out.breaker_window = draftNum(cb.window_sec, out.breaker_window);
+    out.breaker_success = draftNum(cb.success_rate_threshold, out.breaker_success);
+    out.breaker_error = draftNum(cb.error_ratio_threshold, out.breaker_error);
+    out.breaker_conn = draftNum(cb.consecutive_connection_failures ?? cb.connection_failures, out.breaker_conn);
+  }
   return out;
 }
 
@@ -1243,6 +1288,39 @@ function buildStrategyPayload(): { error: string; payload?: any } {
   if (!Number.isInteger(blockSize) || blockSize < 1) return { error: 'Block 大小应为不小于 1 的整数' };
   const temperature = draftNum(d.temperature, NaN);
   if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) return { error: 'temperature 应在 0–2 之间' };
+  const rampUpSec = draftNum(d.ramp_up_sec, NaN);
+  if (!Number.isFinite(rampUpSec) || rampUpSec < 0 || rampUpSec > 3600) return { error: '斜坡升温应在 0–3600 秒之间' };
+  const timeoutSec = draftNum(d.timeout_sec, NaN);
+  if (!Number.isFinite(timeoutSec) || timeoutSec < 0 || timeoutSec > 3600) return { error: '请求超时应在 0–3600 秒之间' };
+  const imageIds = Array.isArray(d.image_ids) ? d.image_ids.slice() : [];
+  const maxImages = Number(settings.value.max_images_per_request || 4);
+  if (imageIds.length > maxImages) return { error: `单请求最多选择 ${maxImages} 张图片` };
+  const dataset = parseLines(d.dataset_text);
+  if (dataset.length > 20000) return { error: '数据集最多 20000 行' };
+  const breakerEnabled = !!d.breaker_enabled;
+  const breakerWindow = draftNum(d.breaker_window, NaN);
+  if (breakerEnabled && (!Number.isInteger(breakerWindow) || breakerWindow < 1 || breakerWindow > 60)) {
+    return { error: '熔断统计窗口应为 1–60 秒的整数' };
+  }
+  const breakerSuccess = draftNum(d.breaker_success, NaN);
+  if (breakerEnabled && (!Number.isFinite(breakerSuccess) || breakerSuccess < 1 || breakerSuccess > 100)) {
+    return { error: '熔断成功率阈值应在 1–100 之间' };
+  }
+  const breakerError = draftNum(d.breaker_error, NaN);
+  if (breakerEnabled && (!Number.isFinite(breakerError) || breakerError < 0 || breakerError > 100)) {
+    return { error: '熔断错误占比阈值应在 0–100 之间' };
+  }
+  const breakerConn = draftNum(d.breaker_conn, NaN);
+  if (breakerEnabled && (!Number.isInteger(breakerConn) || breakerConn < 1 || breakerConn > 50)) {
+    return { error: '熔断连续连接失败次数应为 1–50 的整数' };
+  }
+  const breaker = {
+    enabled: breakerEnabled,
+    window_sec: breakerEnabled ? breakerWindow : (Number.isFinite(breakerWindow) && breakerWindow >= 1 ? breakerWindow : 5),
+    success_rate_threshold: breakerEnabled ? breakerSuccess : (Number.isFinite(breakerSuccess) && breakerSuccess > 0 ? breakerSuccess : 90),
+    error_ratio_threshold: breakerEnabled ? breakerError : (Number.isFinite(breakerError) && breakerError >= 0 ? breakerError : 20),
+    consecutive_connection_failures: breakerEnabled ? breakerConn : (Number.isFinite(breakerConn) && breakerConn >= 1 ? breakerConn : 5),
+  };
   if (hitList.values.some((v) => v > 0) && Math.min(...inputList.values) < blockSize) {
     return { error: `命中率 > 0 的档位要求输入长度不小于 block 大小 ${blockSize}` };
   }
@@ -1273,6 +1351,13 @@ function buildStrategyPayload(): { error: string; payload?: any } {
     temperature,
     stream: !!d.stream,
     ignore_eos: !!d.ignore_eos,
+    ramp_up_sec: rampUpSec,
+    timeout_sec: timeoutSec,
+    image_ids: imageIds,
+    image_mode: d.image_mode === 'random' ? 'random' : 'cycle',
+    dataset,
+    dataset_mode: d.dataset_mode === 'random' ? 'random' : 'cycle',
+    circuit_breaker: breaker,
   };
   if (limitMode === 'requests') config.total_requests = totalRequests;
   return { error: '', payload: { name, description, kind, config } };
@@ -1290,11 +1375,19 @@ async function submitStrategy() {
   strategyModal.saving = true;
   strategyError.value = '';
   try {
-    if (editingId) await api.put('/api/templates/' + editingId, built.payload);
-    else await api.post('/api/templates', built.payload);
+    let saved: any = null;
+    if (editingId) saved = await api.put('/api/templates/' + editingId, built.payload);
+    else saved = await api.post('/api/templates', built.payload);
     await reloadTemplates();
+    if (editingId && editingId === selectedStrategyId.value) {
+      const updated = templates.value.find((t: any) => t.id === editingId);
+      if (updated) applyTemplate(updated, true);
+    } else if (!editingId && !selectedStrategyId.value && saved && saved.id) {
+      const created = templates.value.find((t: any) => t.id === saved.id);
+      if (created) applyTemplate(created, true);
+    }
     strategyModal.open = false;
-    toast(editingId ? '压测策略已更新' : '压测策略已创建');
+    toast(editingId ? '压测策略已更新' : '压测策略已创建，可在上方选用');
   } catch (e) {
     strategyError.value = errorText(e);
     toast(strategyError.value, 'error', 6000);
@@ -1343,52 +1436,57 @@ function applyDraftToConfigForm(d: any) {
   form.warmup_count = draftNum(d.warmup_count, 0);
   form.block_size = draftNum(d.block_size, 16);
   form.ignore_eos = d.ignore_eos !== false;
+  form.ramp_up_sec = draftNum(d.ramp_up_sec, 0);
+  form.timeout_sec = draftNum(d.timeout_sec, 0);
+  form.image_ids = Array.isArray(d.image_ids) ? d.image_ids.slice() : [];
+  form.image_mode = d.image_mode === 'random' ? 'random' : 'cycle';
+  form.dataset_text = d.dataset_text || '';
+  form.dataset_mode = d.dataset_mode === 'random' ? 'random' : 'cycle';
+  form.breaker_enabled = d.breaker_enabled !== false;
+  form.breaker_window = draftNum(d.breaker_window, 5);
+  form.breaker_success = draftNum(d.breaker_success, 90);
+  form.breaker_error = draftNum(d.breaker_error, 20);
+  form.breaker_conn = draftNum(d.breaker_conn, 5);
   preview.removed = [];
   if (isMulti.value) runPreview();
   else clearPreview();
 }
 
-function applyTemplate(tpl: any) {
+function applyTemplate(tpl: any, silent = false) {
+  if (!tpl) return;
+  selectedStrategyId.value = tpl.id || '';
   applyDraftToConfigForm(templateToDraft(tpl.config || {}));
-  toast('已套用压测策略：' + tpl.name);
+  if (!silent) toast('已选用压测策略：' + tpl.name);
 }
 
-function fillFormFromTask(task: any) {
-  if (!task) return;
-  const cfg = task.config || {};
-  applyDraftToConfigForm(templateToDraft(cfg));
-  form.name = task.name || '';
-  if (task.target_id) form.target_id = task.target_id;
-  if (cfg.ramp_up_sec !== undefined) form.ramp_up_sec = draftNum(cfg.ramp_up_sec, 0);
-  if (cfg.timeout_sec !== undefined) form.timeout_sec = draftNum(cfg.timeout_sec, 0);
-  if (cfg.image_ids && cfg.image_ids.length) form.image_ids = cfg.image_ids.slice();
-  if (cfg.image_mode) form.image_mode = cfg.image_mode;
-  if (cfg.dataset && cfg.dataset.length) form.dataset_text = cfg.dataset.join('\n');
-  if (cfg.dataset_mode) form.dataset_mode = cfg.dataset_mode;
-  const cb = cfg.circuit_breaker;
-  if (cb) {
-    form.breaker_enabled = cb.enabled !== false;
-    if (cb.window_sec) form.breaker_window = Number(cb.window_sec);
-    if (cb.success_rate_threshold) form.breaker_success = Number(cb.success_rate_threshold);
-    if (cb.error_ratio_threshold !== undefined) form.breaker_error = Number(cb.error_ratio_threshold);
-    if (cb.connection_failures || cb.consecutive_connection_failures) {
-      form.breaker_conn = Number(cb.consecutive_connection_failures || cb.connection_failures);
-    }
-  }
-  toast('已按历史配置填入表单');
+function onSelectStrategy(id: string) {
+  const found = templates.value.find((t: any) => t.id === id);
+  if (found) applyTemplate(found);
+}
+
+function editCurrentStrategy() {
+  const tpl = selectedStrategy.value;
+  if (!tpl) return;
+  if (tpl.builtin) openCopyStrategy(tpl);
+  else openEditStrategy(tpl);
 }
 
 function fillFromDetail() {
-  fillFormFromTask(detail.value);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!detail.value) return;
+  fillDraftFromConfig(detail.value.config || {});
+  strategyModal.id = '';
+  strategyModal.name = (detail.value.name || '压测策略') + ' · 副本';
+  strategyModal.description = '';
+  strategyError.value = '';
+  strategyModal.open = true;
 }
 
 function go(hash: string) { window.location.hash = hash; }
 
-function toggleImage(id: string) {
-  const idx = form.image_ids.indexOf(id);
-  if (idx >= 0) form.image_ids.splice(idx, 1);
-  else if (form.image_ids.length < Number(settings.value.max_images_per_request || 4)) form.image_ids.push(id);
+function toggleDraftImage(id: string) {
+  const idx = strategyDraft.image_ids.indexOf(id);
+  if (idx >= 0) strategyDraft.image_ids.splice(idx, 1);
+  else if (strategyDraft.image_ids.length < Number(settings.value.max_images_per_request || 4)) strategyDraft.image_ids.push(id);
   else toast(`最多选择 ${settings.value.max_images_per_request || 4} 张图片`, 'warn');
 }
 
@@ -1618,7 +1716,7 @@ const conclusionText = computed(() => {
     </div>
 
     <div class="card card-pad mb16">
-      <SectionHead title="压测策略库" desc="策略只保存压测参数（不含模型目标），可直接新增、编辑与复用；点击「套用」填入下方压测配置">
+      <SectionHead title="压测策略库" desc="策略只保存压测参数（不含模型目标）；所有参数在「新增 / 编辑」弹窗中维护，本页只负责选择策略与目标并发起压测">
         <template #actions>
           <n-button size="small" @click="reloadTemplates">刷新</n-button>
           <n-button type="primary" size="small" @click="openNewStrategy">新增压测策略</n-button>
@@ -1626,259 +1724,111 @@ const conclusionText = computed(() => {
       </SectionHead>
       <div v-if="!templates.length" class="small muted">暂无可用压测策略，可点击右上角「新增压测策略」创建。</div>
       <div v-else class="grid g4" style="gap:10px">
-        <div v-for="tpl in templates" :key="tpl.id" class="tm template-card strategy-card" style="display:flex;flex-direction:column;gap:7px">
+        <div v-for="tpl in templates" :key="tpl.id" class="tm template-card strategy-card" :class="{ selected: tpl.id === selectedStrategyId }" style="display:flex;flex-direction:column;gap:7px">
           <div class="flex between" style="gap:6px;align-items:flex-start">
             <span style="font-weight:600;font-size:13px;min-width:0;overflow-wrap:anywhere">{{ tpl.name }}</span>
             <span class="flex" style="gap:4px;flex-shrink:0">
+              <span v-if="tpl.id === selectedStrategyId" class="badge badge-info">已选用</span>
               <span class="badge" :class="tpl.builtin ? 'badge-muted' : 'badge-teal'">{{ tpl.builtin ? '内置' : '自定义' }}</span>
             </span>
           </div>
           <div class="small muted template-desc" :title="tpl.description" style="line-height:1.55">{{ tpl.description || '未填写说明' }}</div>
           <div class="small muted strategy-summary" :title="strategySummary(tpl)">{{ strategySummary(tpl) }}</div>
           <div class="flex flex-wrap strategy-actions" style="gap:6px;margin-top:auto">
-            <n-button size="tiny" type="primary" secondary :aria-label="'套用策略 ' + tpl.name" @click="applyTemplate(tpl)">套用</n-button>
+            <n-button size="tiny" type="primary" secondary :aria-label="'选用策略 ' + tpl.name" :disabled="tpl.id === selectedStrategyId" @click="applyTemplate(tpl)">{{ tpl.id === selectedStrategyId ? '已选用' : '选用' }}</n-button>
             <n-button v-if="!tpl.builtin" size="tiny" secondary :aria-label="'编辑策略 ' + tpl.name" @click="openEditStrategy(tpl)">编辑</n-button>
-            <n-button size="tiny" secondary :aria-label="'复制策略 ' + tpl.name" @click="openCopyStrategy(tpl)">复制</n-button>
+            <n-button size="tiny" secondary :aria-label="'复制策略 ' + tpl.name" @click="openCopyStrategy(tpl)">{{ tpl.builtin ? '复制为自定义' : '复制' }}</n-button>
             <n-button v-if="!tpl.builtin" size="tiny" secondary type="error" :aria-label="'删除策略 ' + tpl.name" @click="askDeleteStrategy(tpl)">删除</n-button>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="card card-pad mb16">
-      <SectionHead title="压测配置" desc="写操作经本地令牌校验；运行中可随时紧急停止" />
+    <div class="card card-pad mb16 stress-run-card">
+      <SectionHead title="执行压测" desc="选择模型目标与压测策略后启动；需要调整参数请点策略的「编辑」，本页不直接改配置" />
 
-      <div class="stress-config-grid">
-        <div class="stress-config-col">
-          <div class="flex-col" style="gap:14px">
-            <div class="form-row">
-              <label>目标 <span style="color:var(--danger)">*</span></label>
-              <n-select v-model:value="form.target_id" :options="targetOptions" placeholder="请选择目标" aria-label="选择压测目标" />
-              <span v-if="selectedTarget" class="form-hint">
-                {{ selectedTarget.base_url }} · {{ selectedTarget.gpu_count }} 卡{{ selectedTarget.gpu_count_confirmed ? '' : '（未确认）' }}
-                <template v-if="maxModelLen"> · 最大上下文 {{ maxModelLen }}</template>
-              </span>
-            </div>
-
-            <div class="form-row">
-              <label>任务名称（可选）</label>
-              <n-input v-model:value="form.name" placeholder="留空自动命名" :input-props="{ maxlength: 60, 'aria-label': '任务名称（可选）' }" />
-            </div>
-
-            <div class="form-row">
-              <label>请求模式</label>
-              <div class="segmented" style="display:flex;width:100%">
-                <button type="button" style="flex:1" :class="{ active: form.stream }" @click="form.stream = true">流式（测 TTFT/TPOT）</button>
-                <button type="button" style="flex:1" :class="{ active: !form.stream }" @click="form.stream = false">非流式</button>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label>并发档位 <MetricHelp :text="metricHelp.concurrencyStress" left /></label>
-              <n-input v-model:value="matrix.concurrency_text" placeholder="8 或 1,4,8" :input-props="{ 'aria-label': '并发档位（单值或逗号分隔）' }" />
-              <span class="form-hint">单个值即单次压测；多个值用逗号分隔，每个值一个档位（1–{{ maxConcurrency }}）</span>
-            </div>
-
-            <div class="form-grid">
-              <div class="form-row">
-                <label>输入长度档位（tokens）</label>
-                <n-input v-model:value="matrix.input_text" placeholder="512 或 512,1024" :input-props="{ 'aria-label': '输入长度档位' }" />
-                <span class="form-hint">实际值以响应 usage 为准</span>
-              </div>
-              <div class="form-row">
-                <label>输出长度档位（max_tokens）</label>
-                <n-input v-model:value="matrix.output_text" placeholder="64 或 64,128" :input-props="{ 'aria-label': '输出长度档位' }" />
-                <span class="form-hint">ignore_eos 时按该值完整输出</span>
-              </div>
-              <div class="form-row">
-                <label>理论命中率档位（%）<MetricHelp :text="metricHelp.hitTheory" left /></label>
-                <n-input v-model:value="matrix.hit_text" placeholder="0 或 0,80" :input-props="{ 'aria-label': '理论命中率档位（百分比）' }" />
-                <span class="form-hint">0 = 冷缓存；>0 构造共享前缀（建议预热 ≥1）</span>
-              </div>
-              <div class="form-row">
-                <label>temperature</label>
-                <n-input-number v-model:value="form.temperature" :min="0" :max="2" :step="0.1" style="width:100%" :input-props="{ 'aria-label': '采样温度' }" />
-              </div>
-              <div class="form-row">
-                <label>Block 大小</label>
-                <n-input-number v-model:value="form.block_size" :min="1" :max="256" style="width:100%" :input-props="{ 'aria-label': '缓存 block 大小' }" />
-                <span class="form-hint">默认 {{ settings.default_block_size || 16 }}</span>
-              </div>
-              <div class="form-row">
-                <label>预热请求数 <MetricHelp :text="metricHelp.warmup" left /></label>
-                <n-input-number v-model:value="form.warmup_count" :min="0" :max="20" style="width:100%" :input-props="{ 'aria-label': '预热请求数' }" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="stress-config-col">
-          <div class="flex-col" style="gap:14px">
-            <div class="form-grid">
-              <div class="form-row">
-                <label>运行规模</label>
-                <div class="segmented" style="display:flex;width:100%">
-                  <button type="button" style="flex:1" :class="{ active: form.limit_mode === 'duration' }" @click="form.limit_mode = 'duration'">按时长</button>
-                  <button type="button" style="flex:1" :class="{ active: form.limit_mode === 'requests' }" @click="form.limit_mode = 'requests'">按请求数</button>
-                </div>
-                <span class="form-hint">多档位时每档单独计时/计数</span>
-              </div>
-              <div class="form-row" v-if="form.limit_mode === 'duration'">
-                <label>单档时长（秒）</label>
-                <n-input-number v-model:value="matrix.duration_sec" :min="1" :max="86400" style="width:100%" :input-props="{ 'aria-label': '单档时长秒' }" />
-                <div class="flex" style="gap:4px;margin-top:2px">
-                  <n-button v-for="v in [10,30,60,300]" :key="v" size="tiny" quaternary @click="matrix.duration_sec = v">{{ v }}s</n-button>
-                </div>
-              </div>
-              <div class="form-row" v-else>
-                <label>每档请求数上限</label>
-                <n-input-number v-model:value="matrix.total_requests" :min="1" :max="settings.max_stress_requests || 100000" style="width:100%" :input-props="{ 'aria-label': '每档请求数上限' }" />
-                <span class="form-hint">每档达到上限即停止</span>
-              </div>
-              <div class="form-row">
-                <label>重复次数</label>
-                <n-input-number v-model:value="matrix.repeats" :min="1" :max="3" style="width:100%" :input-props="{ 'aria-label': '重复次数' }" />
-                <span class="form-hint">1–3；大于 1 时自动按多档位执行</span>
-              </div>
-            </div>
-
-            <Callout v-if="contextExceeded" tone="bad" title="超出最大上下文">
-              输入 {{ maxInputTier }} + max_tokens {{ maxOutputTier }} 超过最大上下文 {{ maxModelLen }}。
-            </Callout>
-
-            <Callout v-if="!isMulti" tone="info" title="当前为单次压测">
-              每个档位都只填了 1 个值，启动后按单任务执行并输出完整诊断；任一档位填多个值（逗号分隔）或重复次数 &gt; 1 时，自动展开为参数矩阵并给出推荐并发。
-            </Callout>
-
-            <template v-else>
-              <div class="form-grid">
-                <div class="form-row">
-                  <label>冷却（秒）</label>
-                  <n-input-number v-model:value="matrix.cooldown_sec" :min="0" :max="600" style="width:100%" :input-props="{ 'aria-label': '档位冷却秒' }" />
-                  <span class="form-hint">相邻档位之间的等待时间</span>
-                </div>
-                <div class="form-row">
-                  <label>失败策略</label>
-                  <n-select v-model:value="matrix.fail_strategy" :options="FAIL_STRATEGY_OPTIONS" aria-label="失败策略" />
-                  <span class="form-hint">档位失败后是否继续后续档位</span>
-                </div>
-              </div>
-              <Callout :tone="preview.error ? 'bad' : 'info'" :title="preview.error ? '矩阵预览失败' : '矩阵预览'">
-                <template v-if="preview.error">
-                  原因：{{ preview.error }}。建议：检查档位取值后重试。
-                  <div style="margin-top:6px"><n-button size="small" @click="doPreview">重试</n-button></div>
-                </template>
-                <template v-else>
-                  共 {{ preview.count }} 个档位 · 预览显示 {{ visibleSpecs.length }} 个
-                  <template v-if="preview.estimate"> · 预计请求 {{ preview.estimate.requests }} 条 · 预计总时长 {{ fmtDuration(preview.estimate.duration_sec) }}</template>
-                  <template v-if="preview.estimate"> · 假设单请求 {{ preview.estimate.assumed_latency_sec }} 秒</template>
-                </template>
-              </Callout>
-
-              <div class="flex between">
-                <span class="small muted">档位预览（可移除本次不跑的档位）</span>
-                <n-button v-if="preview.removed.length" size="small" quaternary @click="restoreSpecs">恢复已移除 {{ preview.removed.length }} 个</n-button>
-              </div>
-              <div v-if="preview.loading"><LoadingBlock :rows="2" /></div>
-              <div v-else class="flex flex-wrap spec-list">
-                <span v-for="s in visibleSpecs" :key="s.label" class="badge badge-muted" style="gap:5px">
-                  {{ s.label }}
-                  <span role="button" tabindex="0" style="cursor:pointer;color:var(--danger)" :aria-label="'移除档位 ' + s.label" @click="removeSpec(s)" @keydown.enter.self.prevent="removeSpec(s)" @keydown.space.self.prevent="removeSpec(s)">×</span>
-                </span>
-                <span v-if="!visibleSpecs.length" class="small muted">全部档位已移除，请恢复或调整矩阵。</span>
-              </div>
-            </template>
-
+      <div class="stress-run-grid">
+        <div class="flex-col" style="gap:14px">
           <div class="form-row">
-            <label>图片库（可选，多选后按{{ form.image_mode === 'cycle' ? '轮询' : '随机' }}方式附加）</label>
-            <div v-if="images.length" class="flex flex-wrap" style="gap:6px">
-              <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: form.image_ids.indexOf(img.id) >= 0 }"
-                role="button" tabindex="0" :aria-label="'选择图片 ' + img.filename" :aria-pressed="form.image_ids.indexOf(img.id) >= 0 ? 'true' : 'false'"
-                @click="toggleImage(img.id)" @keydown.enter.self.prevent="toggleImage(img.id)" @keydown.space.self.prevent="toggleImage(img.id)" :title="img.filename">
-                <img :src="img.url" :alt="img.filename" />
-              </div>
-            </div>
-            <span v-else class="small muted">图片库为空，可到「拨测策略」页上传。</span>
-            <div class="flex" style="gap:8px" v-if="images.length">
-              <n-select v-model:value="form.image_mode" :options="IMAGE_MODE_OPTIONS" style="width:110px" aria-label="图片模式" />
-              <span class="small muted" style="align-self:center">已选 {{ form.image_ids.length }} / {{ settings.max_images_per_request || 4 }} 张</span>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <label>数据集（每行一条，作为唯一后缀来源，可留空）</label>
-            <n-input type="textarea" :rows="3" v-model:value="form.dataset_text"
-              placeholder="每行一条文本，用于替换默认后缀以贴近真实业务"
-              :input-props="{ 'aria-label': '数据集文本' }" />
-            <div class="flex" style="gap:8px">
-              <n-select v-model:value="form.dataset_mode" :options="DATASET_MODE_OPTIONS" style="width:110px" aria-label="数据集取行模式" />
-              <span class="small muted" style="align-self:center">已填 {{ datasetCount }} 行</span>
-            </div>
-          </div>
-          </div>
-        </div>
-
-        <div class="stress-config-col">
-          <div class="flex-col" style="gap:14px">
-            <div class="form-grid">
-              <div class="form-row">
-                <label>QPS 上限</label>
-                <n-input-number v-model:value="form.qps_limit" :min="0" :step="0.5"
-                  style="width:100%" :input-props="{ 'aria-label': 'QPS 上限' }" />
-                <span class="form-hint">0 表示不限速</span>
-              </div>
-              <div class="form-row">
-                <label>斜坡升温（秒）</label>
-                <n-input-number v-model:value="form.ramp_up_sec" :min="0" :max="3600"
-                  style="width:100%" :input-props="{ 'aria-label': '爬坡时间秒' }" />
-                <span class="form-hint">0 表示直接满并发</span>
-              </div>
-              <div class="form-row span-2">
-                <label>请求超时（秒）</label>
-                <n-input-number v-model:value="form.timeout_sec" :min="0" :max="3600"
-                  style="width:100%" :input-props="{ 'aria-label': '请求超时秒' }" />
-                <span class="form-hint">0 使用目标默认超时</span>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <span class="switch">
-                <n-switch v-model:value="form.breaker_enabled" aria-label="自动熔断" />
-              <span class="small muted">自动熔断（窗口内成功率 / 错误占比超阈值即自动停止）</span>
+            <label>目标 <span style="color:var(--danger)">*</span></label>
+            <n-select v-model:value="form.target_id" :options="targetOptions" placeholder="请选择目标" aria-label="选择压测目标" />
+            <span v-if="selectedTarget" class="form-hint">
+              {{ selectedTarget.base_url }} · {{ selectedTarget.gpu_count }} 卡{{ selectedTarget.gpu_count_confirmed ? '' : '（未确认）' }}
+              <template v-if="maxModelLen"> · 最大上下文 {{ maxModelLen }}</template>
             </span>
-            <div v-if="form.breaker_enabled" class="form-grid">
-              <div class="form-row">
-                <label style="font-weight:500">统计窗口（秒）</label>
-                <n-input-number v-model:value="form.breaker_window" :min="1" :max="60"
-                  style="width:100%" :input-props="{ 'aria-label': '熔断窗口秒' }" />
-              </div>
-              <div class="form-row">
-                <label style="font-weight:500">成功率阈值（%）</label>
-                <n-input-number v-model:value="form.breaker_success" :min="1" :max="100"
-                  style="width:100%" :input-props="{ 'aria-label': '熔断成功率阈值' }" />
-              </div>
-              <div class="form-row">
-                <label style="font-weight:500">429/5xx/超时占比（%）</label>
-                <n-input-number v-model:value="form.breaker_error" :min="0" :max="100"
-                  style="width:100%" :input-props="{ 'aria-label': '熔断错误率阈值' }" />
-              </div>
-              <div class="form-row">
-                <label style="font-weight:500">连续连接失败次数</label>
-                <n-input-number v-model:value="form.breaker_conn" :min="1" :max="50"
-                  style="width:100%" :input-props="{ 'aria-label': '熔断连续失败阈值' }" />
-              </div>
+          </div>
+
+          <div class="form-row">
+            <label>压测策略 <span style="color:var(--danger)">*</span></label>
+            <n-select :value="selectedStrategyId" :options="strategyOptions" placeholder="请选择压测策略" aria-label="选择压测策略" @update:value="onSelectStrategy" />
+            <div class="flex flex-wrap" style="gap:6px" v-if="selectedStrategy">
+              <n-button size="small" @click="editCurrentStrategy">{{ selectedStrategy.builtin ? '复制为自定义策略' : '编辑当前策略' }}</n-button>
+              <span class="small muted" style="align-self:center">参数在弹窗中修改，保存后此处立即生效</span>
             </div>
           </div>
 
-          <span class="switch">
-            <n-switch v-model:value="form.ignore_eos" aria-label="忽略 EOS" />
-            <span class="small muted">忽略 EOS（ignore_eos，按 max_tokens 完整输出）</span>
-          </span>
+          <div v-if="selectedStrategy" class="run-summary">
+            <div class="flex between" style="gap:8px;align-items:baseline">
+              <span style="font-weight:600;font-size:13px">{{ selectedStrategy.name }}</span>
+              <span class="badge" :class="selectedStrategy.builtin ? 'badge-muted' : 'badge-teal'">{{ selectedStrategy.builtin ? '内置' : '自定义' }}</span>
+            </div>
+            <div class="small muted mt8" style="line-height:1.6">{{ strategySummary(selectedStrategy) }}</div>
+            <div class="flex flex-wrap mt8" style="gap:6px">
+              <span class="badge badge-muted">{{ form.stream ? '流式' : '非流式' }}</span>
+              <span class="badge badge-muted">QPS 上限 {{ Number(form.qps_limit) > 0 ? form.qps_limit : '不限' }}</span>
+              <span class="badge badge-muted">斜坡 {{ form.ramp_up_sec }}s</span>
+              <span class="badge badge-muted">超时 {{ Number(form.timeout_sec) > 0 ? form.timeout_sec + 's' : '目标默认' }}</span>
+              <span class="badge badge-muted">冷却 {{ matrix.cooldown_sec }}s · 失败{{ matrix.fail_strategy === 'stop' ? '即停' : '继续' }}</span>
+              <span class="badge badge-muted">{{ form.breaker_enabled ? `熔断开启（成功率 < ${form.breaker_success}%）` : '熔断关闭' }}</span>
+              <span v-if="form.image_ids.length" class="badge badge-muted">图片 {{ form.image_ids.length }} 张 · {{ form.image_mode === 'cycle' ? '轮询' : '随机' }}</span>
+              <span v-if="datasetCount" class="badge badge-muted">数据集 {{ datasetCount }} 行 · {{ form.dataset_mode === 'cycle' ? '轮询' : '随机' }}</span>
+            </div>
+          </div>
+          <Callout v-else tone="warn" title="尚未选择压测策略">
+            请先在上方策略库选择已有策略，或点击「新增压测策略」创建完整配置。
+          </Callout>
 
-          <Callout v-if="formError" tone="bad" title="配置未通过校验">{{ formError }}</Callout>
+          <Callout v-if="contextExceeded" tone="bad" title="超出最大上下文">
+            输入 {{ maxInputTier }} + max_tokens {{ maxOutputTier }} 超过最大上下文 {{ maxModelLen }}；请编辑策略调小输入或输出长度。
+          </Callout>
+
+          <Callout v-if="selectedStrategy && !isMulti" tone="info" title="当前为单次压测">
+            每个档位都只填了 1 个值，启动后按单任务执行并输出完整诊断。
+          </Callout>
+
+          <template v-if="selectedStrategy && isMulti">
+            <Callout :tone="preview.error ? 'bad' : 'info'" :title="preview.error ? '矩阵预览失败' : '矩阵预览'">
+              <template v-if="preview.error">
+                原因：{{ preview.error }}。建议：检查策略档位取值后重试。
+                <div style="margin-top:6px"><n-button size="small" @click="doPreview">重试</n-button></div>
+              </template>
+              <template v-else>
+                共 {{ preview.count }} 个档位 · 预览显示 {{ visibleSpecs.length }} 个
+                <template v-if="preview.estimate"> · 预计请求 {{ preview.estimate.requests }} 条 · 预计总时长 {{ fmtDuration(preview.estimate.duration_sec) }}</template>
+              </template>
+            </Callout>
+
+            <div class="flex between">
+              <span class="small muted">档位预览（可移除本次不跑的档位）</span>
+              <n-button v-if="preview.removed.length" size="small" quaternary @click="restoreSpecs">恢复已移除 {{ preview.removed.length }} 个</n-button>
+            </div>
+            <div v-if="preview.loading"><LoadingBlock :rows="2" /></div>
+            <div v-else class="flex flex-wrap spec-list">
+              <span v-for="s in visibleSpecs" :key="s.label" class="badge badge-muted" style="gap:5px">
+                {{ s.label }}
+                <span role="button" tabindex="0" style="cursor:pointer;color:var(--danger)" :aria-label="'移除档位 ' + s.label" @click="removeSpec(s)" @keydown.enter.self.prevent="removeSpec(s)" @keydown.space.self.prevent="removeSpec(s)">×</span>
+              </span>
+              <span v-if="!visibleSpecs.length" class="small muted">全部档位已移除，请恢复后启动。</span>
+            </div>
+          </template>
+        </div>
+
+        <div class="flex-col" style="gap:14px">
+          <Callout v-if="formError" tone="bad" title="无法启动压测">{{ formError }}</Callout>
 
           <Callout tone="info" title="启动摘要">
-            <span v-if="!isMulti">
+            <span v-if="!selectedStrategy" class="muted">请选择压测策略后查看启动摘要。</span>
+            <span v-else-if="!isMulti">
               并发 {{ tierState.concurrency[0] ?? '—' }} · {{ form.limit_mode === 'duration' ? matrix.duration_sec + ' 秒' : matrix.total_requests + ' 请求' }}
               · QPS 上限 {{ Number(form.qps_limit) > 0 ? form.qps_limit : '不限' }}
               · 输入 {{ tierState.inputTokens[0] ?? '—' }} / 输出 {{ tierState.maxTokens[0] ?? '—' }}
@@ -1891,10 +1841,10 @@ const conclusionText = computed(() => {
             </span>
           </Callout>
 
-          <n-button type="primary" size="large" style="width:100%" @click="askStart" :disabled="phase === 'running' || !form.target_id">
+          <n-button type="primary" size="large" style="width:100%" @click="askStart" :disabled="phase === 'running' || !form.target_id || !selectedStrategy">
             {{ phase === 'running' ? '已有任务运行中' : '启动压测' }}
           </n-button>
-          </div>
+          <span class="form-hint">写操作经本地令牌校验；运行中可随时紧急停止。同一时刻仅允许一个压测任务运行。</span>
         </div>
       </div>
     </div>
@@ -2048,7 +1998,7 @@ const conclusionText = computed(() => {
               <n-button size="small" @click="copyReportPath">复制报告路径</n-button>
               <n-button size="small" v-if="recommendationText" @click="copyRecommendation">一键复制推荐结论</n-button>
               <n-button size="small" @click="askRerun">复跑</n-button>
-              <n-button size="small" @click="fillFromDetail">按此配置新建</n-button>
+              <n-button size="small" @click="fillFromDetail">另存为策略</n-button>
             </div>
             <div v-if="reportInfo" class="small muted mono mt8" style="word-break:break-all">报告路径：{{ reportInfo.html_path }}</div>
             <Callout v-if="detail.circuit_breaker && detail.circuit_breaker.triggered" tone="bad" title="本次任务被自动熔断终止" class="mt12">
@@ -2243,8 +2193,8 @@ const conclusionText = computed(() => {
           <div class="section-steps mt20">
             <div class="step">
               <div class="step-num">1</div>
-              <div class="step-title">在策略库套用或新增策略</div>
-              <div class="step-desc">先选目标，再在压测策略库套用或新增策略；档位填单值即单次压测，填多个值自动展开参数矩阵</div>
+              <div class="step-title">在策略库选用或新增策略</div>
+              <div class="step-desc">策略参数统一在「新增 / 编辑」弹窗维护；档位填单值即单次压测，填多个值自动展开参数矩阵</div>
             </div>
             <div class="step">
               <div class="step-num">2</div>
@@ -2265,7 +2215,7 @@ const conclusionText = computed(() => {
 
     <Modal v-if="strategyModal.open" size="wide"
       :title="strategyModal.id ? '编辑压测策略' : '新增压测策略'"
-      subtitle="策略只保存压测参数（不含模型目标），可直接在压测任务页套用"
+      subtitle="策略只保存压测参数（不含模型目标）；完整配置均在此弹窗维护，保存后在执行压测区选用"
       @close="closeStrategyModal">
       <div class="flex-col" style="gap:14px">
         <div class="form-grid">
@@ -2281,29 +2231,34 @@ const conclusionText = computed(() => {
           </div>
         </div>
 
+        <div class="modal-section-title">档位（单值=单次压测，多值逗号分隔=参数矩阵）</div>
         <div class="form-grid">
           <div class="form-row">
-            <label>并发档位（逗号分隔）</label>
+            <label>并发档位 <MetricHelp :text="metricHelp.concurrencyStress" left /></label>
             <n-input v-model:value="strategyDraft.concurrency_text" placeholder="8 或 1,4,8,16"
               :input-props="{ 'aria-label': '策略并发档位' }" />
+            <span class="form-hint">1–{{ maxConcurrency }} 的整数</span>
           </div>
           <div class="form-row">
-            <label>输入长度档位（逗号分隔）</label>
+            <label>输入长度档位（tokens）</label>
             <n-input v-model:value="strategyDraft.input_text" placeholder="512 或 512,1024"
               :input-props="{ 'aria-label': '策略输入长度档位' }" />
+            <span class="form-hint">实际值以响应 usage 为准</span>
           </div>
           <div class="form-row">
-            <label>输出长度档位（逗号分隔）</label>
+            <label>输出长度档位（max_tokens）</label>
             <n-input v-model:value="strategyDraft.output_text" placeholder="64 或 64,128"
               :input-props="{ 'aria-label': '策略输出长度档位' }" />
+            <span class="form-hint">ignore_eos 时按该值完整输出</span>
           </div>
           <div class="form-row">
-            <label>理论命中率档位（%，逗号分隔）</label>
+            <label>理论命中率档位（%）<MetricHelp :text="metricHelp.hitTheory" left /></label>
             <n-input v-model:value="strategyDraft.hit_text" placeholder="0 或 0,80"
               :input-props="{ 'aria-label': '策略理论命中率档位' }" />
+            <span class="form-hint">0 = 冷缓存；&gt;0 构造共享前缀（建议预热 ≥1）</span>
           </div>
         </div>
-        <span class="form-hint">单个值即单次压测；任一档位填多个值（逗号分隔）或重复次数 &gt; 1 时自动按参数矩阵执行。</span>
+        <span class="form-hint">任一档位填多个值（逗号分隔）或重复次数 &gt; 1 时自动按参数矩阵执行<template v-if="draftTierCount">，当前共 {{ draftTierCount }} 个档位</template>。</span>
 
         <div class="form-grid">
           <div class="form-row">
@@ -2312,35 +2267,43 @@ const conclusionText = computed(() => {
               <button type="button" style="flex:1" :class="{ active: strategyDraft.limit_mode === 'duration' }" @click="strategyDraft.limit_mode = 'duration'">按时长</button>
               <button type="button" style="flex:1" :class="{ active: strategyDraft.limit_mode === 'requests' }" @click="strategyDraft.limit_mode = 'requests'">按请求数</button>
             </div>
+            <span class="form-hint">多档位时每档单独计时/计数</span>
           </div>
           <div class="form-row" v-if="strategyDraft.limit_mode === 'duration'">
             <label>单档时长（秒）</label>
             <n-input-number v-model:value="strategyDraft.duration_sec" :min="1" :max="86400"
               style="width:100%" :input-props="{ 'aria-label': '策略单档时长秒' }" />
+            <div class="flex" style="gap:4px;margin-top:2px">
+              <n-button v-for="v in [10,30,60,300]" :key="v" size="tiny" quaternary @click="strategyDraft.duration_sec = v">{{ v }}s</n-button>
+            </div>
           </div>
           <div class="form-row" v-else>
             <label>每档请求数上限</label>
             <n-input-number v-model:value="strategyDraft.total_requests" :min="1" :max="settings.max_stress_requests || 100000"
               style="width:100%" :input-props="{ 'aria-label': '策略每档请求数上限' }" />
+            <span class="form-hint">每档达到上限即停止</span>
           </div>
           <div class="form-row">
             <label>重复次数（1–3）</label>
             <n-input-number v-model:value="strategyDraft.repeats" :min="1" :max="3"
               style="width:100%" :input-props="{ 'aria-label': '策略重复次数' }" />
+            <span class="form-hint">大于 1 时自动按多档位执行</span>
           </div>
           <div class="form-row">
             <label>冷却（秒）</label>
             <n-input-number v-model:value="strategyDraft.cooldown_sec" :min="0" :max="600"
               style="width:100%" :input-props="{ 'aria-label': '策略档位冷却秒' }" />
+            <span class="form-hint">相邻档位之间的等待时间</span>
           </div>
           <div class="form-row">
             <label>失败策略</label>
             <n-select v-model:value="strategyDraft.fail_strategy" :options="FAIL_STRATEGY_OPTIONS" aria-label="策略失败策略" />
+            <span class="form-hint">档位失败后是否继续后续档位</span>
           </div>
           <div class="form-row">
             <label>请求模式</label>
             <div class="segmented" style="display:flex;width:100%">
-              <button type="button" style="flex:1" :class="{ active: strategyDraft.stream }" @click="strategyDraft.stream = true">流式</button>
+              <button type="button" style="flex:1" :class="{ active: strategyDraft.stream }" @click="strategyDraft.stream = true">流式（测 TTFT/TPOT）</button>
               <button type="button" style="flex:1" :class="{ active: !strategyDraft.stream }" @click="strategyDraft.stream = false">非流式</button>
             </div>
           </div>
@@ -2351,7 +2314,19 @@ const conclusionText = computed(() => {
             <span class="form-hint">0 表示不限速</span>
           </div>
           <div class="form-row">
-            <label>预热请求数</label>
+            <label>斜坡升温（秒）</label>
+            <n-input-number v-model:value="strategyDraft.ramp_up_sec" :min="0" :max="3600"
+              style="width:100%" :input-props="{ 'aria-label': '策略斜坡升温秒' }" />
+            <span class="form-hint">0 表示直接满并发</span>
+          </div>
+          <div class="form-row">
+            <label>请求超时（秒）</label>
+            <n-input-number v-model:value="strategyDraft.timeout_sec" :min="0" :max="3600"
+              style="width:100%" :input-props="{ 'aria-label': '策略请求超时秒' }" />
+            <span class="form-hint">0 使用目标默认超时</span>
+          </div>
+          <div class="form-row">
+            <label>预热请求数 <MetricHelp :text="metricHelp.warmup" left /></label>
             <n-input-number v-model:value="strategyDraft.warmup_count" :min="0" :max="20"
               style="width:100%" :input-props="{ 'aria-label': '策略预热请求数' }" />
           </div>
@@ -2359,6 +2334,7 @@ const conclusionText = computed(() => {
             <label>Block 大小</label>
             <n-input-number v-model:value="strategyDraft.block_size" :min="1" :max="256"
               style="width:100%" :input-props="{ 'aria-label': '策略缓存 block 大小' }" />
+            <span class="form-hint">默认 {{ settings.default_block_size || 16 }}</span>
           </div>
           <div class="form-row">
             <label>temperature</label>
@@ -2371,6 +2347,63 @@ const conclusionText = computed(() => {
               <n-switch v-model:value="strategyDraft.ignore_eos" aria-label="策略忽略 EOS" />
               <span class="small muted">按 max_tokens 完整输出</span>
             </span>
+          </div>
+        </div>
+
+        <div class="modal-section-title">多模态与数据集</div>
+        <div class="form-row">
+          <label>图片库（可选，按{{ strategyDraft.image_mode === 'cycle' ? '轮询' : '随机' }}方式附加）</label>
+          <div v-if="images.length" class="flex flex-wrap" style="gap:6px">
+            <div v-for="img in images" :key="img.id" class="image-thumb" :class="{ selected: strategyDraft.image_ids.indexOf(img.id) >= 0 }"
+              role="button" tabindex="0" :aria-label="'策略选择图片 ' + img.filename" :aria-pressed="strategyDraft.image_ids.indexOf(img.id) >= 0 ? 'true' : 'false'"
+              @click="toggleDraftImage(img.id)" @keydown.enter.self.prevent="toggleDraftImage(img.id)" @keydown.space.self.prevent="toggleDraftImage(img.id)" :title="img.filename">
+              <img :src="img.url" :alt="img.filename" />
+            </div>
+          </div>
+          <span v-else class="small muted">图片库为空，可到「拨测任务 → 拨测策略」弹窗中上传图片。</span>
+          <div class="flex" style="gap:8px" v-if="images.length">
+            <n-select v-model:value="strategyDraft.image_mode" :options="IMAGE_MODE_OPTIONS" style="width:110px" aria-label="策略图片模式" />
+            <span class="small muted" style="align-self:center">已选 {{ strategyDraft.image_ids.length }} / {{ settings.max_images_per_request || 4 }} 张</span>
+          </div>
+        </div>
+        <div class="form-row">
+          <label>数据集（每行一条，作为唯一后缀来源，可留空）</label>
+          <n-input type="textarea" :rows="3" v-model:value="strategyDraft.dataset_text"
+            placeholder="每行一条文本，用于替换默认后缀以贴近真实业务"
+            :input-props="{ 'aria-label': '策略数据集文本' }" />
+          <div class="flex" style="gap:8px">
+            <n-select v-model:value="strategyDraft.dataset_mode" :options="DATASET_MODE_OPTIONS" style="width:110px" aria-label="策略数据集取行模式" />
+            <span class="small muted" style="align-self:center">已填 {{ parseLines(strategyDraft.dataset_text).length }} 行</span>
+          </div>
+        </div>
+
+        <div class="modal-section-title">自动熔断</div>
+        <div class="form-row">
+          <span class="switch">
+            <n-switch v-model:value="strategyDraft.breaker_enabled" aria-label="策略自动熔断" />
+            <span class="small muted">窗口内成功率 / 错误占比超阈值即自动停止</span>
+          </span>
+        </div>
+        <div v-if="strategyDraft.breaker_enabled" class="form-grid">
+          <div class="form-row">
+            <label>统计窗口（秒）</label>
+            <n-input-number v-model:value="strategyDraft.breaker_window" :min="1" :max="60"
+              style="width:100%" :input-props="{ 'aria-label': '策略熔断窗口秒' }" />
+          </div>
+          <div class="form-row">
+            <label>成功率阈值（%）</label>
+            <n-input-number v-model:value="strategyDraft.breaker_success" :min="1" :max="100"
+              style="width:100%" :input-props="{ 'aria-label': '策略熔断成功率阈值' }" />
+          </div>
+          <div class="form-row">
+            <label>429/5xx/超时占比（%）</label>
+            <n-input-number v-model:value="strategyDraft.breaker_error" :min="0" :max="100"
+              style="width:100%" :input-props="{ 'aria-label': '策略熔断错误率阈值' }" />
+          </div>
+          <div class="form-row">
+            <label>连续连接失败次数</label>
+            <n-input-number v-model:value="strategyDraft.breaker_conn" :min="1" :max="50"
+              style="width:100%" :input-props="{ 'aria-label': '策略熔断连续失败阈值' }" />
           </div>
         </div>
 
@@ -2400,19 +2433,15 @@ const conclusionText = computed(() => {
 .child-list { gap: 6px; max-height: 320px; overflow-y: auto; }
 .family-scroll { max-height: 240px; overflow-y: auto; }
 .strategy-card { min-height: 168px; }
+.strategy-card.selected { border-color: var(--primary); box-shadow: var(--ring); }
 .strategy-summary { line-height: 1.5; color: var(--text-2); word-break: break-word; }
 .strategy-actions { margin-top: auto; }
-.stress-config-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
-.stress-config-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.stress-config-col .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
-@media (max-width: 1180px) {
-  .stress-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 860px) {
-  .stress-config-grid { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 620px) {
-  .stress-config-col .form-grid { grid-template-columns: minmax(0, 1fr); }
+.modal-section-title { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 2px; }
+.run-summary { border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 12px; background: var(--surface-soft); }
+.stress-run-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.stress-run-grid > * { min-width: 0; }
+@media (max-width: 960px) {
+  .stress-run-grid { grid-template-columns: minmax(0, 1fr); }
 }
 /* 低视口下取消嵌套滚动，交给页面整体滚动 */
 @media (max-height: 720px) {
