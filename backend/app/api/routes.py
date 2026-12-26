@@ -771,20 +771,7 @@ async def stress_rerun(request: Request, task_id: str):
     if task is None:
         raise not_found("压测任务不存在")
     if task.get("kind") == "group":
-        config = task.get("config") or {}
-        payload = {
-            "target_id": task.get("target_id"),
-            "name": task.get("name"),
-            "matrix": config.get("matrix") or {},
-            "duration_sec": (config.get("matrix") or {}).get("duration_sec"),
-            "cooldown_sec": config.get("cooldown_sec"),
-            "fail_strategy": config.get("fail_strategy"),
-            "stream": config.get("stream"),
-            "temperature": config.get("temperature"),
-            "warmup_count": config.get("warmup_count"),
-            "block_size": config.get("block_size"),
-            "image_ids": config.get("image_ids"),
-        }
+        payload = {**(task.get("config") or {}), "target_id": task.get("target_id"), "name": task.get("name")}
         return await st.stress.start_group(payload)
     payload = {**(task.get("config") or {}), "target_id": task.get("target_id"), "name": task.get("name")}
     return await st.stress.start_single(payload)

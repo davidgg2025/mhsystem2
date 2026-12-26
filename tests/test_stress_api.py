@@ -302,6 +302,67 @@ def test_group_matrix_recommendation(client, auth, mock_server):
     assert "任务组子任务对比" in csv.content.decode("utf-8-sig")
 
 
+def test_group_requests_limit_and_rerun(client, auth, mock_server):
+    client.put(
+        "/api/settings",
+        json={"stress_min_group_requests": 1, "stress_min_group_sec": 1, "stress_min_sample": 1},
+        headers=auth,
+    )
+    target = _create_target(client, auth, mock_server()["url"])
+    body = {
+        "target_id": target["id"],
+        "name": "按请求数矩阵",
+        "matrix": {
+            "concurrency": [1],
+            "input_tokens": [64],
+            "max_tokens": [4],
+            "hit_rates": [0],
+            "duration_sec": 30,
+            "repeats": 2,
+            "limit_mode": "requests",
+            "total_requests": 2,
+        },
+        "limit_mode": "requests",
+        "total_requests": 2,
+        "cooldown_sec": 0,
+        "fail_strategy": "continue",
+        "stream": False,
+        "warmup_count": 0,
+        "circuit_breaker": {"enabled": False},
+    }
+    preview = client.post("/api/stress/groups/preview", json=body, headers=auth)
+    assert preview.status_code == 200, preview.text
+    pv = preview.json()
+    assert pv["count"] == 2 and pv["limit_mode"] == "requests"
+    assert pv["estimate"]["requests"] == 4
+    assert pv["base_config"]["total_requests"] == 2
+
+    bad = client.post(
+        "/api/stress/groups/preview",
+        json={**body, "matrix": {**body["matrix"], "total_requests": 0}, "total_requests": 0},
+        headers=auth,
+    )
+    assert bad.status_code == 400
+
+    res = client.post("/api/stress/groups", json=body, headers=auth)
+    assert res.status_code == 200, res.text
+    group_id = res.json()["id"]
+    done = _wait(client, group_id, statuses=("success", "partial", "failed", "cancelled"), timeout=60)
+    assert done["status"] == "success"
+    children = done.get("children") or []
+    assert len(children) == 2
+    for child in children:
+        assert (child.get("summary") or {}).get("total_count") == 2
+
+    time.sleep(0.5)
+    rerun = client.post(f"/api/stress/tasks/{group_id}/rerun", headers=auth)
+    assert rerun.status_code == 200, rerun.text
+    rerun_id = rerun.json()["id"]
+    done2 = _wait(client, rerun_id, statuses=("success", "partial", "failed", "cancelled"), timeout=60)
+    assert done2["status"] == "success"
+    assert len(done2.get("children") or []) == 2
+
+
 def test_rerun_and_delete(client, auth, mock_server):
     target = _create_target(client, auth, mock_server()["url"])
     res = client.post(

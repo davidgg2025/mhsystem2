@@ -904,6 +904,16 @@ class StressManager:
                 f"{max_model_len}；请将输入长度降至 ≤ {allowed} 或减小 max_tokens。",
             )
 
+    def _group_matrix(self, payload: dict, settings: dict) -> dict:
+        """归一任务组矩阵：兼容 limit_mode / total_requests 放在顶层或 matrix 内。"""
+        matrix = dict(payload.get("matrix") or payload)
+        matrix.setdefault("duration_sec", payload.get("duration_sec") or settings.get("stress_default_duration_sec", 30))
+        if payload.get("limit_mode") and not matrix.get("limit_mode"):
+            matrix["limit_mode"] = payload.get("limit_mode")
+        if payload.get("total_requests") and not matrix.get("total_requests"):
+            matrix["total_requests"] = payload.get("total_requests")
+        return matrix
+
     def _scalar_base_payload(self, payload: dict, matrix: dict) -> dict:
         """任务组基础参数归一：矩阵中的列表字段不参与基础配置校验。"""
         base = dict(payload)
@@ -1044,8 +1054,7 @@ class StressManager:
     # ---------------- 任务组 ----------------
     async def preview_group(self, payload: dict) -> dict:
         settings = await self._refresh_limits()
-        matrix = dict(payload.get("matrix") or payload)
-        matrix.setdefault("duration_sec", payload.get("duration_sec") or settings.get("stress_default_duration_sec", 30))
+        matrix = self._group_matrix(payload, settings)
         expanded = expand_matrix(
             matrix,
             max_children=int(settings.get("stress_group_max_children", 50)),
@@ -1056,6 +1065,7 @@ class StressManager:
             key: base[key]
             for key in (
                 "duration_sec",
+                "total_requests",
                 "stream",
                 "temperature",
                 "qps_limit",
@@ -1078,8 +1088,7 @@ class StressManager:
                 raise conflict("已有压测执行单元正在运行，请先等待完成或取消。", "STRESS_BUSY")
             settings = await self._refresh_limits()
             target = await self._resolve_target(str(payload.get("target_id") or ""))
-            matrix = dict(payload.get("matrix") or payload)
-            matrix.setdefault("duration_sec", payload.get("duration_sec") or settings.get("stress_default_duration_sec", 30))
+            matrix = self._group_matrix(payload, settings)
             expanded = expand_matrix(
                 matrix,
                 max_children=int(settings.get("stress_group_max_children", 50)),
@@ -1089,6 +1098,7 @@ class StressManager:
             base_config = self._normalize_config(base_payload, settings)
             time_slot = await self.calendar.now_slot()
             group_id = uuid.uuid4().hex
+            requests_mode = expanded.get("limit_mode") == "requests"
             children_specs = []
             for spec in expanded["specs"]:
                 child_config = {
@@ -1098,12 +1108,16 @@ class StressManager:
                     "max_tokens": spec["max_tokens"],
                     "hit_rate": spec["hit_rate"],
                     "cache_scenario": SCENARIO_TARGET if spec["hit_rate"] > 0 else SCENARIO_COLD,
-                    "duration_sec": expanded["estimate"]["duration_sec"] / max(1, expanded["count"]),
+                    "duration_sec": 86400 if requests_mode else expanded["estimate"]["duration_sec"] / max(1, expanded["count"]),
                 }
+                if requests_mode:
+                    child_config["total_requests"] = int(expanded.get("total_requests") or 0)
+                self._validate_context(child_config, target)
                 children_specs.append({**spec, "config": child_config})
             config = {
                 **base_config,
                 "matrix": matrix,
+                "limit_mode": expanded.get("limit_mode") or "duration",
                 "repeats": expanded["repeats"],
                 "cooldown_sec": float(payload.get("cooldown_sec") or 0),
                 "fail_strategy": str(payload.get("fail_strategy") or "continue"),

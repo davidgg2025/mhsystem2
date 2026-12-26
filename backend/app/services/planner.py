@@ -57,6 +57,17 @@ def expand_matrix(matrix: dict, *, max_children: int = 50, max_concurrency: int 
     repeats = int(matrix.get("repeats") or 1)
     if repeats < 1 or repeats > 3:
         raise bad_request("重复次数应在 1–3 之间", "INVALID_MATRIX")
+    limit_mode = str(matrix.get("limit_mode") or "duration")
+    if limit_mode not in ("duration", "requests"):
+        raise bad_request("运行规模仅支持按时长（duration）或按请求数（requests）", "INVALID_MATRIX")
+    limit_total = 0
+    if limit_mode == "requests":
+        try:
+            limit_total = int(matrix.get("total_requests") or 0)
+        except Exception as exc:
+            raise bad_request("每档请求数上限应为正整数", "INVALID_MATRIX") from exc
+        if limit_total < 1:
+            raise bad_request("按请求数运行时，每档请求数上限至少为 1", "INVALID_MATRIX")
 
     specs: list[dict] = []
     for c, inp, out, hit in itertools.product(concurrency, input_tokens, max_tokens, hit_rates):
@@ -79,19 +90,28 @@ def expand_matrix(matrix: dict, *, max_children: int = 50, max_concurrency: int 
         )
     duration_sec = float(matrix.get("duration_sec") or 30)
     assumed_latency = float(matrix.get("assumed_latency_sec") or 2.0)
-    total_requests = 0
-    for spec in specs:
-        per_child = duration_sec / max(0.1, assumed_latency) * spec["concurrency"]
-        total_requests += int(per_child)
+    if limit_mode == "requests":
+        estimated_requests = limit_total * len(specs)
+        estimated_duration = sum(
+            limit_total * assumed_latency / max(1, spec["concurrency"]) for spec in specs
+        )
+    else:
+        estimated_requests = 0
+        for spec in specs:
+            per_child = duration_sec / max(0.1, assumed_latency) * spec["concurrency"]
+            estimated_requests += int(per_child)
+        estimated_duration = duration_sec * len(specs)
     return {
         "specs": specs,
         "count": len(specs),
         "repeats": repeats,
+        "limit_mode": limit_mode,
+        "total_requests": limit_total if limit_mode == "requests" else 0,
         "estimate": {
-            "duration_sec": round(duration_sec * len(specs), 1),
-            "requests": total_requests,
+            "duration_sec": round(estimated_duration, 1),
+            "requests": estimated_requests,
             "assumed_latency_sec": assumed_latency,
-            "note": "预计请求数按假设单请求耗时估算，实际以运行结果为准。",
+            "note": "预计时长/请求数按假设单请求耗时估算，实际以运行结果为准。",
         },
     }
 
