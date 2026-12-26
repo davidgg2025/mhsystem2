@@ -26,8 +26,8 @@ function go(hash: string) {
   <div class="fade-in dial-management">
     <PageHead title="拨测任务" desc="以拨测策略库为中心管理拨测参数与定时计划，按生效时段自动执行；拨测设置与告警同属拨测模块。">
       <template #actions>
-        <n-button size="small" quaternary @click="go('#/dial-alerts')">拨测告警</n-button>
-        <n-button size="small" quaternary @click="go('#/dial-settings')">拨测设置</n-button>
+        <n-button @click="go('#/dial-alerts')">拨测告警</n-button>
+        <n-button @click="go('#/dial-settings')">拨测设置</n-button>
       </template>
     </PageHead>
     <div class="page-tabs-bar">

@@ -1552,8 +1552,8 @@ const conclusionText = computed(() => {
   <div class="fade-in">
     <PageHead title="压测任务" desc="先给结论与关键指标，再给依据与明细。单任务用于验证连通性与单点性能；参数矩阵（任务组）用于容量评估并给出推荐并发。">
       <template #actions>
-        <n-button size="small" quaternary @click="go('#/stress-compare')">对比分析</n-button>
-        <n-button size="small" quaternary @click="go('#/stress-settings')">压测设置</n-button>
+        <n-button @click="go('#/stress-compare')">对比分析</n-button>
+        <n-button @click="go('#/stress-settings')">压测设置</n-button>
         <StBadge v-if="phase === 'running'" status="running" label="任务运行中" />
         <span v-if="!wsReady" title="实时通道暂不可用，页面每 2 秒自动刷新进度"><StBadge status="unknown" label="自动刷新（2 秒）" /></span>
         <n-button v-if="phase === 'running'" type="error" size="small" @click="askCancel">紧急停止</n-button>
@@ -1578,7 +1578,7 @@ const conclusionText = computed(() => {
     <div class="card card-pad mb16">
       <SectionHead title="压测策略库" desc="策略只保存压测参数（不含模型目标），可直接新增、编辑与复用；点击「套用」填入下方压测配置">
         <template #actions>
-          <n-button size="small" quaternary @click="reloadTemplates">刷新</n-button>
+          <n-button size="small" @click="reloadTemplates">刷新</n-button>
           <n-button type="primary" size="small" @click="openNewStrategy">新增压测策略</n-button>
         </template>
       </SectionHead>
