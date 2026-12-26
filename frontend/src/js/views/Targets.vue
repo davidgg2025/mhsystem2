@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue';
-import { NButton, NCheckbox, NInput, NInputNumber, NSelect, NSwitch, NRadioGroup, NRadio } from 'naive-ui';
+import { NButton, NCheckbox, NInput, NInputNumber, NSelect, NSwitch, NRadioGroup, NRadio, NRadioButton } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
 import { Modal, ConfirmDialog, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
@@ -137,7 +137,7 @@ function providerTone(t: any): string {
   return 'badge-muted';
 }
 
-const exportModal = reactive<any>({ open: false, includeKey: false, loading: false });
+const exportModal = reactive<any>({ open: false, format: 'xlsx', includeKey: false, loading: false });
 const importModal = reactive<any>({
   open: false, step: 'input', fileName: '', payload: null, preview: null, strategy: 'skip',
   loading: false, result: null, error: '',
@@ -559,18 +559,22 @@ function closeDetail() {
 }
 
 // ---------------- 导入导出 ----------------
-function openExport() {
+function openExport(format = 'xlsx') {
   exportModal.open = true;
+  exportModal.format = ['xlsx', 'csv', 'json'].includes(format) ? format : 'xlsx';
   exportModal.includeKey = false;
 }
 async function confirmExport() {
   if (exportModal.loading) return;
   exportModal.loading = true;
   try {
+    const fmt = exportModal.format || 'xlsx';
+    const body: Record<string, any> = { include_api_key: exportModal.includeKey };
+    if (fmt !== 'json') body.format = fmt;
     const name = await api.download('/api/targets/export', {
       method: 'POST',
-      body: { include_api_key: exportModal.includeKey },
-      fallbackName: 'targets.json',
+      body,
+      fallbackName: fmt === 'json' ? 'targets.json' : `targets.${fmt}`,
     });
     toast(`已导出：${name}`);
     exportModal.open = false;
@@ -580,13 +584,23 @@ async function confirmExport() {
     exportModal.loading = false;
   }
 }
-async function downloadTemplate() {
+async function downloadTemplate(format = 'xlsx') {
   try {
-    const name = await api.download('/api/targets/import/template', { fallbackName: 'targets-template.json' });
+    const fmt = format === 'csv' ? 'csv' : 'xlsx';
+    const name = await api.download(`/api/targets/import/template?format=${fmt}`, { fallbackName: `targets-template.${fmt}` });
     toast(`模板已下载：${name}`);
   } catch (e) {
     toast(errorText(e), 'error');
   }
+}
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 function openImport() {
@@ -603,15 +617,42 @@ async function onImportFile(ev: Event) {
   const input = ev.target as HTMLInputElement;
   const file = input.files && input.files[0];
   if (!file) return;
+  input.value = '';
   importModal.error = '';
+  importModal.fileName = file.name;
+  const lower = file.name.toLowerCase();
+  const maxBytes = 5 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    importModal.payload = null;
+    importModal.error = '导入文件过大（最多 5MB），请拆分后重试。';
+    return;
+  }
+  if (lower.endsWith('.json')) {
+    try {
+      const text = await file.text();
+      importModal.payload = JSON.parse(text);
+    } catch (e) {
+      importModal.payload = null;
+      importModal.error = '文件不是合法的 JSON，请检查后重试。';
+    }
+    return;
+  }
+  if (lower.endsWith('.xls')) {
+    importModal.payload = null;
+    importModal.error = '不支持旧版 .xls，请在 Excel/WPS 中另存为 .xlsx 或 .csv 后重试。';
+    return;
+  }
+  if (!lower.endsWith('.xlsx') && !lower.endsWith('.csv')) {
+    importModal.payload = null;
+    importModal.error = '仅支持 .xlsx / .csv 表格文件或 .json 备份文件。';
+    return;
+  }
   try {
-    const text = await file.text();
-    const payload = JSON.parse(text);
-    importModal.payload = payload;
-    importModal.fileName = file.name;
+    const buffer = await file.arrayBuffer();
+    importModal.payload = { file_name: file.name, content_base64: arrayBufferToBase64(buffer) };
   } catch (e) {
     importModal.payload = null;
-    importModal.error = '文件不是合法的 JSON，请检查后重试。';
+    importModal.error = '读取文件失败，请重试。';
   }
 }
 async function previewImport() {
@@ -620,7 +661,11 @@ async function previewImport() {
   importModal.loading = true;
   importModal.error = '';
   try {
-    importModal.preview = await api.post('/api/targets/import/preview', importModal.payload);
+    const res: any = await api.post('/api/targets/import/preview', importModal.payload);
+    if (res && res.payload) importModal.payload = res.payload;
+    const preview = res ? { ...res } : {};
+    delete preview.payload;
+    importModal.preview = preview;
     importModal.step = 'preview';
   } catch (e) {
     importModal.error = errorText(e);
@@ -693,12 +738,16 @@ onMounted(async () => {
 });
 
 const TARGET_MORE_OPTIONS = [
-  { label: '导出 JSON', key: 'export' },
-  { label: '下载模板', key: 'template' },
+  { label: '导出表格（Excel）', key: 'export-xlsx' },
+  { label: '导出表格（CSV）', key: 'export-csv' },
+  { label: '导出 JSON（备份）', key: 'export-json' },
+  { label: '下载导入模板', key: 'template' },
 ];
 function onTargetMore(key: string) {
-  if (key === 'export') openExport();
-  else if (key === 'template') downloadTemplate();
+  if (key === 'export-xlsx') openExport('xlsx');
+  else if (key === 'export-csv') openExport('csv');
+  else if (key === 'export-json') openExport('json');
+  else if (key === 'template') downloadTemplate('xlsx');
 }
 </script>
 
@@ -706,7 +755,7 @@ function onTargetMore(key: string) {
   <div class="fade-in">
     <PageHead title="模型目标" desc="登记 OpenAI 兼容模型服务（vLLM / Ollama / OpenAI 等），按接入类型探测能力，支持导入导出与诊断包。">
       <template #actions>
-        <n-button @click="openImport">导入 JSON</n-button>
+        <n-button @click="openImport">导入</n-button>
         <n-button type="primary" @click="openCreate(false)">＋ 新增目标</n-button>
         <MoreActions :options="TARGET_MORE_OPTIONS" @select="onTargetMore" />
       </template>
@@ -1087,8 +1136,18 @@ function onTargetMore(key: string) {
       @cancel="delState.open = false" @confirm="confirmDelete" />
 
     <!-- 导出 -->
-    <Modal v-if="exportModal.open" title="导出目标配置" subtitle="生成 JSON 文件，可用于备份或在其他电脑导入" @close="exportModal.open = false">
-      <Callout tone="info">默认导出不含 API Key 与敏感请求头值；勾选后会以明文包含，请妥善保管导出文件。</Callout>
+    <Modal v-if="exportModal.open" title="导出目标配置" subtitle="支持导出 Excel / CSV 表格（可直接在 Excel/WPS 编辑）或 JSON 备份" @close="exportModal.open = false">
+      <div class="form-row">
+        <label>导出格式</label>
+        <n-radio-group v-model:value="exportModal.format">
+          <div class="flex" style="gap:12px;flex-wrap:wrap">
+            <n-radio-button value="xlsx">Excel 表格（.xlsx）</n-radio-button>
+            <n-radio-button value="csv">CSV 表格（.csv）</n-radio-button>
+            <n-radio-button value="json">JSON 备份（.json）</n-radio-button>
+          </div>
+        </n-radio-group>
+      </div>
+      <Callout tone="info">表格首行为表头，每行一个目标，编辑后可直接再导入（最多 500 行）；CSV 采用 UTF-8 BOM 编码。默认导出不含 API Key 与敏感请求头值；勾选后会以明文包含，请妥善保管导出文件。</Callout>
       <div class="mt12">
         <n-checkbox v-model:checked="exportModal.includeKey">导出包含 API Key 与敏感请求头（高风险）</n-checkbox>
       </div>
@@ -1100,14 +1159,16 @@ function onTargetMore(key: string) {
     </Modal>
 
     <!-- 导入 -->
-    <Modal v-if="importModal.open" title="导入目标配置" :subtitle="'格式版本 format_version=1；导入为单事务原子写入，任一项校验失败则整体取消'"
+    <Modal v-if="importModal.open" title="导入目标" subtitle="支持 Excel（.xlsx）/ CSV 表格与 JSON 备份；最多 500 个目标；单事务原子写入，任一项校验失败则整体取消"
       size="wide" @close="importModal.open = false">
       <div v-if="importModal.step === 'input'">
         <div class="form-row mb12">
-          <label>选择 JSON 文件</label>
-          <input type="file" accept="application/json,.json" aria-label="选择导入 JSON 文件" @change="onImportFile" />
+          <label>选择表格或 JSON 文件</label>
+          <input type="file" accept=".xlsx,.csv,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json"
+            aria-label="选择导入文件（表格或 JSON）" @change="onImportFile" />
           <span class="form-hint" v-if="importModal.fileName">已选择：{{ importModal.fileName }}</span>
-          <span class="form-hint" v-else>还没有文件？<a href="javascript:void(0)" @click="downloadTemplate">下载模板</a> 对照格式填写。</span>
+          <span class="form-hint">还没有文件？下载示例模板：<a href="javascript:void(0)" @click="downloadTemplate('xlsx')">Excel 模板</a> 或 <a href="javascript:void(0)" @click="downloadTemplate('csv')">CSV 模板</a>。</span>
+          <span class="form-hint">必填列：目标名称、Base URL、模型名；布尔列填 是 / 否；自定义请求头填 Key: Value（多项用分号分隔）；接入类型填 auto / vllm / sglang / ollama / openai / deepseek / custom；SLO 留空使用默认值。旧版 .xls 请先另存为 .xlsx 或 .csv。</span>
         </div>
         <Callout v-if="importModal.error" tone="bad" title="导入文件无法解析">{{ importModal.error }}</Callout>
       </div>

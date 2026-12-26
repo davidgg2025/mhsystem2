@@ -16,6 +16,7 @@ from .audit import sanitize
 from .image_service import ImageService
 from .prompts import build_messages
 from .settings_service import SettingsService, validate_slo
+from . import target_table
 
 FORMAT_VERSION = 1
 REDACTED = "<REDACTED>"
@@ -689,6 +690,48 @@ class TargetService:
                 }
             ],
         }
+
+    async def export_table(self, include_api_key: bool, fmt: str) -> tuple[bytes, str, str]:
+        fmt = str(fmt or "").lower()
+        if fmt not in ("xlsx", "csv"):
+            raise bad_request("表格导出格式仅支持 xlsx 或 csv", "INVALID_EXPORT_FORMAT")
+        data = await self.export_targets(include_api_key)
+
+        def build() -> tuple[bytes, str, str]:
+            rows = target_table.rows_from_targets(data["targets"])
+            if fmt == "xlsx":
+                return (
+                    target_table.rows_to_xlsx_bytes(rows),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "xlsx",
+                )
+            return target_table.rows_to_csv_bytes(rows), "text/csv; charset=utf-8", "csv"
+
+        return await asyncio.to_thread(build)
+
+    async def table_template(self, fmt: str) -> tuple[bytes, str, str]:
+        fmt = str(fmt or "").lower()
+        if fmt not in ("xlsx", "csv"):
+            raise bad_request("模板格式仅支持 xlsx 或 csv", "INVALID_EXPORT_FORMAT")
+
+        def build() -> tuple[bytes, str, str]:
+            rows = target_table.rows_from_targets([target_table.template_target()])
+            if fmt == "xlsx":
+                return (
+                    target_table.rows_to_xlsx_bytes(rows),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "xlsx",
+                )
+            return target_table.rows_to_csv_bytes(rows), "text/csv; charset=utf-8", "csv"
+
+        return await asyncio.to_thread(build)
+
+    async def parse_table_payload(self, payload: dict) -> dict:
+        return await asyncio.to_thread(
+            target_table.decode_table_file,
+            str(payload.get("file_name") or ""),
+            payload.get("content_base64"),
+        )
 
     def _check_format(self, payload: dict) -> list[dict]:
         if not isinstance(payload, dict):

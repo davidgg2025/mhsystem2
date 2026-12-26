@@ -379,9 +379,21 @@ async def create_target(request: Request, payload: dict = Body(...)):
 async def export_targets(request: Request, payload: dict = Body(default={})):
     st = _st(request)
     include_key = bool(payload.get("include_api_key"))
-    data = await st.target_service.export_targets(include_key)
+    fmt = str(payload.get("format") or "json").lower()
     stamp = now_local().strftime("%Y%m%d-%H%M%S")
-    filename = f"targets-{stamp}{'-with-keys' if include_key else ''}.json"
+    suffix = "-with-keys" if include_key else ""
+    if fmt in ("xlsx", "csv"):
+        content, media_type, ext = await st.target_service.export_table(include_key, fmt)
+        filename = f"targets-{stamp}{suffix}.{ext}"
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    if fmt != "json":
+        raise bad_request("导出格式仅支持 json / xlsx / csv", "INVALID_EXPORT_FORMAT")
+    data = await st.target_service.export_targets(include_key)
+    filename = f"targets-{stamp}{suffix}.json"
     return JSONResponse(
         content=data,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -389,8 +401,20 @@ async def export_targets(request: Request, payload: dict = Body(default={})):
 
 
 @router.get("/targets/import/template")
-async def import_template(request: Request):
-    data = _st(request).target_service.template()
+async def import_template(request: Request, fmt: str = Query(default="json", alias="format")):
+    st = _st(request)
+    fmt_norm = str(fmt or "json").lower()
+    if fmt_norm in ("xlsx", "csv"):
+        content, media_type, ext = await st.target_service.table_template(fmt_norm)
+        filename = f"targets-template.{ext}"
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    if fmt_norm != "json":
+        raise bad_request("模板格式仅支持 json / xlsx / csv", "INVALID_EXPORT_FORMAT")
+    data = st.target_service.template()
     return JSONResponse(
         content=data,
         headers={"Content-Disposition": 'attachment; filename="targets-template.json"'},
@@ -399,7 +423,13 @@ async def import_template(request: Request):
 
 @router.post("/targets/import/preview")
 async def import_preview(request: Request, payload: dict = Body(...)):
-    return await _st(request).target_service.preview_import(payload)
+    svc = _st(request).target_service
+    if isinstance(payload, dict) and "content_base64" in payload:
+        table_payload = await svc.parse_table_payload(payload)
+        preview = await svc.preview_import(table_payload)
+        preview["payload"] = table_payload
+        return preview
+    return await svc.preview_import(payload)
 
 
 @router.post("/targets/import/commit")

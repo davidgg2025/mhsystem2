@@ -273,6 +273,13 @@ curl -s http://127.0.0.1:8765/api/health
 - **拨测策略**：策略库置顶，可直接「新增拨测策略」并编辑完整参数（请求模式、缓存场景与命中率、输入/输出、block、预热、温度、并发、ignore_eos），也保留从当前配置保存为策略；编辑弹窗同时更新名称、说明与参数并调用 `PUT /api/strategies/{id}`。
 - **布局**：拨测与压测页面不再使用 400px 粘性窄左栏；顺序调整为策略库（顶部全宽）→ 配置卡片（全宽、响应式三列分组，窄屏折叠）→ 结果/实时曲线（配置下方全宽）；所有表单控件与业务口径不变。
 
+## 0.8.0 模型目标表格导入导出（Excel / CSV + 示例模板）
+
+- **表格导出**：`POST /api/targets/export` 扩展 `format`（默认 `json` 保持兼容）：`xlsx` 返回 Excel 工作簿（`.xlsx`，首行加粗表头、冻结首行、列宽已设），`csv` 返回带 UTF-8 BOM 的 CSV；均支持 `include_api_key` 明文/脱敏切换。表格列覆盖目标全部可配置字段：基础信息、接入类型、超时、服务端指标、TLS/CA、自定义请求头（`Key: Value`，多项分号分隔；含分号时用 JSON 对象）、多模态、GPU/显存/TP/量化/上下文，以及 7 个 SLO 字段（成功率下限、TTFT/TPOT/E2E P95、KV Cache 上限、队列上限、连续失败阈值）。
+- **示例模板**：`GET /api/targets/import/template?format=xlsx|csv|json`（默认 `json` 兼容旧接口）；表格模板含一行可直接修改的示例目标（Excel 渲染为 26 列、冻结首行）。
+- **表格导入**：`POST /api/targets/import/preview` 在原有 JSON 格式基础上，额外接受 `{file_name, content_base64}`（≤5MB，最多 500 行）：支持 `.xlsx` 与 `.csv`（UTF-8/GB18030 自动识别；旧版 `.xls` 明确提示另存），解析后复用现有预览/提交链路（跳过/覆盖、单事务原子写入、逐行校验）。表头支持中文列名或英文字段名（如 `name` / `base_url` / `slo.success_rate_min`），缺少必填列、重复列、非法数字/布尔值/请求头会给出具体行号或列名；表格预览响应附带规范化后的 `payload`，提交时直接用于 `/api/targets/import/commit`。
+- **纯标准库实现**：`backend/app/services/target_table.py` 使用 `csv` / `zipfile` / `xml.etree` 读写 xlsx，不新增后端运行时依赖；前端模型目标页新增「导入」弹窗（支持 `.xlsx/.csv/.json`，含 Excel/CSV 模板下载链接与列填写说明）、导出弹窗支持 Excel/CSV/JSON 格式切换；页头「更多」提供导出表格（Excel/CSV）、导出 JSON（备份）、下载导入模板。
+
 ## 0.7.1 压测/拨测任务页头按钮边框统一
 
 - 压测任务页头「对比分析」「压测设置」与拨测任务页头「拨测告警」「拨测设置」由 `quaternary`（无边框幽灵按钮）改为默认带边框按钮，与模型目标/拨测总览/压测总览/监测总览页头一致，避免看起来像纯文本链接；压测策略库「刷新」同步改为带边框按钮（与拨测策略库一致）。无接口与数据变更。
