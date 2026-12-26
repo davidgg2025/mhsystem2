@@ -273,6 +273,14 @@ curl -s http://127.0.0.1:8765/api/health
 - **拨测策略**：策略库置顶，可直接「新增拨测策略」并编辑完整参数（请求模式、缓存场景与命中率、输入/输出、block、预热、温度、并发、ignore_eos），也保留从当前配置保存为策略；编辑弹窗同时更新名称、说明与参数并调用 `PUT /api/strategies/{id}`。
 - **布局**：拨测与压测页面不再使用 400px 粘性窄左栏；顺序调整为策略库（顶部全宽）→ 配置卡片（全宽、响应式三列分组，窄屏折叠）→ 结果/实时曲线（配置下方全宽）；所有表单控件与业务口径不变。
 
+## 0.10.0 服务端指标趋势图、指标释义与健康阈值
+
+- **服务端指标全览改为默认展开**（监测总览页）：快照网格补充问号释义（`MetricHelp`，文案集中在 `utils.metricHelp.server*`）；移除重复的「KV Cache 与排队趋势」独立卡片，所有能趋势化的关键指标统一在全览内按组展示（压力与延迟 / 请求构成与缓存 / HTTP 与进程运行）。`block_size` 为静态配置，保留快照值并在问号中说明不做趋势图。
+- **历史口径扩展**：`monitor.history` 原始与分钟聚合点新增扁平趋势字段：`num_requests_running/waiting`、`kv_cache_usage_perc`、`ttft_avg_s/ttft_p95_s`、`itl_avg_s/itl_p95_s`、`e2e_latency_avg_s/e2e_p95_s`、`tpot_avg_s`、`prompt_tokens_avg`、`generation_tokens_avg`、`iteration_tokens_avg`、`prefix_cache_hit_rate_pct`、`request_success_total`、`preemptions_total`、`external_cache_hits_total`、`mm_cache_hits_total`、`http_requests_total`、`http_duration_avg_s`、`process_rss_bytes`、`open_fds`、`engine_sleep_state`、`cache_block_size`。P95 取自 `/metrics` 直方图（`derived.server.histograms.*.p95`）；缺失为 `null`，不冒充 0。
+- **分钟聚合**：`monitor/minutes` SQL 使用 SQLite `json_extract` 聚合上述字段；超过 24 小时或 `downsample=minute` 时先取原始样本分钟聚合，再合并 `monitor_rollups` 中保留期更长的历史分钟桶；返回点补齐 `ts`/`score`，健康分曲线在长范围也可正常绘制。`_maybe_rollup` 同步写入全部趋势字段。
+- **健康阈值设置**（监测设置 → 健康阈值）：新增 `default_slo` 字段 `running_max`（默认 0 不启用）、`ttft_avg_max_ms`（默认 3000）、`itl_avg_max_ms`（默认 0 不启用）、`e2e_avg_max_ms`（默认 15000）、`prefix_cache_hit_min_pct`（默认 0 不启用）；0 表示不启用，支持 `PUT /api/settings` 局部合并。原有 KV Cache 上限（0–1）与排队上限保留。
+- **阈值展示与告警**：`GET /api/monitor/thresholds/{target_id}` 的 KV Cache/排队阈值沿用目标 `effective_slo`（目标级 SLO 覆盖全局默认值），新增健康阈值（`running_max`、`ttft_avg_max_ms`、`itl_avg_max_ms`、`e2e_avg_max_ms`、`prefix_cache_hit_min_pct`）因目标表单未暴露，始终以监测设置中的全局值为准，修改后现有目标立即生效；按启用项返回行并标注 `direction`（`max`/`min`）与 `state`。新增指标在趋势图中以红色虚线标出阈值，快照与阈值对比表显示当前状态。监测采样超过阈值（命中率低于下限）会生成 `threshold_running/threshold_ttft/threshold_itl/threshold_e2e/threshold_cache` 事件，回落自动关闭；监测事件类型筛选新增对应选项。
+
 ## 0.9.0 压测统一配置模型（取消单任务 / 参数矩阵模式切换）
 
 - **统一配置**：压测任务页与压测策略编辑弹窗移除「单任务 / 任务组」模式切换；并发、输入长度、输出长度、理论命中率均改为「档位」输入（逗号分隔多值）。全部档位为单值且重复次数为 1 时按单任务调用 `POST /api/stress/tasks`（保留完整单任务诊断与报告）；任一档位为多值或重复次数 > 1 时自动展开预览（`POST /api/stress/groups/preview`）并调用 `POST /api/stress/groups`，保留参数矩阵推荐并发与档位对比报告。

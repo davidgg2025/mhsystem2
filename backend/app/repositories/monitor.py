@@ -118,29 +118,85 @@ class MonitorRepository:
         return int(row["c"]) if row else 0
 
     async def minute_rollup(self, target_id: str, since: str, until: str | None = None) -> list[dict]:
-        """按 1 分钟桶聚合原始样本（用于长时间范围降采样查询）。"""
+        """按 1 分钟桶聚合原始样本（用于长时间范围降采样查询），并展开绘图指标字段。"""
         where = ["target_id=?", "ts>=?"]
         params: list = [target_id, since]
         if until:
             where.append("ts<=?")
             params.append(until)
+
+        def m(key: str) -> str:
+            return f"json_extract(metrics_json, '$.{key}')"
+
+        def d(path: str) -> str:
+            return f"json_extract(derived_json, '$.{path}')"
+
+        def avg(expr: str) -> str:
+            return f"AVG(CAST(({expr}) AS REAL))"
+
+        gen_tps = f"COALESCE({d('generation_tps')}, {m('avg_generation_throughput_toks_per_s')})"
+        ttft_avg = f"COALESCE({m('ttft_avg_s')}, {d('server.histograms.time_to_first_token_seconds.avg')})"
+        itl_avg = f"COALESCE({m('itl_avg_s')}, {d('server.histograms.inter_token_latency_seconds.avg')})"
+        e2e_avg = f"COALESCE({m('e2e_latency_avg_s')}, {d('server.histograms.e2e_request_latency_seconds.avg')})"
+        tpot_avg = (
+            f"COALESCE({m('time_per_output_token_avg_s')}, {m('request_time_per_output_token_avg_s')}, "
+            f"{d('server.histograms.time_per_output_token_seconds.avg')})"
+        )
+        http_avg = f"COALESCE({m('http_request_duration_avg_s')}, {d('server.http.request_duration_avg_s')})"
+        rss = f"COALESCE({m('process_resident_memory_bytes')}, {d('server.process.resident_memory_bytes')})"
+        fds = f"COALESCE({m('process_open_fds')}, {d('server.process.open_fds')})"
+        columns = [
+            "substr(ts, 1, 16) AS bucket",
+            "COUNT(*) AS sample_count",
+            "AVG(score) AS score",
+            "MIN(score) AS min_score",
+            "MAX(score) AS max_score",
+            "AVG(CASE WHEN health_ok THEN 1.0 ELSE 0.0 END) AS health_ok_ratio",
+            "AVG(health_latency_ms) AS health_latency_ms",
+            "MAX(during_stress) AS during_stress",
+            f"{avg(m('num_requests_running'))} AS num_requests_running",
+            f"{avg(m('num_requests_waiting'))} AS num_requests_waiting",
+            f"{avg(m('kv_cache_usage_perc'))} AS kv_cache_usage_perc",
+            f"{avg(m('avg_generation_throughput_toks_per_s'))} AS avg_generation_throughput_toks_per_s",
+            f"{avg(gen_tps)} AS generation_tps",
+            f"{avg(d('request_qps'))} AS request_qps",
+            f"{avg(ttft_avg)} AS ttft_avg_s",
+            f"{avg(d('server.histograms.time_to_first_token_seconds.p95'))} AS ttft_p95_s",
+            f"{avg(itl_avg)} AS itl_avg_s",
+            f"{avg(d('server.histograms.inter_token_latency_seconds.p95'))} AS itl_p95_s",
+            f"{avg(e2e_avg)} AS e2e_latency_avg_s",
+            f"{avg(d('server.histograms.e2e_request_latency_seconds.p95'))} AS e2e_p95_s",
+            f"{avg(tpot_avg)} AS tpot_avg_s",
+            f"{avg(m('request_prompt_tokens_avg'))} AS prompt_tokens_avg",
+            f"{avg(m('request_generation_tokens_avg'))} AS generation_tokens_avg",
+            f"{avg(m('iteration_tokens_avg'))} AS iteration_tokens_avg",
+            f"{avg(m('prefix_cache_hit_rate_pct'))} AS prefix_cache_hit_rate_pct",
+            f"{avg(m('request_success_total'))} AS request_success_total",
+            f"{avg(m('num_preemptions_total'))} AS preemptions_total",
+            f"{avg(m('external_prefix_cache_hits_total'))} AS external_cache_hits_total",
+            f"{avg(m('mm_cache_hits_total'))} AS mm_cache_hits_total",
+            f"{avg(m('http_requests_total'))} AS http_requests_total",
+            f"{avg(http_avg)} AS http_duration_avg_s",
+            f"{avg(rss)} AS process_rss_bytes",
+            f"{avg(fds)} AS open_fds",
+            f"{avg(m('engine_sleep_state'))} AS engine_sleep_state",
+            f"{avg(m('cache_block_size'))} AS cache_block_size",
+        ]
         rows = await self.db.fetchall(
-            f"""SELECT substr(ts, 1, 16) AS bucket,
-                       COUNT(*) AS sample_count,
-                       AVG(score) AS avg_score,
-                       MIN(score) AS min_score,
-                       MAX(score) AS max_score,
-                       AVG(CASE WHEN health_ok THEN 1.0 ELSE 0.0 END) AS health_ok_ratio,
-                       AVG(health_latency_ms) AS health_latency_ms,
-                       MAX(during_stress) AS during_stress
+            f"""SELECT {', '.join(columns)}
                 FROM monitor_samples
                 WHERE {' AND '.join(where)}
                 GROUP BY bucket ORDER BY bucket ASC""",
             params,
         )
+        out = []
         for row in rows:
-            row["during_stress"] = bool(row.get("during_stress"))
-        return rows
+            item = dict(row)
+            item["ts"] = item.get("bucket")
+            item["status"] = None
+            item["during_stress"] = bool(item.get("during_stress"))
+            out.append(item)
+        return out
 
     async def purge_samples(self, before: str) -> int:
         row = await self.db.fetchone("SELECT COUNT(*) AS c FROM monitor_samples WHERE ts<?", (before,))

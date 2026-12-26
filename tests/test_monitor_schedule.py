@@ -443,3 +443,142 @@ def test_calendar_and_plans(client, auth, mock_server):
     assert client.delete(f"/api/strategies/{strategy_b['id']}", headers=auth).status_code == 200
     assert client.get("/api/plans").json()["items"] == []
     assert client.get("/api/strategies").json()["items"] == []
+
+
+async def test_new_server_metric_threshold_events_open_and_close(db):
+    """新增的服务端指标健康阈值：超限开启事件，回落自动关闭。"""
+    repo = MonitorRepository(db)
+    manager = MonitorManager(repo=repo, targets=None, settings=None, calendar=None)
+    target = {"id": "t-1", "name": "测试目标"}
+    slo = {
+        "kv_cache_usage_max": 0.9,
+        "queue_max": 10,
+        "running_max": 10,
+        "ttft_avg_max_ms": 3000,
+        "itl_avg_max_ms": 100,
+        "e2e_avg_max_ms": 15000,
+        "prefix_cache_hit_min_pct": 50,
+    }
+    await manager._handle_events(
+        target,
+        {},
+        {
+            "status": "healthy",
+            "ts": "2026-12-22T10:00:00",
+            "metrics": {
+                "num_requests_running": 50,
+                "ttft_avg_s": 5.0,
+                "itl_avg_s": 0.2,
+                "e2e_latency_avg_s": 20.0,
+                "prefix_cache_hit_rate_pct": 10.0,
+            },
+            "time_slot": "工作时段",
+            "during_stress": False,
+        },
+        {"score": 90, "learning": False},
+        "healthy",
+        slo,
+    )
+    events, total = await repo.list_events(target_id="t-1", status="open")
+    kinds = {e["kind"] for e in events}
+    assert total == 5, kinds
+    assert {
+        "threshold_running",
+        "threshold_ttft",
+        "threshold_itl",
+        "threshold_e2e",
+        "threshold_cache",
+    } <= kinds
+
+    await manager._handle_events(
+        target,
+        {},
+        {
+            "status": "healthy",
+            "ts": "2026-12-22T10:01:00",
+            "metrics": {
+                "num_requests_running": 2,
+                "ttft_avg_s": 0.2,
+                "itl_avg_s": 0.01,
+                "e2e_latency_avg_s": 1.0,
+                "prefix_cache_hit_rate_pct": 80.0,
+            },
+            "time_slot": "工作时段",
+            "during_stress": False,
+        },
+        {"score": 95, "learning": False},
+        "healthy",
+        slo,
+    )
+    _, open_total = await repo.list_events(target_id="t-1", status="open")
+    assert open_total == 0
+
+
+def test_server_metric_history_minute_rollup_and_thresholds(client, auth, mock_server):
+    """服务端指标历史在原始与分钟聚合口径下都带趋势字段；健康阈值设置生效并回显。"""
+    _configure_monitor(client, auth)
+    res = client.put(
+        "/api/settings",
+        json={
+            "default_slo": {
+                "running_max": 60,
+                "ttft_avg_max_ms": 3000,
+                "itl_avg_max_ms": 0,
+                "e2e_avg_max_ms": 15000,
+                "prefix_cache_hit_min_pct": 10.0,
+            }
+        },
+        headers=auth,
+    )
+    assert res.status_code == 200, res.text
+    saved = client.get("/api/settings").json()["default_slo"]
+    assert saved["running_max"] == 60
+    assert saved["prefix_cache_hit_min_pct"] == 10.0
+    assert saved["itl_avg_max_ms"] == 0
+
+    target = _target(client, auth, mock_server()["url"], "趋势字段目标")
+    sample = client.post(f"/api/monitor/sample/{target['id']}", headers=auth)
+    assert sample.status_code == 200, sample.text
+    assert sample.json()["metrics"]["kv_cache_usage_perc"] is not None
+
+    raw = client.get(f"/api/monitor/history?target_id={target['id']}&range=1h").json()
+    assert raw["mode"] == "raw" and raw["items"]
+    item = raw["items"][0]
+    for key in (
+        "ttft_p95_s",
+        "itl_avg_s",
+        "itl_p95_s",
+        "e2e_p95_s",
+        "tpot_avg_s",
+        "prompt_tokens_avg",
+        "generation_tokens_avg",
+        "iteration_tokens_avg",
+        "prefix_cache_hit_rate_pct",
+        "process_rss_bytes",
+        "open_fds",
+        "cache_block_size",
+    ):
+        assert key in item, key
+    assert item["kv_cache_usage_perc"] is not None
+
+    minute = client.get(
+        f"/api/monitor/history?target_id={target['id']}&range=7d&downsample=minute"
+    ).json()
+    assert minute["mode"] == "minute" and minute["items"], minute
+    first = minute["items"][0]
+    assert first["ts"] and first["score"] is not None
+    assert first["kv_cache_usage_perc"] is not None
+    assert "prompt_tokens_avg" in first and "process_rss_bytes" in first
+
+    thresholds = client.get(f"/api/monitor/thresholds/{target['id']}").json()
+    keys = [row["key"] for row in thresholds["rows"]]
+    for key in (
+        "kv_cache_usage_perc",
+        "num_requests_waiting",
+        "num_requests_running",
+        "ttft_avg_ms",
+        "e2e_avg_ms",
+        "prefix_cache_hit_rate_pct",
+    ):
+        assert key in keys, (key, keys)
+    assert "itl_avg_ms" not in keys  # 0 表示不启用

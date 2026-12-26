@@ -12,6 +12,12 @@ DEFAULT_SLO = {
     "kv_cache_usage_max": 0.9,
     "queue_max": 10,
     "consecutive_fail_threshold": 3,
+    # 监测服务端指标健康阈值（0 表示不启用；延迟单位为 ms，命中率单位为 %）
+    "running_max": 0,
+    "ttft_avg_max_ms": 3000.0,
+    "itl_avg_max_ms": 0.0,
+    "e2e_avg_max_ms": 15000.0,
+    "prefix_cache_hit_min_pct": 0.0,
 }
 
 DEFAULT_SETTINGS: dict = {
@@ -68,6 +74,11 @@ SLO_NUMERIC_RULES = {
     "kv_cache_usage_max": (0.0, 1.0),
     "queue_max": (0, 100_000),
     "consecutive_fail_threshold": (1, 1000),
+    "running_max": (0, 100_000),
+    "ttft_avg_max_ms": (0.0, 10_000_000.0),
+    "itl_avg_max_ms": (0.0, 10_000_000.0),
+    "e2e_avg_max_ms": (0.0, 10_000_000.0),
+    "prefix_cache_hit_min_pct": (0.0, 100.0),
 }
 
 FLOAT_RULES = {
@@ -118,7 +129,7 @@ def validate_slo(slo: dict, base: dict | None = None) -> dict:
             raise bad_request(f"SLO 字段 {key} 应为数值", "INVALID_SLO") from exc
         if not (lo <= num <= hi):
             raise bad_request(f"SLO 字段 {key} 超出允许范围 {lo}–{hi}", "INVALID_SLO")
-        merged[key] = int(num) if key in ("queue_max", "consecutive_fail_threshold") else num
+        merged[key] = int(num) if key in ("queue_max", "consecutive_fail_threshold", "running_max") else num
     return merged
 
 

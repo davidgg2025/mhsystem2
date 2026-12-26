@@ -40,7 +40,7 @@ const MODULE_META: Record<string, any> = {
   },
   monitor: {
     title: '监测设置',
-    desc: '监测采样、活跃时段、学习期、KV/排队阈值与数据保留；监测告警由这些阈值与采样状态驱动。',
+    desc: '监测采样、活跃时段、学习期、服务端指标健康阈值与数据保留；监测告警由这些阈值与采样状态驱动。',
     saveLabel: '保存监测设置',
     alertHash: '#/monitor-alerts',
     alertLabel: '监测告警',
@@ -98,6 +98,11 @@ const DEFAULT_FORM: any = {
     kv_cache_usage_max: 0.9,
     queue_max: 10,
     consecutive_fail_threshold: 3,
+    running_max: 0,
+    ttft_avg_max_ms: 3000.0,
+    itl_avg_max_ms: 0.0,
+    e2e_avg_max_ms: 15000.0,
+    prefix_cache_hit_min_pct: 0.0,
   },
 };
 
@@ -209,6 +214,11 @@ function buildPayload(): any {
     default_slo: {
       kv_cache_usage_max: Number(form.slo.kv_cache_usage_max),
       queue_max: Number(form.slo.queue_max),
+      running_max: Number(form.slo.running_max),
+      ttft_avg_max_ms: Number(form.slo.ttft_avg_max_ms),
+      itl_avg_max_ms: Number(form.slo.itl_avg_max_ms),
+      e2e_avg_max_ms: Number(form.slo.e2e_avg_max_ms),
+      prefix_cache_hit_min_pct: Number(form.slo.prefix_cache_hit_min_pct),
     },
   };
 }
@@ -365,14 +375,19 @@ const targetOptions = computed(() => targets.value.map((t: any) => ({ id: t.id, 
           </div>
         </div>
 
-        <SectionHead id="set-monitor-threshold" title="健康阈值" desc="监测采样超过阈值时产生监测告警；延迟 SLO 阈值沿用拨测设置" />
+        <SectionHead id="set-monitor-threshold" title="健康阈值" desc="监测采样超过上限或低于下限时产生监测告警，并在服务端指标趋势图中以虚线标出；填 0 表示不启用该阈值" />
         <div class="card card-pad mb16">
           <div class="form-grid g2">
-            <div class="form-row"><label for="settings-slo-kv-cache">KV Cache 上限（0–1）</label><n-input-number v-model:value="form.slo.kv_cache_usage_max" :step="0.05" :min="0" :max="1" :input-props="{ id: 'settings-slo-kv-cache', 'aria-label': 'KV Cache 上限（0–1）' }" /></div>
-            <div class="form-row"><label for="settings-slo-queue">队列长度上限</label><n-input-number v-model:value="form.slo.queue_max" :min="0" :input-props="{ id: 'settings-slo-queue', 'aria-label': '队列长度上限' }" /></div>
+            <div class="form-row"><label for="settings-slo-kv-cache">KV Cache 上限（0–1）<MetricHelp :text="metricHelp.serverKv" /></label><n-input-number v-model:value="form.slo.kv_cache_usage_max" :step="0.05" :min="0" :max="1" :input-props="{ id: 'settings-slo-kv-cache', 'aria-label': 'KV Cache 上限（0–1）' }" /></div>
+            <div class="form-row"><label for="settings-slo-queue">排队请求数上限<MetricHelp :text="metricHelp.serverWaiting" /></label><n-input-number v-model:value="form.slo.queue_max" :min="0" :input-props="{ id: 'settings-slo-queue', 'aria-label': '排队请求数上限' }" /></div>
+            <div class="form-row"><label for="settings-slo-running">运行中请求数上限（0=不启用）<MetricHelp :text="metricHelp.serverRunning" /></label><n-input-number v-model:value="form.slo.running_max" :min="0" :input-props="{ id: 'settings-slo-running', 'aria-label': '运行中请求数上限（0=不启用）' }" /></div>
+            <div class="form-row"><label for="settings-slo-ttft-avg">TTFT 均值上限（ms，0=不启用）<MetricHelp :text="metricHelp.serverTtft" /></label><n-input-number v-model:value="form.slo.ttft_avg_max_ms" :min="0" :step="100" :input-props="{ id: 'settings-slo-ttft-avg', 'aria-label': 'TTFT 均值上限（ms，0=不启用）' }" /></div>
+            <div class="form-row"><label for="settings-slo-itl-avg">ITL 均值上限（ms，0=不启用）<MetricHelp :text="metricHelp.serverItl" /></label><n-input-number v-model:value="form.slo.itl_avg_max_ms" :min="0" :step="10" :input-props="{ id: 'settings-slo-itl-avg', 'aria-label': 'ITL 均值上限（ms，0=不启用）' }" /></div>
+            <div class="form-row"><label for="settings-slo-e2e-avg">E2E 均值上限（ms，0=不启用）<MetricHelp :text="metricHelp.serverE2e" /></label><n-input-number v-model:value="form.slo.e2e_avg_max_ms" :min="0" :step="100" :input-props="{ id: 'settings-slo-e2e-avg', 'aria-label': 'E2E 均值上限（ms，0=不启用）' }" /></div>
+            <div class="form-row"><label for="settings-slo-prefix-hit">前缀缓存命中率下限（%，0=不启用）<MetricHelp :text="metricHelp.serverPrefixHit" /></label><n-input-number v-model:value="form.slo.prefix_cache_hit_min_pct" :min="0" :max="100" :step="5" :input-props="{ id: 'settings-slo-prefix-hit', 'aria-label': '前缀缓存命中率下限（%，0=不启用）' }" /></div>
           </div>
           <Callout class="mt12" tone="info" title="监测告警">
-            <div>离线、状态异常与 KV/排队阈值超限会在 <a href="#/monitor-alerts">监测告警</a> 中生成告警；拨测 SLO 告警在 <a href="#/dial-alerts">拨测告警</a> 中独立处置。</div>
+            <div>离线、状态异常与上述健康阈值（KV Cache、排队、运行中、TTFT、ITL、E2E、前缀缓存命中率）超限会在 <a href="#/monitor-alerts">监测告警</a> 中生成告警；拨测 SLO 告警在 <a href="#/dial-alerts">拨测告警</a> 中独立处置。</div>
           </Callout>
         </div>
 

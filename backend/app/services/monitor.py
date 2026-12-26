@@ -248,11 +248,133 @@ def decide_status(*, score: float | None, health_ok: bool | None, consecutive_fa
     return STATUS_HEALTHY
 
 
+# 新增监测健康阈值只在「监测设置」中维护（目标 SLO 表单未暴露这些字段），始终以全局设置为准
+MONITOR_GLOBAL_THRESHOLD_KEYS = (
+    "running_max",
+    "ttft_avg_max_ms",
+    "itl_avg_max_ms",
+    "e2e_avg_max_ms",
+    "prefix_cache_hit_min_pct",
+)
+
+
+def monitor_slo(default: dict | None, target_slo: dict | None = None) -> dict:
+    """监测用有效阈值：KV/排队沿用目标级 SLO 覆盖；新增健康阈值取全局监测设置。"""
+    default = default or {}
+    merged = effective_slo(default, target_slo or {})
+    for key in MONITOR_GLOBAL_THRESHOLD_KEYS:
+        value = default.get(key)
+        merged[key] = value if value is not None else 0
+    return merged
+
+
+CHART_METRIC_KEYS = (
+    "num_requests_running",
+    "num_requests_waiting",
+    "kv_cache_usage_perc",
+    "avg_generation_throughput_toks_per_s",
+    "generation_tps",
+    "request_qps",
+    "ttft_avg_s",
+    "ttft_p95_s",
+    "itl_avg_s",
+    "itl_p95_s",
+    "e2e_latency_avg_s",
+    "e2e_p95_s",
+    "tpot_avg_s",
+    "prompt_tokens_avg",
+    "generation_tokens_avg",
+    "iteration_tokens_avg",
+    "prefix_cache_hit_rate_pct",
+    "request_success_total",
+    "preemptions_total",
+    "external_cache_hits_total",
+    "mm_cache_hits_total",
+    "http_requests_total",
+    "http_duration_avg_s",
+    "process_rss_bytes",
+    "open_fds",
+    "engine_sleep_state",
+    "cache_block_size",
+)
+
+
+def _metric_num(value) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def _first_num(*values):
+    for value in values:
+        num = _metric_num(value)
+        if num is not None:
+            return num
+    return None
+
+
+def chart_metrics(sample: dict) -> dict:
+    """把一次采样整理成可绘制趋势的统一扁平指标（缺失为 None，不冒充 0）。"""
+    metrics = sample.get("metrics") or {}
+    derived = sample.get("derived") or {}
+    server = derived.get("server") or {}
+    hist = server.get("histograms") or {}
+    proc = server.get("process") or {}
+    http = server.get("http") or {}
+
+    def h(name: str, stat: str):
+        return _metric_num((hist.get(name) or {}).get(stat))
+
+    return {
+        "num_requests_running": _metric_num(metrics.get("num_requests_running")),
+        "num_requests_waiting": _metric_num(metrics.get("num_requests_waiting")),
+        "kv_cache_usage_perc": _metric_num(metrics.get("kv_cache_usage_perc")),
+        "avg_generation_throughput_toks_per_s": _metric_num(metrics.get("avg_generation_throughput_toks_per_s")),
+        "generation_tps": _first_num(derived.get("generation_tps"), metrics.get("avg_generation_throughput_toks_per_s")),
+        "request_qps": _metric_num(derived.get("request_qps")),
+        "ttft_avg_s": _first_num(metrics.get("ttft_avg_s"), h("time_to_first_token_seconds", "avg")),
+        "ttft_p95_s": h("time_to_first_token_seconds", "p95"),
+        "itl_avg_s": _first_num(metrics.get("itl_avg_s"), h("inter_token_latency_seconds", "avg")),
+        "itl_p95_s": h("inter_token_latency_seconds", "p95"),
+        "e2e_latency_avg_s": _first_num(metrics.get("e2e_latency_avg_s"), h("e2e_request_latency_seconds", "avg")),
+        "e2e_p95_s": h("e2e_request_latency_seconds", "p95"),
+        "tpot_avg_s": _first_num(
+            metrics.get("time_per_output_token_avg_s"),
+            metrics.get("request_time_per_output_token_avg_s"),
+            h("time_per_output_token_seconds", "avg"),
+        ),
+        "prompt_tokens_avg": _metric_num(metrics.get("request_prompt_tokens_avg")),
+        "generation_tokens_avg": _metric_num(metrics.get("request_generation_tokens_avg")),
+        "iteration_tokens_avg": _metric_num(metrics.get("iteration_tokens_avg")),
+        "prefix_cache_hit_rate_pct": _metric_num(metrics.get("prefix_cache_hit_rate_pct")),
+        "request_success_total": _metric_num(metrics.get("request_success_total")),
+        "preemptions_total": _metric_num(metrics.get("num_preemptions_total")),
+        "external_cache_hits_total": _metric_num(metrics.get("external_prefix_cache_hits_total")),
+        "mm_cache_hits_total": _metric_num(metrics.get("mm_cache_hits_total")),
+        "http_requests_total": _metric_num(metrics.get("http_requests_total")),
+        "http_duration_avg_s": _first_num(
+            http.get("request_duration_avg_s"),
+            metrics.get("http_request_duration_avg_s"),
+        ),
+        "process_rss_bytes": _first_num(
+            proc.get("resident_memory_bytes"),
+            metrics.get("process_resident_memory_bytes"),
+        ),
+        "open_fds": _first_num(proc.get("open_fds"), metrics.get("process_open_fds")),
+        "engine_sleep_state": _metric_num(metrics.get("engine_sleep_state")),
+        "cache_block_size": _metric_num(metrics.get("cache_block_size")),
+    }
+
+
 def sample_point(sample: dict) -> dict:
     """采样行 → 前端使用的扁平要点（历史曲线与事件触发现场共用同一口径）。"""
     metrics = sample.get("metrics") or {}
     derived = sample.get("derived") or {}
-    return {
+    point = {
         "ts": sample.get("ts"),
         "score": sample.get("score"),
         "status": sample.get("status"),
@@ -260,17 +382,30 @@ def sample_point(sample: dict) -> dict:
         "health_latency_ms": sample.get("health_latency_ms"),
         "during_stress": sample.get("during_stress"),
         "time_slot": sample.get("time_slot"),
-        "kv_cache_usage_perc": metrics.get("kv_cache_usage_perc"),
-        "num_requests_waiting": metrics.get("num_requests_waiting"),
-        "num_requests_running": metrics.get("num_requests_running"),
-        "avg_generation_throughput_toks_per_s": metrics.get("avg_generation_throughput_toks_per_s"),
-        "ttft_avg_s": metrics.get("ttft_avg_s"),
-        "e2e_latency_avg_s": metrics.get("e2e_latency_avg_s"),
         "queue_time_avg_s": derived.get("queue_time_avg_s", metrics.get("request_queue_time_avg_s")),
-        "generation_tps": derived.get("generation_tps"),
-        "request_qps": derived.get("request_qps"),
         "load_state": derived.get("load_state"),
     }
+    point.update(chart_metrics(sample))
+    return point
+
+
+def rollup_point(row: dict) -> dict:
+    """分钟聚合行（monitor_rollups）→ 与 sample_point 对齐的趋势点。"""
+    metrics = row.get("metrics") or {}
+    point = {
+        "ts": row.get("bucket") or row.get("ts"),
+        "score": row.get("avg_score"),
+        "min_score": row.get("min_score"),
+        "max_score": row.get("max_score"),
+        "sample_count": row.get("sample_count"),
+        "health_ok_ratio": row.get("health_ok_ratio"),
+        "health_latency_ms": row.get("health_latency_ms"),
+        "during_stress": bool(row.get("during_stress")),
+        "status": None,
+    }
+    for key in CHART_METRIC_KEYS:
+        point[key] = _metric_num(metrics.get(key))
+    return point
 
 
 class MonitorManager:
@@ -572,7 +707,7 @@ class MonitorManager:
                 history.append(float(throughput))
                 history = history[-10:]
                 state["throughput_history"] = history
-            slo = effective_slo((await self.settings.all()).get("default_slo") or {}, target.get("slo") or {})
+            slo = monitor_slo((await self.settings.all()).get("default_slo") or {}, target.get("slo") or {})
             sample_count = int(state.get("sample_count") or 0) + 1
             learning = sample_count < self._config["learning_samples"]
             score_info = compute_health_score(
@@ -808,6 +943,58 @@ class MonitorManager:
         else:
             await close_event("threshold_queue", "排队请求数回落到阈值以下")
 
+        # 其余服务端指标健康阈值：0 表示不启用，启用后超过阈值产生告警、回落自动关闭
+        server = (sample.get("derived") or {}).get("server") or {}
+        hist = server.get("histograms") or {}
+
+        def hist_avg(name: str):
+            return _metric_num((hist.get(name) or {}).get("avg"))
+
+        async def check_max_threshold(kind: str, metric_key: str, title: str, value, limit, close_reason: str) -> None:
+            if limit > 0 and value is not None and float(value) > limit:
+                await open_event(kind, "warning", title, {metric_key: value, "threshold": limit})
+            else:
+                await close_event(kind, close_reason)
+
+        running = _metric_num(metrics.get("num_requests_running"))
+        await check_max_threshold(
+            "threshold_running", "num_requests_running", "运行中请求数超过阈值", running,
+            float(slo.get("running_max", 0) or 0), "运行中请求数回落到阈值以下",
+        )
+
+        ttft_s = _first_num(metrics.get("ttft_avg_s"), hist_avg("time_to_first_token_seconds"))
+        ttft_ms = round(ttft_s * 1000, 2) if ttft_s is not None else None
+        await check_max_threshold(
+            "threshold_ttft", "ttft_avg_ms", "TTFT 均值超过阈值", ttft_ms,
+            float(slo.get("ttft_avg_max_ms", 0) or 0), "TTFT 均值回落到阈值以下",
+        )
+
+        itl_s = _first_num(metrics.get("itl_avg_s"), hist_avg("inter_token_latency_seconds"))
+        itl_ms = round(itl_s * 1000, 2) if itl_s is not None else None
+        await check_max_threshold(
+            "threshold_itl", "itl_avg_ms", "ITL 均值超过阈值", itl_ms,
+            float(slo.get("itl_avg_max_ms", 0) or 0), "ITL 均值回落到阈值以下",
+        )
+
+        e2e_s = _first_num(metrics.get("e2e_latency_avg_s"), hist_avg("e2e_request_latency_seconds"))
+        e2e_ms = round(e2e_s * 1000, 2) if e2e_s is not None else None
+        await check_max_threshold(
+            "threshold_e2e", "e2e_avg_ms", "E2E 均值超过阈值", e2e_ms,
+            float(slo.get("e2e_avg_max_ms", 0) or 0), "E2E 均值回落到阈值以下",
+        )
+
+        hit_min = float(slo.get("prefix_cache_hit_min_pct", 0) or 0)
+        hit = _metric_num(metrics.get("prefix_cache_hit_rate_pct"))
+        if hit_min > 0 and hit is not None and hit < hit_min:
+            await open_event(
+                "threshold_cache",
+                "warning",
+                "前缀缓存命中率低于阈值",
+                {"prefix_cache_hit_rate_pct": hit, "threshold": hit_min},
+            )
+        else:
+            await close_event("threshold_cache", "前缀缓存命中率回升到阈值以上")
+
     async def _maybe_rollup(self, target_id: str, ts: str) -> None:
         """把上一分钟的原始样本聚合写入 rollups 表，供超过原始保留期后的趋势查询。"""
         minute = ts[:16]
@@ -820,15 +1007,11 @@ class MonitorManager:
             return
         scores = [r["score"] for r in rows if r.get("score") is not None]
         ok_ratio = statistics.fmean([1.0 if r.get("health_ok") else 0.0 for r in rows])
-        kv_values = [
-            (r.get("metrics") or {}).get("kv_cache_usage_perc") for r in rows if (r.get("metrics") or {}).get("kv_cache_usage_perc") is not None
-        ]
-        gen_values = [
-            (r.get("derived") or {}).get("generation_tps") for r in rows if (r.get("derived") or {}).get("generation_tps") is not None
-        ]
-        qps_values = [
-            (r.get("derived") or {}).get("request_qps") for r in rows if (r.get("derived") or {}).get("request_qps") is not None
-        ]
+        chart_rows = [chart_metrics(r) for r in rows]
+        aggregate: dict = {}
+        for key in CHART_METRIC_KEYS:
+            values = [float(m[key]) for m in chart_rows if m.get(key) is not None]
+            aggregate[key] = round(statistics.fmean(values), 6) if values else None
         active_rows = [r for r in rows if (r.get("derived") or {}).get("load_state") == "active"]
         await self.repo.upsert_rollup(
             target_id,
@@ -840,9 +1023,7 @@ class MonitorManager:
                 "max_score": round(max(scores), 2) if scores else None,
                 "health_ok_ratio": round(ok_ratio, 4),
                 "metrics": {
-                    "kv_cache_usage_perc": round(statistics.fmean(kv_values), 4) if kv_values else None,
-                    "generation_tps": round(statistics.fmean(gen_values), 3) if gen_values else None,
-                    "request_qps": round(statistics.fmean(qps_values), 4) if qps_values else None,
+                    **aggregate,
                     "active_ratio": round(len(active_rows) / len(rows), 4) if rows else None,
                 },
             },
@@ -892,7 +1073,13 @@ class MonitorManager:
         since = (now - timedelta(hours=hours)).isoformat(timespec="seconds")
         mode = downsample or ("raw" if hours <= 24 else "minute")
         if mode == "minute":
-            points = await self.repo.minute_rollup(target_id, since)
+            raw_points = await self.repo.minute_rollup(target_id, since)
+            merged = {str(p.get("ts") or "")[:16]: p for p in raw_points if p.get("ts")}
+            for row in await self.repo.list_rollups(target_id, since):
+                bucket = str(row.get("bucket") or "")[:16]
+                if bucket and bucket not in merged:
+                    merged[bucket] = rollup_point(row)
+            points = [merged[key] for key in sorted(merged)]
         else:
             samples = await self.repo.list_samples(target_id=target_id, since=since, limit=5000)
             points = [sample_point(sample) for sample in samples]
@@ -936,42 +1123,74 @@ class MonitorManager:
         if target is None:
             raise not_found("目标不存在")
         latest = await self.repo.latest_sample(target_id)
-        metrics = (latest or {}).get("metrics") or {}
-        ttft_avg = metrics.get("ttft_avg_s")
+        cm = chart_metrics(latest or {})
         settings = await self.settings.all()
-        slo = settings.get("default_slo") or {}
-        rows = [
+        slo = monitor_slo(settings.get("default_slo") or {}, target.get("slo") or {})
+
+        def ms(value) -> float | None:
+            return round(float(value) * 1000, 2) if value is not None else None
+
+        rows: list[dict] = [
             {
                 "key": "kv_cache_usage_perc",
                 "label": "KV Cache 使用率",
-                "value": metrics.get("kv_cache_usage_perc"),
-                "threshold": float(slo.get("kv_cache_usage_max", 0.9)),
+                "value": cm.get("kv_cache_usage_perc"),
+                "threshold": float(slo.get("kv_cache_usage_max", 0.9) or 0.9),
                 "direction": "max",
             },
             {
                 "key": "num_requests_waiting",
                 "label": "排队请求数",
-                "value": metrics.get("num_requests_waiting"),
-                "threshold": float(slo.get("queue_max", 10)),
-                "direction": "max",
-            },
-            {
-                "key": "ttft_avg_ms",
-                "label": "TTFT 均值（参考）",
-                "value": round(float(ttft_avg) * 1000, 2) if ttft_avg is not None else None,
-                "threshold": float(slo.get("ttft_p95_ms", 3000.0)),
-                "direction": "max",
-            },
-            {
-                "key": "e2e_avg_ms",
-                "label": "E2E 均值（参考）",
-                "value": round(float(metrics["e2e_latency_avg_s"]) * 1000, 2)
-                if metrics.get("e2e_latency_avg_s") is not None
-                else None,
-                "threshold": float(slo.get("e2e_p95_ms", 15000.0)),
+                "value": cm.get("num_requests_waiting"),
+                "threshold": float(slo.get("queue_max", 10) if slo.get("queue_max") is not None else 10),
                 "direction": "max",
             },
         ]
+        running_max = float(slo.get("running_max", 0) or 0)
+        if running_max > 0:
+            rows.append({
+                "key": "num_requests_running",
+                "label": "运行中请求数",
+                "value": cm.get("num_requests_running"),
+                "threshold": running_max,
+                "direction": "max",
+            })
+        ttft_max = float(slo.get("ttft_avg_max_ms", 0) or 0)
+        if ttft_max > 0:
+            rows.append({
+                "key": "ttft_avg_ms",
+                "label": "TTFT 均值",
+                "value": ms(cm.get("ttft_avg_s")),
+                "threshold": ttft_max,
+                "direction": "max",
+            })
+        itl_max = float(slo.get("itl_avg_max_ms", 0) or 0)
+        if itl_max > 0:
+            rows.append({
+                "key": "itl_avg_ms",
+                "label": "ITL 均值",
+                "value": ms(cm.get("itl_avg_s")),
+                "threshold": itl_max,
+                "direction": "max",
+            })
+        e2e_max = float(slo.get("e2e_avg_max_ms", 0) or 0)
+        if e2e_max > 0:
+            rows.append({
+                "key": "e2e_avg_ms",
+                "label": "E2E 均值",
+                "value": ms(cm.get("e2e_latency_avg_s")),
+                "threshold": e2e_max,
+                "direction": "max",
+            })
+        hit_min = float(slo.get("prefix_cache_hit_min_pct", 0) or 0)
+        if hit_min > 0:
+            rows.append({
+                "key": "prefix_cache_hit_rate_pct",
+                "label": "前缀缓存命中率",
+                "value": cm.get("prefix_cache_hit_rate_pct"),
+                "threshold": hit_min,
+                "direction": "min",
+            })
         for row in rows:
             value = row["value"]
             if value is None:
@@ -989,7 +1208,7 @@ class MonitorManager:
             "sample": latest,
             "rows": rows,
             "slo": slo,
-            "note": "阈值为固定参考值（SLO 设置），当前版本不支持将历史任务设为基线。",
+            "note": "阈值为监测健康阈值（监测设置中配置，目标级 SLO 可覆盖全局默认值）；0 表示不启用。",
         }
 
     async def sample_now(self, target_id: str) -> dict:

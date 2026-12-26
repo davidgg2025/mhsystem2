@@ -55,6 +55,11 @@ const EVENT_KINDS = [
   { v: 'status', label: '健康状态' },
   { v: 'threshold_kv', label: '阈值 · KV' },
   { v: 'threshold_queue', label: '阈值 · 排队' },
+  { v: 'threshold_running', label: '阈值 · 运行中' },
+  { v: 'threshold_ttft', label: '阈值 · TTFT' },
+  { v: 'threshold_itl', label: '阈值 · ITL' },
+  { v: 'threshold_e2e', label: '阈值 · E2E' },
+  { v: 'threshold_cache', label: '阈值 · 命中率' },
   { v: 'recover', label: '恢复记录' },
 ];
 const EVENT_STATUSES = [
@@ -441,25 +446,32 @@ const serverDetail = computed(() => {
   const e2e = hist.e2e_request_latency_seconds || {};
   const hitPct = hasValue(metrics.prefix_cache_hit_rate_pct) ? fmtNum(metrics.prefix_cache_hit_rate_pct, 2) + '%' : '—';
   const keyMetrics = [
-    { label: '运行中 / 排队', value: `${fmtNum(metrics.num_requests_running, 0)} / ${fmtNum(metrics.num_requests_waiting, 0)}` },
-    { label: 'KV Cache', value: hasValue(metrics.kv_cache_usage_perc) ? fmtPct(Number(metrics.kv_cache_usage_perc) * 100, 1) : '—' },
-    { label: 'TTFT 均值 / P95', value: `${ms(ttft.avg ?? metrics.ttft_avg_s)} / ${ms(ttft.p95)}` },
-    { label: 'ITL 均值 / P95', value: `${ms(itl.avg ?? metrics.itl_avg_s)} / ${ms(itl.p95)}` },
-    { label: 'E2E 均值 / P95', value: `${ms(e2e.avg ?? metrics.e2e_latency_avg_s)} / ${ms(e2e.p95)}` },
-    { label: '每输出 Token 耗时', value: ms(metrics.time_per_output_token_avg_s ?? metrics.request_time_per_output_token_avg_s) },
-    { label: '平均输入 / 输出 tokens', value: `${fmtNum(metrics.request_prompt_tokens_avg, 1)} / ${fmtNum(metrics.request_generation_tokens_avg, 1)}` },
-    { label: '每迭代平均 tokens', value: fmtNum(metrics.iteration_tokens_avg, 1) },
-    { label: '前缀缓存命中率', value: hitPct },
-    { label: '成功请求累计', value: fmtNum(metrics.request_success_total, 0) },
-    { label: '抢占累计', value: fmtNum(metrics.num_preemptions_total, 0) },
-    { label: '外部 / 多模态缓存命中', value: `${fmtNum(metrics.external_prefix_cache_hits_total, 0)} / ${fmtNum(metrics.mm_cache_hits_total, 0)}` },
-    { label: 'block_size（服务端）', value: fmtNum(metrics.cache_block_size, 0) },
-    { label: '引擎休眠状态', value: fmtNum(metrics.engine_sleep_state, 0) },
-    { label: 'HTTP 请求累计 / 平均耗时', value: `${fmtNum(metrics.http_requests_total, 0)} / ${ms(htm.request_duration_avg_s)}` },
-    { label: '进程 RSS / FD', value: `${hasValue(proc.resident_memory_bytes) ? fmtNum(Number(proc.resident_memory_bytes) / 1048576, 0) + ' MB' : '—'} / ${fmtNum(proc.open_fds, 0)}` },
+    { label: '运行中 / 排队', help: metricHelp.serverRunning + ' ' + metricHelp.serverWaiting, value: `${fmtNum(metrics.num_requests_running, 0)} / ${fmtNum(metrics.num_requests_waiting, 0)}` },
+    { label: 'KV Cache', help: metricHelp.serverKv, thresholdKey: 'kv_cache_usage_perc', value: hasValue(metrics.kv_cache_usage_perc) ? fmtPct(Number(metrics.kv_cache_usage_perc) * 100, 1) : '—' },
+    { label: 'TTFT 均值 / P95', help: metricHelp.serverTtft, thresholdKey: 'ttft_avg_ms', value: `${ms(ttft.avg ?? metrics.ttft_avg_s)} / ${ms(ttft.p95)}` },
+    { label: 'ITL 均值 / P95', help: metricHelp.serverItl, thresholdKey: 'itl_avg_ms', value: `${ms(itl.avg ?? metrics.itl_avg_s)} / ${ms(itl.p95)}` },
+    { label: 'E2E 均值 / P95', help: metricHelp.serverE2e, thresholdKey: 'e2e_avg_ms', value: `${ms(e2e.avg ?? metrics.e2e_latency_avg_s)} / ${ms(e2e.p95)}` },
+    { label: '每输出 Token 耗时', help: metricHelp.serverTpot, value: ms(metrics.time_per_output_token_avg_s ?? metrics.request_time_per_output_token_avg_s) },
+    { label: '平均输入 / 输出 tokens', help: metricHelp.serverTokens, value: `${fmtNum(metrics.request_prompt_tokens_avg, 1)} / ${fmtNum(metrics.request_generation_tokens_avg, 1)}` },
+    { label: '每迭代平均 tokens', help: metricHelp.serverIterTokens, value: fmtNum(metrics.iteration_tokens_avg, 1) },
+    { label: '前缀缓存命中率', help: metricHelp.serverPrefixHit, thresholdKey: 'prefix_cache_hit_rate_pct', value: hitPct },
+    { label: '成功请求累计', help: metricHelp.serverSuccessTotal, value: fmtNum(metrics.request_success_total, 0) },
+    { label: '抢占累计', help: metricHelp.serverPreemptions, value: fmtNum(metrics.num_preemptions_total, 0) },
+    { label: '外部 / 多模态缓存命中', help: metricHelp.serverExternalCache, value: `${fmtNum(metrics.external_prefix_cache_hits_total, 0)} / ${fmtNum(metrics.mm_cache_hits_total, 0)}` },
+    { label: 'block_size（服务端）', help: metricHelp.serverBlockSize, value: fmtNum(metrics.cache_block_size, 0) },
+    { label: '引擎休眠状态', help: metricHelp.serverSleepState, value: fmtNum(metrics.engine_sleep_state, 0) },
+    { label: 'HTTP 请求累计 / 平均耗时', help: metricHelp.serverHttp, value: `${fmtNum(metrics.http_requests_total, 0)} / ${ms(htm.request_duration_avg_s)}` },
+    { label: '进程 RSS / FD', help: metricHelp.serverProc, value: `${hasValue(proc.resident_memory_bytes) ? fmtNum(Number(proc.resident_memory_bytes) / 1048576, 0) + ' MB' : '—'} / ${fmtNum(proc.open_fds, 0)}` },
   ];
+  const histHelpMap: Record<string, string> = {
+    time_to_first_token_seconds: metricHelp.serverTtft,
+    inter_token_latency_seconds: metricHelp.serverItl,
+    e2e_request_latency_seconds: metricHelp.serverE2e,
+    time_per_output_token_seconds: metricHelp.serverTpot,
+    iteration_tokens_total: metricHelp.serverIterTokens,
+  };
   const histRows = Object.entries(hist).map(([name, h]: [string, any]) => ({
-    name, avg: h.avg, p50: h.p50, p95: h.p95, p99: h.p99, count: h.count,
+    name, help: histHelpMap[name] || '', avg: h.avg, p50: h.p50, p95: h.p95, p99: h.p99, count: h.count,
   }));
   const groupRows: any[] = [];
   [['request_success_by_reason', '完成原因'], ['http_requests_by_status', 'HTTP 状态'], ['http_requests_by_handler', 'HTTP 接口']].forEach(([key, label]) => {
@@ -617,50 +629,180 @@ const scoreOption = computed(() => {
   };
 });
 
-const kvOption = computed(() => {
-  const ct = chartTheme();
-  const kvPoints = history.value
-    .filter((p: any) => p.kv_cache_usage_perc !== null && p.kv_cache_usage_perc !== undefined)
-    .map((p: any) => [p.ts, Math.round(Number(p.kv_cache_usage_perc) * 1000) / 10]);
-  const queuePoints = history.value
-    .filter((p: any) => p.num_requests_waiting !== null && p.num_requests_waiting !== undefined)
-    .map((p: any) => [p.ts, p.num_requests_waiting]);
-  if (!kvPoints.length && !queuePoints.length) return null;
+// 服务端指标趋势图：所有可随时间变化的 key metric 都在这里声明，自动跟随历史范围绘制
+const SERVER_CHART_GROUPS = [
+  {
+    key: 'pressure',
+    title: '压力与延迟',
+    desc: '并发、缓存占用与延迟分位；红色虚线为已启用的健康阈值',
+    defs: [
+      { key: 'running', title: '运行中请求数', help: metricHelp.serverRunning, unit: '个', digits: 0, series: [{ name: '运行中', field: 'num_requests_running', color: 'c1', digits: 0 }], thresholdKey: 'num_requests_running' },
+      { key: 'waiting', title: '排队请求数', help: metricHelp.serverWaiting, unit: '个', digits: 0, series: [{ name: '排队', field: 'num_requests_waiting', color: 'c3', digits: 0 }], thresholdKey: 'num_requests_waiting' },
+      { key: 'kv', title: 'KV Cache 使用率', help: metricHelp.serverKv, unit: '%', yMax: 100, digits: 1, series: [{ name: 'KV Cache', field: 'kv_cache_usage_perc', scale: 100, color: 'c2', digits: 1 }], thresholdKey: 'kv_cache_usage_perc', thresholdScale: 100 },
+      { key: 'ttft', title: 'TTFT（均值 / P95）', help: metricHelp.serverTtft, unit: 'ms', series: [{ name: '均值', field: 'ttft_avg_s', scale: 1000, color: 'c1' }, { name: 'P95', field: 'ttft_p95_s', scale: 1000, color: 'c5' }], thresholdKey: 'ttft_avg_ms' },
+      { key: 'itl', title: 'ITL（均值 / P95）', help: metricHelp.serverItl, unit: 'ms', series: [{ name: '均值', field: 'itl_avg_s', scale: 1000, color: 'c1' }, { name: 'P95', field: 'itl_p95_s', scale: 1000, color: 'c5' }], thresholdKey: 'itl_avg_ms' },
+      { key: 'e2e', title: 'E2E（均值 / P95）', help: metricHelp.serverE2e, unit: 'ms', series: [{ name: '均值', field: 'e2e_latency_avg_s', scale: 1000, color: 'c1' }, { name: 'P95', field: 'e2e_p95_s', scale: 1000, color: 'c5' }], thresholdKey: 'e2e_avg_ms' },
+      { key: 'tpot', title: '每输出 Token 耗时', help: metricHelp.serverTpot, unit: 'ms/token', series: [{ name: '每输出 Token', field: 'tpot_avg_s', scale: 1000, color: 'c2' }] },
+    ],
+  },
+  {
+    key: 'composition',
+    title: '请求构成与缓存',
+    desc: 'Token 构成、批处理规模、前缀命中率与累计计数',
+    defs: [
+      { key: 'tokens', title: '平均输入 / 输出 tokens', help: metricHelp.serverTokens, unit: 'tokens', series: [{ name: '输入', field: 'prompt_tokens_avg', color: 'c1' }, { name: '输出', field: 'generation_tokens_avg', color: 'c4' }] },
+      { key: 'iter', title: '每迭代平均 tokens', help: metricHelp.serverIterTokens, unit: 'tokens', series: [{ name: '每迭代', field: 'iteration_tokens_avg', color: 'c2' }] },
+      { key: 'hit', title: '前缀缓存命中率', help: metricHelp.serverPrefixHit, unit: '%', yMax: 100, digits: 1, series: [{ name: '命中率', field: 'prefix_cache_hit_rate_pct', color: 'c4', digits: 1 }], thresholdKey: 'prefix_cache_hit_rate_pct', thresholdLabel: '下限' },
+      { key: 'success_preempt', title: '成功 / 抢占累计', help: metricHelp.serverSuccessTotal + ' ' + metricHelp.serverPreemptions, unit: '次', digits: 0, series: [{ name: '成功请求', field: 'request_success_total', color: 'c4', digits: 0 }, { name: '抢占', field: 'preemptions_total', color: 'c3', digits: 0 }] },
+      { key: 'cache_hits', title: '缓存命中累计（外部 / 多模态）', help: metricHelp.serverExternalCache, unit: '次', digits: 0, series: [{ name: '外部前缀', field: 'external_cache_hits_total', color: 'c2', digits: 0 }, { name: '多模态', field: 'mm_cache_hits_total', color: 'c5', digits: 0 }] },
+    ],
+  },
+  {
+    key: 'runtime',
+    title: 'HTTP 与进程运行',
+    desc: '接口层请求/耗时、进程资源与引擎休眠状态',
+    defs: [
+      { key: 'http_total', title: 'HTTP 请求累计', help: metricHelp.serverHttp, unit: '次', digits: 0, series: [{ name: '请求累计', field: 'http_requests_total', color: 'c1', digits: 0 }] },
+      { key: 'http_latency', title: 'HTTP 平均耗时', help: metricHelp.serverHttp, unit: 'ms', series: [{ name: '平均耗时', field: 'http_duration_avg_s', scale: 1000, color: 'c5' }] },
+      { key: 'rss', title: '进程 RSS', help: metricHelp.serverProc, unit: 'MB', series: [{ name: 'RSS', field: 'process_rss_bytes', scale: 1 / 1048576, color: 'c2', digits: 1 }] },
+      { key: 'fds', title: '进程打开 FD', help: metricHelp.serverProc, unit: '个', digits: 0, series: [{ name: '打开 FD', field: 'open_fds', color: 'c3', digits: 0 }] },
+      { key: 'sleep', title: '引擎休眠状态', help: metricHelp.serverSleepState, unit: '0=运行 / 非0=休眠', digits: 0, series: [{ name: '休眠状态', field: 'engine_sleep_state', color: 'c2', digits: 0, step: true }] },
+    ],
+  },
+];
+
+function fmtChartNumber(value: any, digits: number): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
+  const n = Number(value);
+  if (Math.abs(n) >= 10000) return n.toLocaleString('zh-CN', { maximumFractionDigits: Math.min(digits, 1) });
+  return n.toFixed(digits);
+}
+
+function fmtChartCompact(value: any): string {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
+  const n = Number(value);
+  if (Number.isInteger(n)) return String(n);
+  return n.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function fmtChartAxis(value: any): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  if (Math.abs(n) >= 10000) return (n / 1000).toFixed(0) + 'k';
+  if (Math.abs(n) >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(Math.round(n * 100) / 100);
+}
+
+function withUnit(text: string, unit: string): string {
+  if (!unit) return text;
+  return unit === '%' ? text + '%' : text + ' ' + unit;
+}
+
+function chartLatestText(def: any): string {
+  const parts: string[] = [];
+  for (const s of def.series || []) {
+    for (let i = history.value.length - 1; i >= 0; i -= 1) {
+      const raw = history.value[i][s.field];
+      if (!hasValue(raw)) continue;
+      const n = Number(raw);
+      if (!Number.isFinite(n)) continue;
+      const digits = s.digits ?? def.digits ?? 2;
+      parts.push(withUnit(`${s.name} ${fmtChartNumber(n * (s.scale ?? 1), digits)}`, s.unit ?? def.unit ?? ''));
+      break;
+    }
+  }
+  return parts.join(' · ') || '暂无数据';
+}
+
+function buildServerChart(def: any, ct: any, thresholdMap: Record<string, any>): any {
+  const built: any[] = [];
+  const units: Record<string, string> = {};
+  const digitsMap: Record<string, number> = {};
+  for (const s of def.series || []) {
+    const digits = s.digits ?? def.digits ?? 2;
+    const factor = s.scale ?? 1;
+    const data = history.value
+      .map((p: any) => {
+        const raw = p[s.field];
+        if (!hasValue(raw)) return null;
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return null;
+        const val = n * factor;
+        const power = Math.pow(10, digits);
+        return [p.ts, Math.round(val * power) / power];
+      })
+      .filter(Boolean);
+    if (!data.length) continue;
+    const unit = s.unit ?? def.unit ?? '';
+    units[s.name] = unit;
+    digitsMap[s.name] = digits;
+    const item: any = {
+      name: s.name,
+      type: 'line',
+      ...(s.step ? { step: 'end' } : { smooth: true }),
+      showSymbol: false,
+      symbol: 'circle',
+      symbolSize: 4,
+      sampling: 'lttb',
+      lineStyle: { width: 1.8 },
+      color: ct[s.color || 'c1'],
+      data,
+    };
+    if (!built.length && def.thresholdKey) {
+      const row = thresholdMap[def.thresholdKey];
+      if (row && hasValue(row.threshold)) {
+        const tv = Number(row.threshold) * (def.thresholdScale ?? 1);
+        item.markLine = {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { type: 'dashed', color: ct.c5, width: 1.2 },
+          label: {
+            color: ct.c5,
+            fontSize: 10,
+            position: 'insideEndTop',
+            formatter: `${def.thresholdLabel || '阈值'} ${withUnit(fmtChartCompact(tv), unit)}`,
+          },
+          data: [{ yAxis: tv }],
+        };
+      }
+    }
+    built.push(item);
+  }
+  if (!built.length) return null;
+  const hasLegend = built.length > 1;
   return {
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 10, textStyle: { color: ct.text, fontSize: 12 } },
-    grid: { left: 12, right: 18, top: 38, bottom: 10, containLabel: true },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params: any) => {
+        const list = Array.isArray(params) ? params : [params];
+        if (!list.length) return '';
+        const head = list[0].axisValueLabel || list[0].name || '';
+        const lines = list.map((p: any) => {
+          const val = Array.isArray(p.value) ? p.value[1] : p.value;
+          const unit = units[p.seriesName] || '';
+          return `${p.marker || ''}${p.seriesName}：${withUnit(fmtChartNumber(val, digitsMap[p.seriesName] ?? 2), unit)}`;
+        });
+        return head + '<br/>' + lines.join('<br/>');
+      },
+    },
+    legend: hasLegend ? { top: 0, left: 0, icon: 'roundRect', itemWidth: 8, itemHeight: 8, itemGap: 8, textStyle: { color: ct.text, fontSize: 10 } } : undefined,
+    grid: { left: 8, right: 12, top: hasLegend ? 28 : 18, bottom: 4, containLabel: true },
     xAxis: {
       type: 'time',
       axisLine: { lineStyle: { color: ct.axis } },
-      axisLabel: { color: ct.muted, fontSize: 11, hideOverlap: true },
+      axisLabel: { color: ct.muted, fontSize: 10, hideOverlap: true },
       splitLine: { show: false },
     },
-    yAxis: [
-      {
-        type: 'value',
-        name: 'KV Cache %',
-        min: 0,
-        max: 100,
-        nameTextStyle: { color: ct.muted, fontSize: 11 },
-        axisLabel: { color: ct.muted, fontSize: 11 },
-        splitLine: { lineStyle: { color: ct.grid } },
-      },
-      {
-        type: 'value',
-        name: '排队请求',
-        minInterval: 1,
-        nameTextStyle: { color: ct.muted, fontSize: 11 },
-        axisLabel: { color: ct.muted, fontSize: 11 },
-        splitLine: { show: false },
-      },
-    ],
-    series: [
-      { name: 'KV Cache 使用率', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, color: ct.c2, data: kvPoints },
-      { name: '排队请求数', type: 'line', smooth: true, symbol: 'circle', symbolSize: 5, color: ct.c3, yAxisIndex: 1, data: queuePoints },
-    ],
+    yAxis: {
+      type: 'value',
+      min: 0,
+      ...(def.yMax !== undefined ? { max: def.yMax } : {}),
+      axisLabel: { color: ct.muted, fontSize: 10, formatter: fmtChartAxis },
+      splitLine: { lineStyle: { color: ct.grid } },
+    },
+    series: built,
   };
-});
+}
 
 const eventRows = computed(() => events.value.map((e: any) => {
   const sev = SEVERITY[e.severity] || { label: e.severity || '提示', cls: 'badge-muted', color: 'var(--muted-2)' };
@@ -681,8 +823,24 @@ const eventRows = computed(() => events.value.map((e: any) => {
 
 const thresholdsNote = computed(() => {
   const th = thresholds.value;
-  if (!th) return '阈值为 SLO 固定参考值';
-  return th.note || '阈值为 SLO 固定参考值';
+  if (!th) return '阈值为监测健康阈值（监测设置中配置）';
+  return th.note || '阈值为监测健康阈值（监测设置中配置）';
+});
+
+const THRESHOLD_HELP: Record<string, string> = {
+  kv_cache_usage_perc: metricHelp.serverKv,
+  num_requests_waiting: metricHelp.serverWaiting,
+  num_requests_running: metricHelp.serverRunning,
+  ttft_avg_ms: metricHelp.serverTtft,
+  itl_avg_ms: metricHelp.serverItl,
+  e2e_avg_ms: metricHelp.serverE2e,
+  prefix_cache_hit_rate_pct: metricHelp.serverPrefixHit,
+};
+
+const thresholdByKey = computed(() => {
+  const map: Record<string, any> = {};
+  (thresholds.value?.rows || []).forEach((row: any) => { map[row.key] = row; });
+  return map;
 });
 
 const thresholdRows = computed(() => {
@@ -690,32 +848,75 @@ const thresholdRows = computed(() => {
   if (!th || !th.rows) return [];
   return th.rows.map((row: any) => {
     const ratio = row.key === 'kv_cache_usage_perc';
+    const isPct = row.key === 'prefix_cache_hit_rate_pct';
     const isMs = String(row.key).indexOf('_ms') > 0;
+    const isCount = row.key === 'num_requests_waiting' || row.key === 'num_requests_running';
+    const isMin = row.direction === 'min';
     const fmtOne = (v: any) => {
       if (v === null || v === undefined) return '未提供';
-      return ratio ? fmtPct(Number(v) * 100, 1) : (isMs ? fmtNum(v, 1) + ' ms' : fmtNum(v, 2));
+      if (ratio) return fmtPct(Number(v) * 100, 1);
+      if (isPct) return fmtPct(v, 1);
+      if (isMs) return fmtNum(v, 1) + ' ms';
+      if (isCount) return fmtNum(v, 0);
+      return fmtNum(v, 2);
     };
     let diffText = '—';
     if (row.diff !== null && row.diff !== undefined) {
-      const diff = ratio ? Number(row.diff) * 100 : Number(row.diff);
+      const diff = Number(row.diff);
       const prefix = diff > 0 ? '+' : '';
-      diffText = prefix + (ratio ? fmtNum(diff, 1) + ' pp' : (isMs ? fmtNum(diff, 1) + ' ms' : fmtNum(diff, 2)));
+      if (ratio) diffText = prefix + fmtNum(diff * 100, 1) + ' pp';
+      else if (isPct) diffText = prefix + fmtNum(diff, 1) + ' pp';
+      else if (isMs) diffText = prefix + fmtNum(diff, 1) + ' ms';
+      else if (isCount) diffText = prefix + fmtNum(diff, 0);
+      else diffText = prefix + fmtNum(diff, 2);
     }
     const cfgRow = row.state === 'exceeded'
-      ? { label: '超限', cls: 'badge-danger' }
+      ? { label: isMin ? '低于下限' : '超限', cls: 'badge-danger' }
       : row.state === 'ok'
         ? { label: '正常', cls: 'badge-success' }
         : { label: '未提供', cls: 'badge-muted' };
     return {
       key: row.key,
       label: row.label,
+      help: THRESHOLD_HELP[row.key] || '',
       valueText: fmtOne(row.value),
       thresholdText: fmtOne(row.threshold),
       diffText,
       stateLabel: cfgRow.label,
       cls: cfgRow.cls,
+      bad: row.state === 'exceeded',
     };
   });
+});
+
+const thresholdMap = computed(() => {
+  const map: Record<string, any> = {};
+  thresholdRows.value.forEach((row: any) => { map[row.key] = row; });
+  return map;
+});
+
+const serverCharts = computed(() => {
+  const ct = chartTheme();
+  return SERVER_CHART_GROUPS.map((group: any) => ({
+    key: group.key,
+    title: group.title,
+    desc: group.desc,
+    charts: group.defs
+      .map((def: any) => {
+        const option = buildServerChart(def, ct, thresholdByKey.value);
+        if (!option) return null;
+        const t = def.thresholdKey ? thresholdMap.value[def.thresholdKey] : null;
+        return {
+          key: def.key,
+          title: def.title,
+          help: def.help,
+          option,
+          latestText: chartLatestText(def),
+          threshold: t ? { thresholdText: t.thresholdText, stateLabel: t.stateLabel, bad: t.bad } : null,
+        };
+      })
+      .filter(Boolean),
+  })).filter((group: any) => group.charts.length);
 });
 
 const confirmMessage = computed(() => {
@@ -1010,71 +1211,94 @@ const selectedKpis = computed<any[]>(() => {
           </div>
 
           <div class="card card-pad">
-            <SectionHead title="KV Cache 与排队趋势" desc="来自目标 /metrics：左轴 KV Cache 使用率，右轴等待中的请求数；服务端压力维度得分的直接依据" />
-            <div v-if="detailLoading" class="skeleton" style="height:230px"></div>
-            <ChartBox v-else-if="kvOption" :option="kvOption" height="230px" />
-            <EmptyState v-else title="暂无服务端指标" desc="目标未开启 metrics，或当前范围内尚未采集到 KV Cache / 排队数据。" />
-          </div>
-
-          <div class="card card-pad">
-            <details class="adv">
-              <summary>明细 · 服务端指标全览（默认折叠；实例级口径，可能包含其他业务流量）</summary>
-              <div class="adv-body">
-                <div class="flex between mb8">
-                  <span class="small muted">调用量：{{ selectedCard.loadText }}</span>
-                  <StBadge :status="serverDetail && serverDetail.available ? 'ok' : 'unknown'" :label="serverDetail && serverDetail.available ? '已解析' : '不可用'" />
+            <SectionHead title="服务端指标全览"
+              desc="来自目标 /metrics（实例级口径，可能包含其他业务流量）；可趋势化的指标均展示曲线，问号解释指标含义，红色虚线为已启用的健康阈值（在「监测设置 → 健康阈值」配置）">
+              <template #actions>
+                <StBadge :status="serverDetail && serverDetail.available ? 'ok' : 'unknown'" :label="serverDetail && serverDetail.available ? '已解析' : '不可用'" />
+              </template>
+            </SectionHead>
+            <div class="flex between mb8" style="gap:8px;flex-wrap:wrap">
+              <span class="small muted">调用量：{{ selectedCard.loadText }}</span>
+              <span class="small muted">趋势范围：{{ RANGES.find((r) => r.key === range)?.label || range }} · 超过 24 小时为 1 分钟均值</span>
+            </div>
+            <template v-if="serverDetail && serverDetail.available">
+              <div class="server-key-grid mb12">
+                <div class="tm" v-for="m in serverDetail.keyMetrics" :key="m.label">
+                  <div class="tm-label">{{ m.label }}<MetricHelp v-if="m.help" :text="m.help" /></div>
+                  <div class="tm-value" style="font-size:13px">{{ m.value }}</div>
+                  <div v-if="m.thresholdKey && thresholdMap[m.thresholdKey]" class="small" :style="thresholdMap[m.thresholdKey].bad ? 'color:var(--st-bad);font-weight:600' : 'color:var(--muted-2)'">
+                    阈值 {{ thresholdMap[m.thresholdKey].thresholdText }} · {{ thresholdMap[m.thresholdKey].stateLabel }}
+                  </div>
                 </div>
-                <template v-if="serverDetail && serverDetail.available">
-                  <div class="grid g4" style="gap:10px">
-                    <div class="tm" v-for="m in serverDetail.keyMetrics" :key="m.label">
-                      <div class="tm-label">{{ m.label }}</div>
-                      <div class="tm-value" style="font-size:13px">{{ m.value }}</div>
+              </div>
+              <div class="flex between mb8" style="gap:8px;flex-wrap:wrap">
+                <span class="small" style="font-weight:600">指标趋势</span>
+                <span class="small muted">随上方时间范围切换；缺失指标不绘制，不冒充 0</span>
+              </div>
+              <div v-if="detailLoading" class="skeleton" style="height:180px"></div>
+              <EmptyState v-else-if="!serverCharts.length" title="当前时间范围暂无趋势数据" desc="目标可能未开启 /metrics 或该范围内没有采样；可切换时间范围或点击「立即采样」。" />
+              <div v-else class="flex-col" style="gap:14px">
+                <div v-for="g in serverCharts" :key="g.key">
+                  <div class="flex between mb8" style="gap:8px;flex-wrap:wrap;align-items:baseline">
+                    <span class="small" style="font-weight:600">{{ g.title }}</span>
+                    <span class="small muted">{{ g.desc }}</span>
+                  </div>
+                  <div class="server-chart-grid">
+                    <div v-for="ch in g.charts" :key="ch.key" class="server-chart-card">
+                      <div class="flex between" style="gap:8px;align-items:flex-start">
+                        <div class="server-chart-title">{{ ch.title }}<MetricHelp :text="ch.help" /></div>
+                        <span class="small mono muted" style="text-align:right">{{ ch.latestText }}</span>
+                      </div>
+                      <ChartBox :option="ch.option" height="150px" />
+                      <div v-if="ch.threshold" class="small" :style="ch.threshold.bad ? 'color:var(--st-bad);font-weight:600' : 'color:var(--muted-2)'">
+                        健康阈值 {{ ch.threshold.thresholdText }} · {{ ch.threshold.stateLabel }}
+                      </div>
                     </div>
                   </div>
-                  <details class="adv mt12" v-if="serverDetail.histRows.length || serverDetail.groupRows.length || serverDetail.familyRows.length">
-                    <summary>全量指标明细（直方图分位数、分组与指标族）</summary>
-                    <div class="adv-body flex-col" style="gap:12px">
-                      <div v-if="serverDetail.cacheConfigText" class="small muted">cache_config：{{ serverDetail.cacheConfigText }}</div>
-                      <div v-for="(g, i) in serverDetail.groupRows" :key="i" class="small"><b>{{ g.label }}：</b>{{ g.text }}</div>
-                      <div v-if="serverDetail.histRows.length" class="table-wrap">
-                        <table class="table dense">
-                          <thead><tr><th>直方图（采样时刻）</th><th class="num">均值</th><th class="num">P50</th><th class="num">P95</th><th class="num">P99</th><th class="num">样本</th></tr></thead>
-                          <tbody>
-                            <tr v-for="h in serverDetail.histRows" :key="h.name">
-                              <td class="mono small">{{ h.name }}</td>
-                              <td class="num">{{ fmtNum(h.avg, 4) }}</td>
-                              <td class="num">{{ fmtNum(h.p50, 4) }}</td>
-                              <td class="num">{{ fmtNum(h.p95, 4) }}</td>
-                              <td class="num">{{ fmtNum(h.p99, 4) }}</td>
-                              <td class="num">{{ fmtNum(h.count, 0) }}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <div v-if="serverDetail.familyRows.length" class="table-wrap scroll-box-240">
-                        <table class="table dense">
-                          <thead><tr><th>其余指标族</th><th>类型</th><th class="num">样本</th><th class="num">合计</th><th class="num">均值</th><th class="num">最大</th></tr></thead>
-                          <tbody>
-                            <tr v-for="f in serverDetail.familyRows" :key="f.name">
-                              <td class="mono small">{{ f.name }}</td>
-                              <td class="small">{{ f.type || '—' }}</td>
-                              <td class="num">{{ fmtNum(f.samples, 0) }}</td>
-                              <td class="num">{{ fmtNum(f.sum, 2) }}</td>
-                              <td class="num">{{ fmtNum(f.avg, 2) }}</td>
-                              <td class="num">{{ fmtNum(f.max, 2) }}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <div class="small muted">以上为服务端 /metrics 原样解析结果（实例级口径，可能包含其他业务流量）；缺失项显示 —。</div>
-                    </div>
-                  </details>
-                </template>
-                <Callout v-else tone="info" title="暂无服务端快照">
-                  目标未开启 metrics，或当前还没有采样样本。建议：确认目标服务暴露 /metrics 后点击「立即采样」。
-                </Callout>
+                </div>
               </div>
-            </details>
+              <details class="adv mt12" v-if="serverDetail.histRows.length || serverDetail.groupRows.length || serverDetail.familyRows.length">
+                <summary>全量指标明细（直方图分位数、分组与指标族）</summary>
+                <div class="adv-body flex-col" style="gap:12px">
+                  <div v-if="serverDetail.cacheConfigText" class="small muted">cache_config：{{ serverDetail.cacheConfigText }}</div>
+                  <div v-for="(g, i) in serverDetail.groupRows" :key="i" class="small"><b>{{ g.label }}：</b>{{ g.text }}</div>
+                  <div v-if="serverDetail.histRows.length" class="table-wrap">
+                    <table class="table dense">
+                      <thead><tr><th>直方图（采样时刻）</th><th class="num">均值</th><th class="num">P50</th><th class="num">P95</th><th class="num">P99</th><th class="num">样本</th></tr></thead>
+                      <tbody>
+                        <tr v-for="h in serverDetail.histRows" :key="h.name">
+                          <td class="mono small">{{ h.name }}<MetricHelp v-if="h.help" :text="h.help" /></td>
+                          <td class="num">{{ fmtNum(h.avg, 4) }}</td>
+                          <td class="num">{{ fmtNum(h.p50, 4) }}</td>
+                          <td class="num">{{ fmtNum(h.p95, 4) }}</td>
+                          <td class="num">{{ fmtNum(h.p99, 4) }}</td>
+                          <td class="num">{{ fmtNum(h.count, 0) }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div v-if="serverDetail.familyRows.length" class="table-wrap scroll-box-240">
+                    <table class="table dense">
+                      <thead><tr><th>其余指标族</th><th>类型</th><th class="num">样本</th><th class="num">合计</th><th class="num">均值</th><th class="num">最大</th></tr></thead>
+                      <tbody>
+                        <tr v-for="f in serverDetail.familyRows" :key="f.name">
+                          <td class="mono small">{{ f.name }}</td>
+                          <td class="small">{{ f.type || '—' }}</td>
+                          <td class="num">{{ fmtNum(f.samples, 0) }}</td>
+                          <td class="num">{{ fmtNum(f.sum, 2) }}</td>
+                          <td class="num">{{ fmtNum(f.avg, 2) }}</td>
+                          <td class="num">{{ fmtNum(f.max, 2) }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="small muted">以上为服务端 /metrics 原样解析结果（实例级口径，可能包含其他业务流量）；缺失项显示 —。</div>
+                </div>
+              </details>
+            </template>
+            <Callout v-else tone="info" title="暂无服务端快照">
+              目标未开启 metrics，或当前还没有采样样本。建议：确认目标服务暴露 /metrics 后点击「立即采样」。
+            </Callout>
           </div>
         </div>
 
@@ -1087,11 +1311,11 @@ const selectedKpis = computed<any[]>(() => {
                 <thead><tr><th>指标</th><th class="num">当前值</th><th class="num">阈值</th><th class="num">差值</th><th>状态</th></tr></thead>
                 <tbody>
                   <tr v-for="row in thresholdRows" :key="row.key">
-                    <td class="small">{{ row.label }}</td>
+                    <td class="small">{{ row.label }}<MetricHelp v-if="row.help" :text="row.help" /></td>
                     <td class="num mono small">{{ row.valueText }}</td>
                     <td class="num mono small">{{ row.thresholdText }}</td>
                     <td class="num mono small">{{ row.diffText }}</td>
-                    <td><StBadge :status="row.stateLabel === '超限' ? 'error' : (row.stateLabel === '正常' ? 'ok' : 'unknown')" :label="row.stateLabel" /></td>
+                    <td><StBadge :status="row.bad ? 'error' : (row.stateLabel === '正常' ? 'ok' : 'unknown')" :label="row.stateLabel" /></td>
                   </tr>
                 </tbody>
               </table>
@@ -1179,6 +1403,10 @@ const selectedKpis = computed<any[]>(() => {
 .page-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -2px 0 12px; }
 .scroll-box-240 { max-height: 240px; overflow-y: auto; }
 .event-list-scroll { gap: 9px; max-height: 430px; overflow-y: auto; }
+.server-key-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 10px; }
+.server-chart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+.server-chart-card { border: 1px solid var(--border-soft); border-radius: 10px; padding: 8px 10px 6px; background: var(--surface); min-width: 0; }
+.server-chart-title { font-size: 12px; font-weight: 600; display: flex; align-items: center; min-width: 0; }
 /* 低视口下取消嵌套滚动，交给页面整体滚动 */
 @media (max-height: 720px) {
   .scroll-box-240,
