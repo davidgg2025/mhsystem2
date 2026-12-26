@@ -197,10 +197,13 @@ const todoItems = computed(() => {
   const list: any[] = [];
   data.value.pendingIncidents.forEach((item: any) => {
     const source = String(item.source || 'monitor');
+    const critical = item.severity === 'critical';
     list.push({
       key: 'inc-' + item.id,
       tag: source === 'dial' ? '拨测告警' : '监测告警',
-      tone: item.severity === 'critical' ? 'is-bad' : 'is-warn',
+      tone: critical ? 'is-bad' : 'is-warn',
+      rank: critical ? 0 : 1,
+      action: '去处理',
       title: item.title || item.summary || '待处理异常',
       meta: `${item.target_name || '未指定目标'} · ${fmtTime(item.last_seen_at || item.updated_at || item.created_at || '')}`,
       hash: `${source === 'dial' ? '#/dial-alerts' : '#/monitor-alerts'}?id=${encodeURIComponent(item.id)}`,
@@ -209,10 +212,13 @@ const todoItems = computed(() => {
   monitorAttention.value.forEach((item: any) => {
     const labels: Record<string, string> = { healthy: '健康', degraded: '亚健康', abnormal: '异常', offline: '离线', learning: '学习中' };
     const label = labels[item.status] || item.status_label || item.status || '待关注';
+    const bad = ['abnormal', 'offline', 'unhealthy'].includes(String(item.status || ''));
     list.push({
       key: 'mon-' + item.target_id,
       tag: '监测待关注',
-      tone: ['abnormal', 'offline', 'unhealthy'].includes(String(item.status || '')) ? 'is-bad' : 'is-warn',
+      tone: bad ? 'is-bad' : 'is-warn',
+      rank: bad ? 2 : 3,
+      action: '查看详情',
       title: `${item.target_name || '目标'} · ${label}`,
       meta: item.score != null ? `健康分 ${Number(item.score).toFixed(1)} · 点击查看采样` : '点击查看监测详情',
       hash: `#/monitor?target=${encodeURIComponent(item.target_id)}`,
@@ -223,6 +229,8 @@ const todoItems = computed(() => {
       key: 'dial-' + item.id,
       tag: '失败拨测',
       tone: 'is-warn',
+      rank: 4,
+      action: '查看记录',
       title: `${item.target_name || '目标'} · ${item.error_category || '拨测失败'}`,
       meta: `${item.error_message || '状态失败'} · ${fmtTime(item.created_at || '')}`,
       hash: `#/history?open=${encodeURIComponent(item.id)}`,
@@ -233,12 +241,14 @@ const todoItems = computed(() => {
       key: 'stress-' + item.id,
       tag: '压测异常',
       tone: 'is-warn',
+      rank: 5,
+      action: '查看任务',
       title: item.name || item.id || '压测任务',
       meta: `${STRESS_LABELS[item.status] || item.status || '异常'} · ${fmtTime(item.created_at || '')}`,
       hash: `#/reports?open=${encodeURIComponent(item.id)}`,
     });
   });
-  return list.slice(0, 8);
+  return list.sort((a, b) => a.rank - b.rank).slice(0, 6);
 });
 
 const dialSub = computed(() => {
@@ -318,12 +328,13 @@ function go(hash?: string) {
       <div v-if="loading" class="skeleton" style="height:110px"></div>
       <div v-else-if="!todoItems.length" class="home-todo-empty">暂无待办事项，运营状态良好。</div>
       <div v-else class="home-todo-list">
-        <button v-for="t in todoItems" :key="t.key" class="home-todo-item" @click="go(t.hash)">
+        <button v-for="t in todoItems" :key="t.key" class="home-todo-item" :class="t.tone" @click="go(t.hash)">
           <span class="home-todo-tag" :class="t.tone">{{ t.tag }}</span>
           <span class="home-todo-main">
             <span class="home-todo-title">{{ t.title }}</span>
             <span class="home-todo-meta">{{ t.meta }}</span>
           </span>
+          <span class="home-todo-action">{{ t.action }}</span>
           <span class="home-todo-arrow" aria-hidden="true">→</span>
         </button>
       </div>

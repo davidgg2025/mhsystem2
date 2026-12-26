@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue';
-import { NButton, NCheckbox, NInput, NSelect } from 'naive-ui';
+import { NButton, NCheckbox, NDropdown, NInput, NSelect } from 'naive-ui';
+import type { DropdownOption } from 'naive-ui';
 import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
@@ -421,6 +422,26 @@ async function compareWithPeer(row: any) {
 }
 
 // ---------------- 报告下载 / 复跑 / 删除 ----------------
+function moreOptions(row: any): DropdownOption[] {
+  return [
+    { label: '导出 HTML', key: 'html' },
+    { label: '导出 CSV', key: 'csv' },
+    { label: '复跑', key: 'rerun' },
+    { type: 'divider', key: 'divider' },
+    { label: '删除', key: 'delete', props: { style: 'color: var(--st-bad)' } },
+  ];
+}
+
+function onMoreAction(row: any, key: string) {
+  if (key === 'html' || key === 'csv') download(row.id, key);
+  else if (key === 'rerun') askRerun(row.raw);
+  else if (key === 'delete') askDelete(row.raw);
+}
+
+function onMoreSelect(row: any, key: string | number) {
+  onMoreAction(row, String(key));
+}
+
 async function download(id: string, format: string) {
   const tokenKey = `${id}:${format}`;
   if (downloading.value) return;
@@ -618,7 +639,7 @@ const detailKpis = computed(() => {
       </EmptyState>
       <template v-else>
         <div class="table-wrap">
-          <table class="table dense">
+          <table class="table dense reports-table">
             <thead>
               <tr>
                 <th style="width:34px"></th><th>名称 / 模型与目标</th><th>类型</th><th>状态</th><th class="num">并发</th>
@@ -645,17 +666,16 @@ const detailKpis = computed(() => {
                   <span v-if="!row.sample_sufficient" class="badge badge-warning" style="margin-left:4px">不足</span>
                 </td>
                 <td class="nowrap">
-                  <div class="mono small">{{ fmtTime(row.created_at) }}</div>
+                  <div class="mono small" style="white-space:nowrap">{{ fmtTime(row.created_at) }}</div>
                   <span class="badge" :class="slotBadgeClass(row.time_slot)" style="margin-top:2px">{{ row.time_slot || '—' }}</span>
                 </td>
                 <td class="actions-col" @click.stop>
-                  <div class="flex" style="gap:4px;justify-content:flex-end">
+                  <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap">
                     <n-button size="small" quaternary @click="openDetail(row.id)">详情</n-button>
                     <n-button size="small" quaternary :disabled="!!peerBusy || !row.selectable" :loading="peerBusy === row.id" @click="compareWithPeer(row)">同配置对比</n-button>
-                    <n-button size="small" quaternary @click="download(row.id, 'html')" :disabled="!!downloading" :loading="isDownloading(row.id, 'html')">HTML</n-button>
-                    <n-button size="small" quaternary @click="download(row.id, 'csv')" :disabled="!!downloading" :loading="isDownloading(row.id, 'csv')">CSV</n-button>
-                    <n-button size="small" quaternary @click="askRerun(row.raw)">复跑</n-button>
-                    <n-button size="small" quaternary type="error" @click="askDelete(row.raw)">删除</n-button>
+                    <n-dropdown trigger="click" placement="bottom-end" :options="moreOptions(row)" @select="(key: string | number) => onMoreSelect(row, key)">
+                      <n-button size="small" quaternary>更多</n-button>
+                    </n-dropdown>
                   </div>
                 </td>
               </tr>
@@ -808,3 +828,10 @@ const detailKpis = computed(() => {
       @cancel="rerunState.open = false" @confirm="confirmRerun" />
   </div>
 </template>
+
+<style scoped>
+.reports-table :deep(.actions-col) { min-width: 196px; }
+.reports-table :deep(.actions-col .flex) { flex-wrap: nowrap !important; }
+.reports-table :deep(.actions-col .n-button) { padding: 0 8px; }
+.reports-table :deep(td.nowrap .mono) { white-space: nowrap; }
+</style>

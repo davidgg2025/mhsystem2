@@ -821,14 +821,16 @@ const selectedKpis = computed<any[]>(() => {
   <div class="fade-in">
     <PageHead title="监测总览" desc="常态健康分、采样历史与事件时间线（仅监测数据）；轮询 /health 与 /metrics，结合推理探活、KV Cache、排队与吞吐评分。">
       <template #actions>
-        <StBadge :status="status && status.running ? 'running' : 'offline'" :label="status && status.running ? '监测运行中' : '监测已停止'" />
-        <StBadge :status="status && status.in_active_window ? 'ok' : 'unknown'" :label="status && status.in_active_window ? '活跃时段内' : '活跃时段外'" />
         <n-button size="small" quaternary @click="go('#/monitor-alerts')">监测告警</n-button>
         <n-button size="small" quaternary @click="go('#/monitor-settings')">监测设置</n-button>
-        <n-button size="small" type="primary" @click="askStart" :disabled="!configured || (status && status.running)">开始监测</n-button>
-        <n-button size="small" type="error" @click="askStop" :disabled="!(status && status.running)">停止监测</n-button>
+        <n-button v-if="!(status && status.running)" size="small" type="primary" @click="askStart" :disabled="!configured">开始监测</n-button>
+        <n-button v-else size="small" type="error" @click="askStop">停止监测</n-button>
       </template>
     </PageHead>
+    <div class="page-meta-row">
+      <StBadge :status="status && status.running ? 'running' : 'offline'" :label="status && status.running ? '监测运行中' : '监测已停止'" />
+      <StBadge :status="status && status.in_active_window ? 'ok' : 'unknown'" :label="status && status.in_active_window ? '活跃时段内' : '活跃时段外'" />
+    </div>
 
     <div v-if="error" class="card card-pad mb16">
       <Callout tone="bad" title="监测数据加载失败">
@@ -909,7 +911,7 @@ const selectedKpis = computed<any[]>(() => {
             <div :style="ringStyle(c)">
               <div :style="RING_INNER">
                 <div style="font-size:22px;font-weight:600;line-height:1.1">{{ c.hasScore ? fmtNum(c.score, 0) : '—' }}</div>
-                <div class="muted" style="font-size:11px">健康分</div>
+                <div class="muted" style="font-size:12px">健康分</div>
               </div>
             </div>
             <div style="min-width:0;flex:1">
@@ -942,7 +944,7 @@ const selectedKpis = computed<any[]>(() => {
                   <span class="muted">{{ d.label }}（权重 {{ d.weight }}）</span>
                   <span class="mono" :class="d.missing ? 'muted' : ''">{{ d.missing ? '— 未提供' : (fmtNum(d.score, 1) + ' / ' + d.weight) }}</span>
                 </div>
-                <div class="muted" style="font-size:11px;margin-top:2px;line-height:1.5">{{ d.detail || (d.missing ? '未提供' : '') }}</div>
+                <div class="muted" style="font-size:12px;margin-top:2px;line-height:1.5">{{ d.detail || (d.missing ? '未提供' : '') }}</div>
               </div>
             </div>
           </details>
@@ -1167,6 +1169,7 @@ const selectedKpis = computed<any[]>(() => {
 </template>
 
 <style scoped>
+.page-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -2px 0 12px; }
 .scroll-box-240 { max-height: 240px; overflow-y: auto; }
 .event-list-scroll { gap: 9px; max-height: 430px; overflow-y: auto; }
 /* 低视口下取消嵌套滚动，交给页面整体滚动 */

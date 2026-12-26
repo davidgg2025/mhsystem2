@@ -68,7 +68,7 @@ const MetricCell = defineComponent({
       }
       return h('span', { class: 'nowrap', title: missing ? p.why : '' }, [
         text,
-        missing ? h('span', { class: 'muted', style: 'font-size:11px' }, ' 未提供') : null,
+        missing ? h('span', { class: 'muted', style: 'font-size:12px' }, ' 未提供') : null,
       ]);
     };
   },

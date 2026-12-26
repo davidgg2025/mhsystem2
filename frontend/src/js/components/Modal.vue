@@ -40,6 +40,9 @@ function onShowUpdate(value: boolean) {
     <n-card
       :size="cardSize"
       closable
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title || '对话框'"
       :content-style="contentStyle"
       @close="close"
     >

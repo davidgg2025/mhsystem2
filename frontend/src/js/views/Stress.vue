@@ -58,7 +58,6 @@ const targets = ref<any[]>([]);
 const settings = ref<any>({});
 const images = ref<any[]>([]);
 const templates = ref<any[]>([]);
-const timeInfo = ref<any>(null);
 
 const mode = ref('single'); // single | group
 const phase = ref('idle'); // idle | running | finished
@@ -196,18 +195,16 @@ async function loadAll() {
   loading.value = true;
   loadError.value = '';
   try {
-    const [tRes, sRes, iRes, tplRes, timeRes]: any[] = await Promise.all([
+    const [tRes, sRes, iRes, tplRes]: any[] = await Promise.all([
       api.get('/api/targets'),
       api.get('/api/settings'),
       api.get('/api/images'),
       api.get('/api/templates'),
-      api.get('/api/system/time'),
     ]);
     targets.value = tRes.items || [];
     settings.value = sRes || {};
     images.value = iRes.items || [];
     templates.value = tplRes.items || [];
-    timeInfo.value = timeRes;
     form.block_size = Number(settings.value.default_block_size || 16);
     form.max_tokens = Number(settings.value.default_dial_max_tokens || 64);
     form.concurrency = Math.min(8, maxConcurrency.value);
@@ -1557,9 +1554,8 @@ const conclusionText = computed(() => {
       <template #actions>
         <n-button size="small" quaternary @click="go('#/stress-compare')">对比分析</n-button>
         <n-button size="small" quaternary @click="go('#/stress-settings')">压测设置</n-button>
-        <StBadge :status="timeInfo ? 'ok' : 'unknown'" :label="timeInfo ? ('时段：' + timeInfo.time_slot) : '时段：未提供'" />
-        <StBadge :status="phase === 'running' ? 'running' : 'idle'" :label="phase === 'running' ? '任务运行中' : '空闲'" />
-        <StBadge :status="wsReady ? 'ok' : 'warn'" :label="wsReady ? '实时通道已连接' : '轮询降级（2 秒）'" />
+        <StBadge v-if="phase === 'running'" status="running" label="任务运行中" />
+        <span v-if="!wsReady" title="实时通道暂不可用，页面每 2 秒自动刷新进度"><StBadge status="unknown" label="自动刷新（2 秒）" /></span>
         <n-button v-if="phase === 'running'" type="error" size="small" @click="askCancel">紧急停止</n-button>
       </template>
     </PageHead>
@@ -1912,7 +1908,7 @@ const conclusionText = computed(() => {
               :desc="activeMeta.name + (activeMeta.target ? ' · ' + activeMeta.target : '') + (activeMeta.currentLabel ? ' · 当前子任务：' + activeMeta.currentLabel : '')">
               <template #actions>
                 <StBadge status="running" label="实时" />
-                <StBadge :status="wsReady ? 'ok' : 'warn'" :label="wsReady ? 'WebSocket 已连接' : '轮询降级（2 秒）'" />
+                <span v-if="!wsReady" title="实时通道暂不可用，页面每 2 秒自动刷新进度"><StBadge status="unknown" label="自动刷新（2 秒）" /></span>
                 <n-button type="error" size="small" @click="askCancel">紧急停止</n-button>
               </template>
             </SectionHead>
@@ -2244,7 +2240,7 @@ const conclusionText = computed(() => {
           <div class="ph-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17 L9 10 L13 13 L20 5"/><path d="M4 20h16"/></svg>
           </div>
-          <h3>准备开始一轮压测</h3>
+          <h2>准备开始一轮压测</h2>
           <p>压测会持续向目标施压并采样，运行结束后自动生成诊断、SLO 判定与 HTML/CSV 报告。建议先用低并发短时长确认连通性，再做容量矩阵。</p>
           <div class="section-steps mt20">
             <div class="step">

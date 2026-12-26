@@ -7,25 +7,10 @@ import { MetricHelp, Modal, ConfirmDialog, EmptyState, LoadingBlock } from '../c
 import { DialResultPanel } from '../components-result.js';
 import { Kpi, PageHead, SectionHead, FilterBar, StBadge, Callout } from '../ui.js';
 import {
-  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtLocalTime, hitSourceLabel, metricHelp, strategySummary,
+  errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtLocalTime, hitSourceLabel, metricHelp, strategySummary, slotBadgeClass,
 } from '../utils';
 
 const props = defineProps<{ query?: Record<string, string>; embedded?: boolean }>();
-
-const PRESETS = [
-  {
-    key: 'conservative', label: '保守', desc: '低并发短输入，用于连通性与基线确认',
-    params: { stream: true, cache_scenario: 'cold', hit_rate: 50, input_tokens: 256, block_size: 16, warmup_count: 0, max_tokens: 32, temperature: 0, concurrency: 1, ignore_eos: true },
-  },
-  {
-    key: 'recommended', label: '推荐', desc: '默认基线：512 输入、热缓存、并发 4',
-    params: { stream: true, cache_scenario: 'hot', hit_rate: 50, input_tokens: 512, block_size: 16, warmup_count: 1, max_tokens: 64, temperature: 0, concurrency: 4, ignore_eos: true },
-  },
-  {
-    key: 'aggressive', label: '激进', desc: '长输入高并发，用于观察延迟与吞吐边界',
-    params: { stream: true, cache_scenario: 'hot', hit_rate: 80, input_tokens: 2048, block_size: 16, warmup_count: 3, max_tokens: 128, temperature: 0, concurrency: 16, ignore_eos: true },
-  },
-];
 
 function hasNum(v: any): boolean {
   return v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v));
@@ -50,7 +35,6 @@ const imageInput = ref<HTMLInputElement | null>(null);
 const strategyError = ref('');
 const strategyLoadError = ref('');
 const strategyKeyword = ref('');
-const activePreset = ref('');
 let pollTimer: any = null;
 let formInitialized = false;
 
@@ -101,19 +85,12 @@ const filteredStrategies = computed(() => {
   return strategies.value.filter((s: any) => `${s.name || ''} ${s.description || ''} ${strategySummary(s)}`.toLowerCase().includes(kw));
 });
 
-const activePresetDesc = computed(() => (PRESETS.find((p) => p.key === activePreset.value) || { desc: '保守：低并发短输入；推荐：默认基线；激进：长输入高并发' }).desc);
-
-// 套用预设/策略后记录参数快照，用于提示用户是否已手动改过参数
+// 套用策略后记录参数快照，用于提示用户是否已手动改过参数
 const appliedSnapshot = ref('');
 function currentParamsSnapshot(): string { return JSON.stringify(buildParams()); }
 const strategyModified = computed(() => !!(appliedStrategyId.value && appliedSnapshot.value && currentParamsSnapshot() !== appliedSnapshot.value));
-const presetModified = computed(() => !!(activePreset.value && appliedSnapshot.value && currentParamsSnapshot() !== appliedSnapshot.value));
 const configSourceLabel = computed(() => {
   if (appliedStrategy.value) return `策略「${appliedStrategy.value.name}」${strategyModified.value ? '（已修改）' : ''}`;
-  if (activePreset.value) {
-    const preset = PRESETS.find((p) => p.key === activePreset.value);
-    return `预设「${preset ? preset.label : activePreset.value}」${presetModified.value ? '（已修改）' : ''}`;
-  }
   return '手动配置';
 });
 
@@ -185,23 +162,6 @@ function setScenario(value: string) {
   form.cache_scenario = value;
   if (value === 'cold') form.warmup_count = 0;
   if (value === 'hot' && !form.warmup_count) form.warmup_count = 1;
-}
-
-function applyPreset(preset: any) {
-  if (!preset) return;
-  const maxC = Number(settings.value.max_dial_concurrency || 50);
-  const next: any = { ...preset.params };
-  next.concurrency = Math.min(next.concurrency, maxC);
-  if (inputMaxAllowed.value !== null) next.input_tokens = Math.max(1, Math.min(next.input_tokens, inputMaxAllowed.value));
-  Object.assign(form, next);
-  appliedStrategyId.value = '';
-  activePreset.value = preset.key;
-  appliedSnapshot.value = currentParamsSnapshot();
-  formError.value = '';
-  toast(`已套用「${preset.label}」预设：${preset.desc}`, 'success', 2800);
-}
-function onPresetChange(key: string) {
-  applyPreset(PRESETS.find((p) => p.key === key));
 }
 
 function buildParams(): any {
@@ -374,7 +334,6 @@ function applyStrategy(s: any, silent = false) {
   const img = (p.image_ids || [])[0] || '';
   form.image_id = images.value.some((i: any) => i.id === img) ? img : '';
   appliedStrategyId.value = s.id;
-  activePreset.value = '';
   appliedSnapshot.value = currentParamsSnapshot();
   formError.value = '';
   if (!silent) toast(`已套用拨测策略「${s.name}」`, 'success', 3000);
@@ -594,15 +553,10 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
 <template>
   <div class="fade-in">
-    <div v-if="embedded" class="embedded-toolbar" style="justify-content: space-between">
-      <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
-      <n-button type="primary" @click="startDial" :disabled="running || !form.target_id" :loading="running">{{ running ? '拨测执行中…' : '开始拨测' }}</n-button>
-    </div>
-    <PageHead v-else title="拨测策略" desc="单轮拨测并沉淀为可复用策略；策略只保存拨测参数，不绑定具体模型。">
+    <PageHead v-if="!embedded" title="拨测策略" desc="单轮拨测并沉淀为可复用策略；策略只保存拨测参数，不绑定具体模型。">
       <template #actions>
-        <span class="badge" :class="timeInfo ? 'badge-teal' : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
+        <span class="badge" :class="timeInfo ? slotBadgeClass(timeInfo.time_slot) : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
         <n-button @click="goPlans">前往拨测计划 →</n-button>
-        <n-button type="primary" @click="startDial" :disabled="running || !form.target_id" :loading="running">{{ running ? '拨测执行中…' : '开始拨测' }}</n-button>
       </template>
     </PageHead>
 
@@ -659,7 +613,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
                 <td data-label="参数摘要" class="small">{{ strategySummary(s) }}</td>
                 <td data-label="更新时间" class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
                 <td data-label="操作" class="actions-col">
-                  <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:wrap">
+                  <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap">
                     <n-button size="small" quaternary :aria-label="'套用策略 ' + s.name" :disabled="s.id === appliedStrategyId && !strategyModified" @click="applyStrategy(s)">{{ s.id === appliedStrategyId ? (strategyModified ? '重新套用' : '已套用') : '套用' }}</n-button>
                     <n-button size="small" quaternary :aria-label="'编辑策略 ' + s.name" @click="openEditStrategy(s)">编辑</n-button>
                     <n-button size="small" quaternary :aria-label="'删除策略 ' + s.name" @click="askDeleteStrategy(s)">删除</n-button>
@@ -672,7 +626,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
       </div>
 
       <div class="card card-pad dial-config-card">
-        <SectionHead title="拨测配置" desc="先选目标与模式，再套用预设/策略并微调，最后开始拨测或保存为策略" />
+        <SectionHead title="拨测配置" desc="先选目标与模式，再从策略库套用或直接调参，最后开始拨测或保存为策略" />
 
         <div class="dial-config-grid">
           <div class="flex-col dial-config-col" style="gap:14px">
@@ -695,15 +649,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
               </n-radio-group>
             </div>
 
-            <SectionHead title="预设与策略" desc="一键套用参数模板或已有策略，再按需微调；策略不绑定具体模型" />
-            <div class="form-row">
-              <label>参数预设</label>
-              <n-radio-group :value="activePreset" @update:value="onPresetChange" style="width:100%">
-                <n-radio-button v-for="p in PRESETS" :key="p.key" :value="p.key">{{ p.label }}</n-radio-button>
-              </n-radio-group>
-              <span class="form-hint">{{ activePresetDesc }}<template v-if="presetModified"> · 当前参数已修改</template></span>
-            </div>
-
+            <SectionHead title="策略与参数" desc="从拨测策略库套用已有策略，再按需微调；策略不绑定具体模型" />
             <div class="form-row">
               <label>拨测策略</label>
               <n-select style="width:100%" :value="appliedStrategyId" :options="strategyOptions" aria-label="选择拨测策略" @update:value="onSelectStrategy" />
@@ -806,6 +752,10 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
             <Callout v-if="formError" tone="bad" title="无法开始拨测">{{ formError }}</Callout>
 
+            <div class="dial-run-meta">
+              <span class="badge" :class="timeInfo ? slotBadgeClass(timeInfo.time_slot) : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
+              <span class="small muted">{{ timeInfo && timeInfo.time_slot !== '工作时段' ? '当前不在工作时段，点击开始仍会发起真实拨测' : '开始后将按当前配置发起真实拨测' }}</span>
+            </div>
             <n-button type="primary" size="large" style="width:100%" @click="startDial" :disabled="running || !form.target_id" :loading="running">{{ running ? '拨测执行中…' : '开始拨测' }}</n-button>
             <div class="flex" style="gap:8px;flex-wrap:wrap">
               <n-button size="small" style="flex:1" @click="openSaveStrategy">保存当前配置为策略</n-button>
@@ -877,7 +827,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
           <div class="ph-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2.5-6 4 12 2.5-6H20"/></svg>
           </div>
-          <h3>准备开始第一轮拨测</h3>
+          <h2>准备开始第一轮拨测</h2>
           <p>按上方顺序操作：先在策略库选用或新增策略，再确认目标与请求模式并微调参数，最后开始拨测；结果满意后可在结果卡片保存为拨测策略。</p>
           <div class="section-steps mt20">
             <div class="step">
@@ -887,8 +837,8 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             </div>
             <div class="step">
               <div class="step-num">2</div>
-              <div class="step-title">套用预设或策略</div>
-              <div class="step-desc">从顶部策略库套用已有策略，或选择预设一键填入参数，再按需微调</div>
+              <div class="step-title">套用策略或手动调参</div>
+              <div class="step-desc">从顶部策略库套用已有策略，或直接调整右侧参数，再按需微调</div>
             </div>
             <div class="step">
               <div class="step-num">3</div>
@@ -1011,5 +961,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 }
 @media (max-width: 860px) {
   .dial-config-grid { grid-template-columns: 1fr; }
+}
+.dial-run-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0; }
+@media (min-width: 1361px) {
+  .strategies-table td.actions-col { white-space: nowrap; }
+  .strategies-table td.actions-col .flex { flex-wrap: nowrap !important; }
+  .strategies-table td.actions-col .n-button { padding: 0 8px; }
 }
 </style>

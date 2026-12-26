@@ -118,6 +118,15 @@ const nextSwitchText = computed(() => {
   if (!timeInfo.value) return '';
   return `${timeInfo.value.next_switch_label || '时段切换'} ${fmtDuration(timeInfo.value.next_switch_in_sec)}后`;
 });
+// 顶栏只显示短倒计时，完整文案放在 title，避免挤压搜索框与工具按钮
+const nextSwitchShort = computed(() => {
+  if (!timeInfo.value) return '';
+  const sec = Number(timeInfo.value.next_switch_in_sec || 0);
+  if (sec >= 86400) return `${Math.floor(sec / 86400)} 天后`;
+  if (sec >= 3600) return `${Math.floor(sec / 3600)} 小时后`;
+  if (sec >= 60) return `${Math.max(1, Math.round(sec / 60))} 分钟后`;
+  return '即将切换';
+});
 const navSections = computed(() => navGroupDefs.map((g) => ({
   title: g.title,
   // 低频入口（模块设置、压测对比）不占侧栏，仍可从模块页内入口与命令面板直达
@@ -531,10 +540,10 @@ function skipToContent() {
             <span v-if="runningCount && monitorCount"> · </span>
             <span v-if="monitorCount">监测 {{ monitorCount }}</span>
           </div>
-          <div :class="slotChipClass" v-if="timeInfo" :title="'下一次时段切换：' + nextSwitchText">
+          <div :class="slotChipClass" v-if="timeInfo" :title="'下次切换：' + nextSwitchText" :aria-label="timeInfo.time_slot + '，' + nextSwitchText">
             <span class="pulse-dot" v-if="timeInfo.time_slot === '工作时段'"></span>
             <span>{{ timeInfo.time_slot }}</span>
-            <span class="small">{{ nextSwitchText }}</span>
+            <span class="small">{{ nextSwitchShort }}</span>
           </div>
           <span class="topbar-divider"></span>
           <NotificationCenter :go="go" />

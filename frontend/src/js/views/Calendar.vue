@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
                 <span v-if="dayTypeShort(cell)" class="badge cal-day-type"
                   :class="cell.day_type === 'holiday' ? 'badge-warning' : (cell.day_type === 'special_workday' ? 'badge-purple' : 'badge-muted')">{{ dayTypeShort(cell) }}</span>
               </div>
-              <div class="cal-day-slot muted" style="font-size:10.5px;line-height:1.35">{{ cell.time_slot }}</div>
+              <div class="cal-day-slot muted" style="font-size:12px;line-height:1.35">{{ cell.time_slot }}</div>
             </div>
           </template>
         </div>
