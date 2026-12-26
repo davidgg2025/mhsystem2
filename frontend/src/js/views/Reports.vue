@@ -18,7 +18,7 @@ const isOverview = computed(() => section.value === 'overview');
 const routeBase = computed(() => (isOverview.value ? '#/reports' : '#/stress-records'));
 const pageTitle = computed(() => (isOverview.value ? '压测总览' : '压测记录'));
 const pageDesc = computed(() => (isOverview.value
-  ? '压测任务概览（仅压测数据）：任务统计、最近任务与快速入口；策略参数在「压测策略」编辑，发起压测请到「执行压测」。'
+  ? '压测任务概览（仅压测数据）：任务统计与最近任务摘要；策略参数在「压测策略」编辑，发起压测请到「执行压测」。'
   : '历史压测任务查询、报告导出、详情抽屉与横向对比（仅压测数据）；策略参数统一在「压测策略」弹窗维护。'));
 const overviewItems = ref<any[]>([]);
 const overviewTotal = ref(0);

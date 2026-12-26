@@ -597,7 +597,7 @@ function skipToContent() {
           </button>
         </div>
       </header>
-      <main id="main-content" class="content" tabindex="-1">
+      <main id="main-content" class="content" :class="{ 'has-module-tabs': !!currentModule }" tabindex="-1">
         <div v-if="currentModule" class="module-tabs-bar">
           <div class="segmented page-tabs module-tabs" role="tablist" :aria-label="currentModule.label + '子模块页签'">
             <button v-for="t in currentModule.tabs" :key="t.key" type="button" role="tab"

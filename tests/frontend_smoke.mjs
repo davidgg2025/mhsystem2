@@ -1914,6 +1914,15 @@ async function browserChecks() {
       return { ok, headBtns };
     })()`);
     record('监测总览页移除与子页签重复的菜单与配置按钮', monitorClean.ok, JSON.stringify(monitorClean));
+    const noDupTitle = await evaluate(`(() => {
+      const h1 = document.querySelector('.page-head .page-title');
+      const r = h1 ? h1.getBoundingClientRect() : null;
+      const activeTab = (document.querySelector('.module-tabs button.active')?.textContent || '').trim();
+      const hidden = !!h1 && !!r && r.width <= 1 && r.height <= 1 && activeTab === (h1.textContent || '').trim();
+      const descVisible = !!document.querySelector('.page-head .page-desc')?.offsetParent;
+      return { ok: hidden && descVisible, hidden, descVisible, activeTab };
+    })()`);
+    record('模块页签下不再重复显示同名标题（说明与操作保留）', noDupTitle.ok, JSON.stringify(noDupTitle));
     await evaluate(`(() => { const t = [...document.querySelectorAll('.module-tabs button')].find((b) => (b.innerText || '').trim() === '数据分析'); if (t) t.click(); })()`);
     const tabClicked = await waitFor(`window.location.hash === '#/monitor-analysis' && document.title.startsWith('数据分析')`, 8000);
     record('点击横向子页签切换到数据分析', tabClicked, `hash=${await evaluate('window.location.hash')}`);
