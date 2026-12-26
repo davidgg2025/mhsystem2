@@ -639,13 +639,16 @@ onUnmounted(() => {
             <span v-else-if="demoSeeded" class="small muted">演示数据已生成（独立目录）</span>
           </div>
           <div class="flex flex-wrap" style="gap:8px;align-items:center">
-            <n-button size="small" :type="modeCurrent === 'prod' ? 'primary' : 'default'"
-              :disabled="modeCurrent === 'prod' || !!switchingMode || !modeLoaded"
-              :loading="switchingMode === 'prod'" @click="askSwitchMode('prod')" aria-label="切换到生产模式">生产模式</n-button>
-            <n-button size="small" :type="modeCurrent === 'demo' ? 'primary' : 'default'"
-              :disabled="modeCurrent === 'demo' || !!switchingMode || !modeLoaded"
-              :loading="switchingMode === 'demo'" @click="askSwitchMode('demo')" aria-label="切换到演示模式">演示模式</n-button>
-            <n-button v-if="modeCurrent === 'demo'" size="small" type="error"
+            <div class="segmented" role="group" aria-label="运行模式">
+              <button type="button" :class="{ active: modeCurrent === 'prod' }"
+                :disabled="!modeLoaded || !!switchingMode" :aria-pressed="modeCurrent === 'prod'"
+                @click="askSwitchMode('prod')">生产模式</button>
+              <button type="button" :class="{ active: modeCurrent === 'demo' }"
+                :disabled="!modeLoaded || !!switchingMode" :aria-pressed="modeCurrent === 'demo'"
+                @click="askSwitchMode('demo')">演示模式</button>
+            </div>
+            <span v-if="switchingMode" class="small muted" role="status">切换中…</span>
+            <n-button v-if="modeCurrent === 'demo'" size="small" quaternary type="error"
               :disabled="resettingDemo || !!switchingMode" :loading="resettingDemo"
               @click="askResetDemo" aria-label="重置演示数据">重置演示数据</n-button>
           </div>
@@ -697,7 +700,7 @@ onUnmounted(() => {
           <div class="form-row"><label for="settings-max-images-request">单请求图片数上限</label><n-input-number v-model:value="form.max_images_per_request" :min="1" :max="4" :input-props="{ id: 'settings-max-images-request', 'aria-label': '单请求图片数上限' }" /></div>
         </div>
         <Callout class="mt12" tone="info" title="模块专属设置已独立">
-          <div>拨测默认值、SLO 阈值与保留在 <a href="#/dial-settings">拨测设置</a>；压测上限、任务模板与对比阈值在 <a href="#/stress-settings">压测设置</a>；监测采样、健康阈值与保留在 <a href="#/monitor-settings">监测设置</a>。</div>
+          <div>拨测默认值、SLO 阈值与保留在 <a href="#/dial-settings">拨测设置</a>；压测上限与对比阈值在 <a href="#/stress-settings">压测设置</a>（压测策略在压测任务页策略库）；监测采样、健康阈值与保留在 <a href="#/monitor-settings">监测设置</a>。</div>
         </Callout>
       </div>
 

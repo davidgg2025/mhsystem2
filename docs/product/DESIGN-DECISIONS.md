@@ -45,9 +45,10 @@
 - **路线选择（2026-12-25 已切换为路线 2）**：**Vite + TypeScript + Vue SFC**，并按模块整体切换 **Naive UI**，图表用 **ECharts 按需**引入（见 `frontend/src/echarts.ts`）。
   理由：零构建自研组件维护成本高；Naive UI 提供完整组件与暗色主题，依赖锁定在 `frontend/package-lock.json`，仍可离线构建。运行期只加载 `frontend/dist` 静态产物，**零外链、不依赖 Node**；原「路线 A：自研设计系统、不引入组件库」已被路线 2 取代。
   源码入口：`frontend/src`（壳/路由/状态 `frontend/src/js/app.js`、`store.ts`、`api.ts`、`utils.ts`，视图 `frontend/src/js/views/*.vue`，共享组件 `ui.js`、`shell.js`、`components.js`、`NaiveBridge.vue`）；构建产物 `frontend/dist/` 提交入库。
-- **唯一令牌来源**：`frontend/src/styles.css` 顶部 `:root`（颜色、字阶、圆角、阴影、间距、图表色 `--chart-1..5`；由 Vite 打包进 `frontend/dist`）。
+- **唯一令牌来源**：`frontend/src/styles.css` 顶部 `:root`（颜色、字阶、圆角、阴影、间距、图表色 `--chart-1..5`、图表填充/提示 `--chart-1-soft`/`--chart-1-faint`/`--chart-tooltip-*`、侧栏 `--sidebar-1..3`/`--brand-logo-bg`；由 Vite 打包进 `frontend/dist`）。
   页面优先使用 Naive UI 组件与既有令牌/class，**禁止行内色值与自造 token**。
-- **Naive UI 与令牌对齐（2026-12-26）**：`frontend/src/App.vue` 的 `themeOverrides` 按浅/深色分别对齐 `:root` 的主色（`#5e6ad2` / 深色文本主色 `#8b93f8`）、语义色、文字层级、表面/边框、占位符与 Empty 空状态颜色；不再使用与 CSS token 不一致的独立蓝色。图表统一通过 `components/chart.ts` 的 `chartTheme()` 读取 `--chart-1..5`、`--muted`、`--border`、`--border-soft` 并在主题切换时重绘。
+- **Naive UI 与令牌对齐（2026-12-26）**：`frontend/src/App.vue` 的 `themeOverrides` 按浅/深色分别对齐 `:root` 的主色（`#5e6ad2` / 深色文本主色 `#8b93f8`）、语义色、文字层级、表面/边框、占位符与 Empty 空状态颜色；不再使用与 CSS token 不一致的独立蓝色。图表统一通过 `components/chart.ts` 的 `chartTheme()` 读取 `--chart-*`、`--muted`、`--border`、`--border-soft` 并在主题切换时重绘；`prefers-reduced-motion` 下关闭图表动画。
+- **侧栏与图表主题（0.7.0）**：浅/深色侧栏统一使用 `--sidebar-*` 令牌与纯色表面，品牌标使用 `--brand-logo-bg`，不再保留渐变/发光覆盖；历史遗留的装饰性渐变声明已清理。
 - **可访问性基线**：浅色与深色下正文/占位符/空状态/标签/表单辅助文字按 WCAG AA（4.5:1，大字号 3:1）校验；后台任务条固定深色底，其内 Naive 标签单独使用深色语义色。
 - **布局修正**：页面标题动作区在窄屏换行时保持右对齐（≤720px 恢复左对齐）；3 张 KPI 用 `kpi-grid-3` 等宽铺满，三栏配置摘要用 `grid g3` 并保持偶数条目，工作台待办卡片用自适应换行避免落单与截断；弹窗底部操作统一右对齐。
 - **外观主题**：默认浅色，支持「跟随系统 / 浅色 / 深色」三档（`mh.theme` 本地持久化，`frontend/index.html` 首屏前内联脚本避免闪白，顶栏按钮循环切换）；深色令牌见 `frontend/src/styles.css` 的 `:root[data-theme="dark"]`。

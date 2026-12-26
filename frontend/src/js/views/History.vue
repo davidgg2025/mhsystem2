@@ -6,7 +6,7 @@ import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { chartTheme } from '../components/chart';
 import { DialResultPanel } from '../components-result.js';
-import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
+import { StBadge, Kpi, PageHead, MoreActions, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, slotBadgeClass, scenarioLabel, errorText, metricHelp, triggerLabel,
 } from '../utils';
@@ -482,7 +482,7 @@ const trendOption = computed<any>(() => {
         bottom: 8,
         brushSelect: false,
         borderColor: 'transparent',
-        fillerColor: 'rgba(94,106,210,.12)',
+        fillerColor: ct.c1Soft,
         handleStyle: { color: ct.c1 },
         textStyle: { color: ct.muted, fontSize: 10 },
       },
@@ -503,6 +503,16 @@ watch(() => trendRange.value, () => loadTrend());
 const goDial = () => { window.location.hash = '#/dial'; };
 const goDialAlerts = () => { window.location.hash = '#/dial-alerts'; };
 const goDialSettings = () => { window.location.hash = '#/dial-settings'; };
+const HISTORY_MORE_OPTIONS = [
+  { label: '刷新', key: 'refresh' },
+  { label: '拨测告警', key: 'alerts' },
+  { label: '拨测设置', key: 'settings' },
+];
+function onHistoryMore(key: string) {
+  if (key === 'refresh') refreshAll();
+  else if (key === 'alerts') goDialAlerts();
+  else if (key === 'settings') goDialSettings();
+}
 
 onMounted(async () => {
   const q = props.query || {};
@@ -524,11 +534,9 @@ onMounted(async () => {
   <div class="fade-in">
     <PageHead title="拨测总览" desc="拨测 KPI 总览、指标趋势与历史记录查询（仅拨测数据）；按目标、时间标签与状态检索，先看结论再明细。">
       <template #actions>
-        <n-button @click="refreshAll">刷新</n-button>
         <n-button @click="exportDials">导出 CSV</n-button>
-        <n-button @click="goDialAlerts">拨测告警</n-button>
-        <n-button @click="goDialSettings">拨测设置</n-button>
         <n-button type="primary" @click="goDial">发起拨测</n-button>
+        <MoreActions :options="HISTORY_MORE_OPTIONS" @select="onHistoryMore" />
       </template>
     </PageHead>
 

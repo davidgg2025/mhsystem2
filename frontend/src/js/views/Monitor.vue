@@ -5,7 +5,7 @@ import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { chartTheme } from '../components/chart';
-import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
+import { StBadge, Kpi, PageHead, MoreActions, SectionHead, Callout } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText, metricHelp,
 } from '../utils';
@@ -566,7 +566,7 @@ const scoreOption = computed(() => {
   const markArea = learningPoints.length
     ? {
       silent: true,
-      itemStyle: { color: 'rgba(94,106,210,.08)' },
+      itemStyle: { color: ct.c1Faint },
       label: { show: true, position: 'insideTop', formatter: '学习期', color: ct.c1, fontSize: 11 },
       data: [[{ xAxis: learningPoints[0].ts }, { xAxis: learningPoints[learningPoints.length - 1].ts }]],
     }
@@ -730,6 +730,14 @@ const confirmMessage = computed(() => {
 function go(hash: string) {
   window.location.hash = hash;
 }
+const MONITOR_MORE_OPTIONS = [
+  { label: '监测告警', key: 'alerts' },
+  { label: '监测设置', key: 'settings' },
+];
+function onMonitorMore(key: string) {
+  if (key === 'alerts') go('#/monitor-alerts');
+  else if (key === 'settings') go('#/monitor-settings');
+}
 
 watch(() => [selectedId.value, range.value], () => loadDetail());
 
@@ -821,10 +829,9 @@ const selectedKpis = computed<any[]>(() => {
   <div class="fade-in">
     <PageHead title="监测总览" desc="常态健康分、采样历史与事件时间线（仅监测数据）；轮询 /health 与 /metrics，结合推理探活、KV Cache、排队与吞吐评分。">
       <template #actions>
-        <n-button size="small" quaternary @click="go('#/monitor-alerts')">监测告警</n-button>
-        <n-button size="small" quaternary @click="go('#/monitor-settings')">监测设置</n-button>
         <n-button v-if="!(status && status.running)" size="small" type="primary" @click="askStart" :disabled="!configured">开始监测</n-button>
         <n-button v-else size="small" type="error" @click="askStop">停止监测</n-button>
+        <MoreActions :options="MONITOR_MORE_OPTIONS" @select="onMonitorMore" />
       </template>
     </PageHead>
     <div class="page-meta-row">

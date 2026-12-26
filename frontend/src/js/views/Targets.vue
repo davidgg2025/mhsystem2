@@ -4,7 +4,7 @@ import { NButton, NCheckbox, NInput, NInputNumber, NSelect, NSwitch, NRadioGroup
 import { api } from '../api';
 import { toast } from '../store';
 import { Modal, ConfirmDialog, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
-import { Kpi, PageHead, SectionHead, FilterBar, StBadge, Callout, Drawer } from '../ui.js';
+import { Kpi, PageHead, MoreActions, SectionHead, FilterBar, StBadge, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtLocalTime, errorText, parseHeadersText, headersToText, metricHelp,
 } from '../utils';
@@ -691,6 +691,15 @@ onMounted(async () => {
     window.history.replaceState(null, '', '#/targets');
   }
 });
+
+const TARGET_MORE_OPTIONS = [
+  { label: '导出 JSON', key: 'export' },
+  { label: '下载模板', key: 'template' },
+];
+function onTargetMore(key: string) {
+  if (key === 'export') openExport();
+  else if (key === 'template') downloadTemplate();
+}
 </script>
 
 <template>
@@ -698,9 +707,8 @@ onMounted(async () => {
     <PageHead title="模型目标" desc="登记 OpenAI 兼容模型服务（vLLM / Ollama / OpenAI 等），按接入类型探测能力，支持导入导出与诊断包。">
       <template #actions>
         <n-button @click="openImport">导入 JSON</n-button>
-        <n-button @click="openExport">导出 JSON</n-button>
-        <n-button quaternary @click="downloadTemplate">下载模板</n-button>
         <n-button type="primary" @click="openCreate(false)">＋ 新增目标</n-button>
+        <MoreActions :options="TARGET_MORE_OPTIONS" @select="onTargetMore" />
       </template>
     </PageHead>
 

@@ -335,9 +335,9 @@ onMounted(() => load());
 
     <template v-else-if="!error">
       <div class="kpi-grid kpi-grid-3 mb16">
-        <Kpi label="可用性" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
+        <Kpi label="目标在线率" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
           :tone="availability.pct === null ? '' : (availability.pct >= 99 ? 'ok' : (availability.pct >= 90 ? 'warn' : 'bad'))"
-          tip="未离线目标数 ÷ 评估目标数。" :sub="availability.total ? (availability.online + ' / ' + availability.total + ' 个目标在线 · 监测中 ' + availability.monitoring) : '暂无评估目标'" />
+          tip="未离线目标数 ÷ 评估目标数（当前快照，不含历史样本）。" :sub="availability.total ? (availability.online + ' / ' + availability.total + ' 个目标在线 · 监测中 ' + availability.monitoring) : '暂无评估目标'" />
         <Kpi label="近 7 天新增异常" :value="incidentTrendTotal" unit="条" :tone="incidentTrendTotal > 0 ? 'warn' : 'ok'"
           tip="按异常首次发现时间统计的近 7 天新增数量。" sub="来源：异常记录（最多 200 条）" />
         <Kpi label="平均每卡吞吐" :value="capacityAvgPerGpu === null ? null : fmtNum(capacityAvgPerGpu, 1)" unit="t/s" tone=""
@@ -352,14 +352,14 @@ onMounted(() => load());
           </template>
         </SectionHead>
         <div class="kpi-grid mb12">
-          <Kpi label="可用性" :value="opsSummary.availability === null ? null : fmtNum(opsSummary.availability, 2)" unit="%"
+          <Kpi label="采样可用率" :value="opsSummary.availability === null ? null : fmtNum(opsSummary.availability, 2)" unit="%"
             :tone="opsSummary.availability === null ? '' : (opsSummary.availability >= 99 ? 'ok' : (opsSummary.availability >= 90 ? 'warn' : 'bad'))"
             tip="监测样本口径：健康/亚健康计为可用；异常/离线计为不可用；学习中样本不计入。"
             :sub="opsSummary.sufficient ? ('有效样本 ' + opsSummary.sampleCount + ' 条') : ('样本不足 ' + opsSummary.sampleCount + '/30')" />
           <Kpi label="异常平均恢复 MTTR" :value="opsSummary.mttrHours === null ? null : fmtNum(opsSummary.mttrHours, 1)" unit="小时" tone=""
             tip="已解决异常的恢复耗时中位数，少于 3 例不显示。"
             :sub="opsSummary.mttrHours === null ? '样本不足或未解决' : 'resolved − first seen 中位数'" />
-          <Kpi label="新增异常" :value="opsSummary.incidentCount" unit="条" :tone="opsSummary.openCount > 0 ? 'warn' : 'ok'"
+          <Kpi :label="'近 ' + opsSummary.days + ' 天新增异常'" :value="opsSummary.incidentCount" unit="条" :tone="opsSummary.openCount > 0 ? 'warn' : 'ok'"
             tip="窗口内首次发生的异常数量；不含更早发生但仍在处理的记录。" :sub="'其中待处理 ' + opsSummary.openCount + ' 条'" />
           <Kpi label="容量余量" :value="opsSummary.kvHeadroom === null ? null : fmtNum(opsSummary.kvHeadroom, 1)" unit="%"
             :tone="opsSummary.kvHeadroom === null ? '' : (opsSummary.kvHeadroom >= 40 ? 'ok' : (opsSummary.kvHeadroom >= 20 ? 'warn' : 'bad'))"

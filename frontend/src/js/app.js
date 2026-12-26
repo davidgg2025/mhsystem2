@@ -1,22 +1,23 @@
 // 路由表与全局外壳装配：组件实现位于 ./shell/AppShell.vue（无运行时模板编译）
-import { h } from 'vue';
-import HomeView from './views/Home.vue';
-import OperationsView from './views/Operations.vue';
-import TargetsView from './views/Targets.vue';
-import DialManagementView from './views/DialManagement.vue';
-import CalendarView from './views/Calendar.vue';
-import StressView from './views/Stress.vue';
-import ReportsView from './views/Reports.vue';
-import MonitorView from './views/Monitor.vue';
+import { h, defineAsyncComponent } from 'vue';
+// 视图按路由拆分按需加载：首屏只下载当前页面与共享壳，不把全部页面与图表库打进入口
+const HomeView = defineAsyncComponent(() => import('./views/Home.vue'));
+const OperationsView = defineAsyncComponent(() => import('./views/Operations.vue'));
+const TargetsView = defineAsyncComponent(() => import('./views/Targets.vue'));
+const DialManagementView = defineAsyncComponent(() => import('./views/DialManagement.vue'));
+const CalendarView = defineAsyncComponent(() => import('./views/Calendar.vue'));
+const StressView = defineAsyncComponent(() => import('./views/Stress.vue'));
+const ReportsView = defineAsyncComponent(() => import('./views/Reports.vue'));
+const MonitorView = defineAsyncComponent(() => import('./views/Monitor.vue'));
 
-import ChatView from './views/Chat.vue';
-import HistoryView from './views/History.vue';
-import SettingsView from './views/Settings.vue';
-import IncidentsView from './views/Incidents.vue';
-import DialAlertsView from './views/DialAlerts.vue';
-import MonitorAlertsView from './views/MonitorAlerts.vue';
-import ModuleSettingsView from './views/ModuleSettings.vue';
-import StressCompareView from './views/StressCompare.vue';
+const ChatView = defineAsyncComponent(() => import('./views/Chat.vue'));
+const HistoryView = defineAsyncComponent(() => import('./views/History.vue'));
+const SettingsView = defineAsyncComponent(() => import('./views/Settings.vue'));
+const IncidentsView = defineAsyncComponent(() => import('./views/Incidents.vue'));
+const DialAlertsView = defineAsyncComponent(() => import('./views/DialAlerts.vue'));
+const MonitorAlertsView = defineAsyncComponent(() => import('./views/MonitorAlerts.vue'));
+const ModuleSettingsView = defineAsyncComponent(() => import('./views/ModuleSettings.vue'));
+const StressCompareView = defineAsyncComponent(() => import('./views/StressCompare.vue'));
 import AppShell from './shell/AppShell.vue';
 import { parseRouteHash, describeRoute as describeRouteWith } from './shell/route';
 
@@ -75,7 +76,7 @@ export const PAGE_META = {
   stress: ['压测任务', '单任务压测、参数矩阵寻找容量边界与最佳并发'],
   reports: ['压测总览', '压测任务总览、历史查询、报告导出与横向对比'],
   'stress-compare': ['压测对比', '勾选 2–4 个压测任务，对比指标差异、配置归因与结论，支持复制与导出 CSV'],
-  'stress-settings': ['压测设置', '压测上限、样本与任务组规则、对比分析阈值、报告保留与任务模板'],
+  'stress-settings': ['压测设置', '压测上限、样本与任务组规则、对比分析阈值与报告保留（压测策略在压测任务页策略库）'],
   monitor: ['监测总览', '常态健康分、维度依据、采样历史与事件时间线'],
   'monitor-alerts': ['监测告警', '监测事件告警闭环：离线、状态异常与 KV/排队阈值告警的处置'],
   'monitor-settings': ['监测设置', '监测采样、活跃时段、学习期、健康阈值与数据保留'],

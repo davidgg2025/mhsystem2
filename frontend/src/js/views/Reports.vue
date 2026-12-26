@@ -6,7 +6,7 @@ import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
 import { chartTheme } from '../components/chart';
-import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
+import { StBadge, Kpi, PageHead, MoreActions, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText,
 } from '../utils';
@@ -532,6 +532,14 @@ function goComparePage() {
 
 const goStress = () => { window.location.hash = '#/stress'; };
 const goStressSettings = () => { window.location.hash = '#/stress-settings'; };
+const REPORT_MORE_OPTIONS = [
+  { label: '刷新', key: 'refresh' },
+  { label: '压测设置', key: 'settings' },
+];
+function onReportMore(key: string) {
+  if (key === 'refresh') applyFilters();
+  else if (key === 'settings') goStressSettings();
+}
 
 onMounted(async () => {
   const q = props.query || {};
@@ -605,10 +613,9 @@ const detailKpis = computed(() => {
   <div class="fade-in reports-page">
     <PageHead title="压测总览" desc="压测任务总览、历史查询、报告导出与横向对比（仅压测数据）；详情在右侧抽屉呈现，报告可一键导出。">
       <template #actions>
-        <n-button @click="applyFilters">刷新</n-button>
         <n-button @click="exportTasks">导出 CSV</n-button>
-        <n-button quaternary @click="goStressSettings">压测设置</n-button>
         <n-button type="primary" :disabled="selected.length < 2" @click="goComparePage">对比分析（{{ selected.length }}）</n-button>
+        <MoreActions :options="REPORT_MORE_OPTIONS" @select="onReportMore" />
       </template>
     </PageHead>
 

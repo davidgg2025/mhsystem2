@@ -1,0 +1,1 @@
+import{ot as e}from"./naive-ui-DYp_Y71G.js";function t(){let e=0;return{next(){return e+=1},isCurrent(t){return t===e},invalidate(){e+=1}}}function n(e,t=300){let n=null,r=()=>{n!==null&&(clearTimeout(n),n=null)};return{trigger:()=>{r(),n=setTimeout(()=>{n=null,e()},t)},cancel:r,pending:()=>n!==null}}function r(t,r=300){let i=n(t,r);return e(i.cancel),i}export{t as n,r as t};

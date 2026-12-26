@@ -4,6 +4,7 @@ export { GLOSSARY } from './ui/glossary';
 export { default as StBadge } from './ui/StBadge.vue';
 export { default as Kpi } from './ui/Kpi.vue';
 export { default as PageHead } from './ui/PageHead.vue';
+export { default as MoreActions } from './ui/MoreActions.vue';
 export { default as SectionHead } from './ui/SectionHead.vue';
 export { default as FilterBar } from './ui/FilterBar.vue';
 export { default as Callout } from './ui/Callout.vue';

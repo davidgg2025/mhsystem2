@@ -1,0 +1,1 @@
+import{$ as e,B as t,K as n,ut as r}from"./naive-ui-DYp_Y71G.js";var i=[`data-tip`,`aria-label`],a=n({__name:`MetricHelp`,props:{text:{default:``},left:{type:Boolean,default:!1}},setup(n){return(a,o)=>(e(),t(`span`,{class:r([`help`,{left:n.left}]),"data-tip":n.text,tabindex:`0`,role:`note`,"aria-label":n.text},`?`,10,i))}});export{a as t};
