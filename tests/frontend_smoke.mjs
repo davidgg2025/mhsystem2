@@ -1889,6 +1889,22 @@ async function browserChecks() {
     })()`);
     record('侧栏为三个模块入口且无独立运营报告', navAndTabs.ok, JSON.stringify(navAndTabs));
 
+    await evaluate(`window.location.hash = '#/dashboard'`);
+    await waitFor(settleExpr({ title: '工作台' }));
+    await sleep(350);
+    const homeFresh = await evaluate(`(() => {
+      const cards = [...document.querySelectorAll('.home-module')];
+      const titles = cards.map((c) => (c.querySelector('.home-module-title')?.innerText || '').trim());
+      const links = cards.map((c) => [...c.querySelectorAll('.home-module-actions button')].map((b) => (b.innerText || '').trim()));
+      const stats = [...document.querySelectorAll('.home-todo-stat-label')].map((el) => (el.innerText || '').trim());
+      const hasAnalysisAndOps = links.length === 3 && links.every((arr) => arr.includes('数据分析') && arr.includes('运营报告'));
+      const coreLinks = links[0]?.includes('拨测记录') && links[0]?.includes('拨测计划') && links[1]?.includes('执行压测');
+      const ok = titles.join('|') === '拨测管理|压测管理|监测管理' && hasAnalysisAndOps && !!coreLinks
+        && stats.join('|') === '待处置告警|监测待关注|失败拨测|压测异常|运行中';
+      return { ok, titles, stats, linkCounts: links.map((arr) => arr.length) };
+    })()`);
+    record('工作台模块卡片与待办统计对齐三模块实际页签', homeFresh.ok, JSON.stringify(homeFresh));
+
     await evaluate(`window.location.hash = '#/reports'`);
     await waitFor(settleExpr({ title: '压测总览' }));
     await sleep(300);

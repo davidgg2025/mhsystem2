@@ -1,0 +1,1 @@
+import{$ as e,K as r,R as n}from"./naive-ui-DYp_Y71G.js";import{t}from"./Incidents-D9mNWE6t.js";var i=r({__name:`MonitorAlerts`,props:{query:{}},setup(r){let i=r;return(r,a)=>(e(),n(t,{query:i.query,"locked-source":`monitor`},null,8,[`query`]))}});export{i as default};
