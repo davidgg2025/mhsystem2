@@ -934,9 +934,8 @@ async function submit(kind: string) {
 function goVerifyDial() {
   const tid = detailTargetId.value;
   const qs = new URLSearchParams();
-  qs.set('tab', 'strategies');
   if (tid) qs.set('target', tid);
-  window.location.hash = `#/dial-management?${qs.toString()}`;
+  window.location.hash = `#/dial-test${qs.toString() ? '?' + qs.toString() : ''}`;
 }
 
 function goSampling() {

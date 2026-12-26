@@ -10,7 +10,15 @@ import {
   errorText, fmtMs, fmtNum, fmtPct, fmtTokens, fmtLocalTime, hitSourceLabel, metricHelp, strategySummary, slotBadgeClass,
 } from '../utils';
 
-const props = defineProps<{ query?: Record<string, string>; embedded?: boolean }>();
+const props = defineProps<{ query?: Record<string, string>; embedded?: boolean; section?: string }>();
+const section = computed(() => props.section || 'all');
+const showStrategies = computed(() => section.value !== 'test');
+const showTest = computed(() => section.value !== 'strategies');
+const pageTitle = computed(() => (section.value === 'strategies' ? '拨测策略' : '拨测测试'));
+const pageDesc = computed(() => (section.value === 'strategies'
+  ? '以拨测策略为中心管理拨测参数；所有参数在「新增 / 编辑」弹窗中维护，策略只保存参数、不绑定具体模型，可在「拨测计划」中关联多个模型复用。'
+  : '选择模型目标与已维护的拨测策略后发起单轮拨测，查看结论、指标与诊断；参数修改请到「拨测策略」页签的编辑弹窗。'));
+const PICK_KEY = 'mh.dial.strategy';
 
 function hasNum(v: any): boolean {
   return v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v));
@@ -99,7 +107,11 @@ async function loadAll() {
     }
     if (!formInitialized) {
       const wanted = props.query && props.query.strategy;
-      const found = wanted ? strategies.value.find((s: any) => s.id === wanted) : null;
+      let stored = '';
+      try { stored = localStorage.getItem(PICK_KEY) || ''; } catch (e) { stored = ''; }
+      const found = (wanted && strategies.value.find((s: any) => s.id === wanted))
+        || (stored && strategies.value.find((s: any) => s.id === stored))
+        || null;
       if (found) selectedStrategyId.value = found.id;
       else if (strategies.value.length) selectedStrategyId.value = strategies.value[0].id;
     }
@@ -133,6 +145,10 @@ function selectStrategy(s: any) {
   if (!s) return;
   selectedStrategyId.value = s.id;
   formError.value = '';
+  if (section.value === 'strategies') {
+    window.location.hash = '#/dial-test?strategy=' + encodeURIComponent(s.id);
+    return;
+  }
   toast(`已选用拨测策略「${s.name}」`, 'success', 2500);
 }
 
@@ -209,7 +225,7 @@ function validateParams(p: any, withContext = true): string {
 
 function validate(): string {
   if (!targetId.value) return '请先选择目标（若列表为空，请到「模型目标」页新增）';
-  if (!selectedStrategy.value) return '请先选择拨测策略（可在上方策略库新增或选择已有策略）';
+  if (!selectedStrategy.value) return showStrategies.value ? '请先选择拨测策略（可在上方策略库新增或选择已有策略）' : '请先选择拨测策略（可在「拨测策略」页签新增或选用）';
   return validateParams(selectedParams.value);
 }
 
@@ -487,8 +503,17 @@ async function confirmDeleteStrategy() {
 }
 
 function goPlans() {
-  window.location.hash = '#/dial-management?tab=plans';
+  window.location.hash = '#/dial-plans';
 }
+function goDialStrategies() {
+  window.location.hash = '#/dial-strategies';
+}
+
+watch(selectedStrategyId, (id) => {
+  if (id) {
+    try { localStorage.setItem(PICK_KEY, id); } catch (e) { /* 忽略存储失败 */ }
+  }
+});
 
 function applyHitPreset(v: number) { strategyModal.draft.hit_rate = v; }
 function clearStrategyKeyword() { strategyKeyword.value = ''; }
@@ -527,10 +552,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
 <template>
   <div class="fade-in">
-    <PageHead v-if="!embedded" title="拨测策略" desc="以拨测策略为中心管理拨测参数与执行；策略只保存拨测参数、不绑定具体模型，本页只选择目标与策略并发起拨测。">
+    <PageHead v-if="!embedded" :title="pageTitle" :desc="pageDesc">
       <template #actions>
         <span class="badge" :class="timeInfo ? slotBadgeClass(timeInfo.time_slot) : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
-        <n-button @click="goPlans">前往拨测计划 →</n-button>
+        <n-button v-if="showStrategies && section === 'all'" @click="goPlans">前往拨测计划 →</n-button>
+        <n-button v-if="section === 'test'" @click="goDialStrategies">拨测策略 →</n-button>
       </template>
     </PageHead>
 
@@ -540,15 +566,15 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
       <div class="mt8"><n-button size="small" @click="loadAll">重试</n-button></div>
     </Callout>
 
-    <Callout v-if="!loading && !targets.length" tone="warn" title="还没有可拨测的模型目标">
+    <Callout v-if="showTest && !loading && !targets.length" tone="warn" title="还没有可拨测的模型目标">
       请先到 <a href="#/targets">模型目标</a> 页新增 OpenAI 兼容模型服务（可点击「填入本机 vLLM 示例」快速开始）。
     </Callout>
 
     <div v-if="loading" class="card card-pad mb16"><LoadingBlock :rows="4" /></div>
 
     <template v-else>
-      <div class="card card-pad mb16">
-        <SectionHead title="拨测策略库" desc="策略只保存拨测参数，不绑定具体模型；所有参数在「新增 / 编辑」弹窗中维护，本页只负责选用策略与目标并发起拨测（也可在「拨测计划」中关联多个模型按时段复用）">
+      <div v-if="showStrategies" class="card card-pad mb16">
+        <SectionHead title="拨测策略库" desc="策略只保存拨测参数，不绑定具体模型；所有参数在「新增 / 编辑」弹窗中维护，点「选用」后到「拨测测试」发起拨测（也可在「拨测计划」中关联多个模型按时段复用）">
           <template #actions>
             <n-button type="primary" size="small" @click="openCreateStrategy">新增拨测策略</n-button>
             <n-button size="small" @click="loadStrategies">刷新</n-button>
@@ -599,7 +625,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         </div>
       </div>
 
-      <div class="card card-pad mb16 dial-run-card">
+      <div v-if="showTest" class="card card-pad mb16 dial-run-card">
         <SectionHead title="执行拨测" desc="选择模型目标与拨测策略后开始；所有拨测参数统一在策略库的「新增 / 编辑」弹窗中维护，本页不直接改配置" />
 
         <div class="dial-run-grid">
@@ -621,7 +647,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
                 <n-button size="small" @click="openEditStrategy(selectedStrategy)">编辑当前策略</n-button>
                 <span class="small muted" style="align-self:center">参数在弹窗中修改，保存后此处立即生效</span>
               </div>
-              <span v-else class="form-hint">暂无已选策略：请在上方策略库「新增拨测策略」，或点击已有策略的「选用」</span>
+              <span v-else class="form-hint">{{ showStrategies ? '暂无已选策略：请在上方策略库「新增拨测策略」，或点击已有策略的「选用」' : '暂无已选策略：请先到「拨测策略」页签新增或选用策略' }}</span>
             </div>
 
             <div v-if="selectedStrategy && selectedParams" class="run-summary">
@@ -671,7 +697,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         </div>
       </div>
 
-      <div class="dial-result mt16">
+      <div v-if="showTest" class="dial-result mt16">
         <template v-if="result">
           <div class="card card-pad">
             <SectionHead title="本轮结论" :desc="result.target_name + ' · ' + result.model_name + ' · ' + fmtLocal(result.created_at, true)">

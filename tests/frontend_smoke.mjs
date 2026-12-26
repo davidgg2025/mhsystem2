@@ -64,6 +64,9 @@ const REQUIRED_SOURCE = [
   'js/views/Targets.vue',
   'js/views/Monitor.vue',
   'js/views/Stress.vue',
+  'js/views/DialAnalysis.vue',
+  'js/views/MonitorAnalysis.vue',
+  'js/components/VersionCompareTable.vue',
 ];
 
 function walk(dir, out = []) {
@@ -121,6 +124,10 @@ function staticChecks() {
     ['VIEWS 注册 calendar', /calendar:\s*CalendarView/],
     ['NAV 含时间日历', /key:\s*'calendar'/],
     ['NAV 含异常处置', /key:\s*'incidents'/],
+    ['VIEWS 注册 dial-analysis', /'dial-analysis':\s*DialAnalysisView/],
+    ['VIEWS 注册 monitor-analysis', /'monitor-analysis':\s*MonitorAnalysisView/],
+    ['MODULES 含三个业务模块', /label:\s*'拨测管理'[\s\S]*label:\s*'压测管理'[\s\S]*label:\s*'监测管理'/],
+    ['MODULES 含拨测 9 个页签', /'dial-operations'[\s\S]*'dial-settings'/],
   ];
   routeChecks.forEach(([name, re]) => record(name, re.test(app)));
 
@@ -859,20 +866,29 @@ async function connectCDP(port) {
 const ROUTES = [
   { key: 'dashboard', title: '工作台', h1: '工作台' },
   { key: 'targets', title: '模型目标' },
-  { key: 'dial-management', title: '拨测任务' },
+  { key: 'history', title: '拨测总览' },
+  { key: 'dial-strategies', title: '拨测策略', h1: '拨测策略' },
+  { key: 'dial-test', title: '拨测测试', h1: '拨测测试' },
+  { key: 'dial-plans', title: '拨测计划', h1: '拨测计划' },
+  { key: 'dial-records', title: '拨测记录', h1: '拨测记录' },
   { key: 'dial-alerts', title: '拨测告警', h1: '拨测告警' },
+  { key: 'dial-analysis', title: '数据分析', h1: '数据分析' },
+  { key: 'dial-operations', title: '运营报告', h1: '运营报告' },
   { key: 'dial-settings', title: '拨测设置', h1: '拨测设置' },
-  { key: 'stress', title: '压测任务' },
   { key: 'reports', title: '压测总览' },
-  { key: 'stress-compare', title: '压测对比', h1: '压测对比' },
+  { key: 'stress-strategies', title: '压测策略', h1: '压测策略' },
+  { key: 'stress-run', title: '执行压测', h1: '执行压测' },
+  { key: 'stress-records', title: '压测记录', h1: '压测记录' },
+  { key: 'stress-analysis', title: '数据分析', h1: '数据分析' },
+  { key: 'stress-operations', title: '运营报告', h1: '运营报告' },
   { key: 'stress-settings', title: '压测设置', h1: '压测设置' },
   { key: 'monitor', title: '监测总览' },
   { key: 'monitor-alerts', title: '监测告警', h1: '监测告警' },
+  { key: 'monitor-analysis', title: '数据分析', h1: '数据分析' },
+  { key: 'monitor-operations', title: '运营报告', h1: '运营报告' },
   { key: 'monitor-settings', title: '监测设置', h1: '监测设置' },
   { key: 'incidents', title: '告警中心', h1: '告警中心' },
   { key: 'chat', title: '模型体验' },
-  { key: 'history', title: '拨测总览' },
-  { key: 'operations', title: '运营报告', h1: '运营报告' },
   { key: 'calendar', title: '时间日历', h1: '时间日历' },
   { key: 'settings', title: '系统设置', h1: '系统设置' },
 ];
@@ -1063,30 +1079,23 @@ async function browserChecks() {
       record(`路由渲染 #/${route.key}`, problems.length === 0, problems.length ? problems.join(' | ') : (VERBOSE ? `h1=「${info.h1Text}」 请求 ${requests.length} 个` : ''));
     }
 
-    // 策略库中心化：压测/拨测策略库置顶、可直接新增；本页只选目标与策略，配置全部在编辑弹窗
+    // 策略库中心化：压测/拨测策略库置顶、可直接新增；配置全部在编辑弹窗，执行与策略分页签
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/stress'`);
-    await waitFor(settleExpr({ title: '压测任务' }));
+    await evaluate(`window.location.hash = '#/stress-strategies'`);
+    await waitFor(settleExpr({ title: '压测策略' }));
     await sleep(500);
     const stressLibLayout = await evaluate(`(() => {
       const txt = document.body.innerText || '';
       const cards = document.querySelectorAll('.strategy-card').length;
       const runCard = !!document.querySelector('.stress-run-card');
+      const resultCard = !!document.querySelector('.dial-result');
       const oldLayout = !!document.querySelector('.dial-layout');
       const noInlineConfig = !txt.includes('输入长度档位') && !txt.includes('任务名称（可选）');
-      const order = (() => {
-        const lib = document.querySelector('.strategy-card');
-        const run = document.querySelector('.stress-run-card');
-        const res = document.querySelector('.dial-result');
-        return !!(lib && run && res
-          && (lib.compareDocumentPosition(run) & Node.DOCUMENT_POSITION_FOLLOWING)
-          && (run.compareDocumentPosition(res) & Node.DOCUMENT_POSITION_FOLLOWING));
-      })();
       const addBtn = [...document.querySelectorAll('button')].some((b) => (b.innerText || '').trim() === '新增压测策略');
-      return { ok: txt.includes('压测策略库') && cards >= 2 && runCard && noInlineConfig && !oldLayout && order && addBtn,
-        cards, runCard, noInlineConfig, oldLayout, order, addBtn };
+      return { ok: txt.includes('压测策略库') && cards >= 2 && !runCard && !resultCard && noInlineConfig && !oldLayout && addBtn,
+        cards, runCard, resultCard, noInlineConfig, oldLayout, addBtn };
     })()`);
-    record('压测任务页以策略库为中心且本页不直接配置参数', stressLibLayout.ok, JSON.stringify(stressLibLayout));
+    record('压测策略页以策略库为中心且不直接配置参数', stressLibLayout.ok, JSON.stringify(stressLibLayout));
     const stressModal = await evaluate(`(async () => {
       const btn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增压测策略');
       if (!btn) return 'no-button';
@@ -1104,7 +1113,7 @@ async function browserChecks() {
       await new Promise((r) => setTimeout(r, 300));
       return ok ? 'ok' : ('bad|title=' + title + '|inputs=' + inputs);
     })()`);
-    record('压测任务页可直接新增压测策略（弹窗含完整配置项）', stressModal === 'ok', stressModal);
+    record('压测策略页可直接新增压测策略（弹窗含完整配置项）', stressModal === 'ok', stressModal);
     const stressEdit = await evaluate(`(async () => {
       const btn = document.querySelector('button[aria-label="编辑策略 夜间容量基线"]');
       if (!btn) return 'no-button';
@@ -1125,29 +1134,45 @@ async function browserChecks() {
     if (consoleErrors.length) record('压测策略库交互无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('压测策略库交互无控制台错误', true);
 
+    // 执行压测页只保留目标/策略/执行与结果，不重复策略库
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/dial-management'`);
-    await waitFor(settleExpr({ title: '拨测任务' }));
+    await evaluate(`window.location.hash = '#/stress-run'`);
+    await waitFor(settleExpr({ title: '执行压测' }));
+    await sleep(500);
+    const stressRunLayout = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const runCard = !!document.querySelector('.stress-run-card');
+      const resultCard = !!document.querySelector('.dial-result');
+      const lib = document.querySelectorAll('.strategy-card').length;
+      const noInlineConfig = !txt.includes('输入长度档位') && !txt.includes('任务名称（可选）');
+      const order = (() => {
+        const run = document.querySelector('.stress-run-card');
+        const res = document.querySelector('.dial-result');
+        return !!(run && res && (run.compareDocumentPosition(res) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })();
+      return { ok: runCard && resultCard && lib === 0 && noInlineConfig && order && txt.includes('执行压测'),
+        runCard, resultCard, lib, noInlineConfig, order };
+    })()`);
+    record('执行压测页仅保留执行区与结果区', stressRunLayout.ok, JSON.stringify(stressRunLayout));
+    if (consoleErrors.length) record('执行压测页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('执行压测页无控制台错误', true);
+
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/dial-strategies'`);
+    await waitFor(settleExpr({ title: '拨测策略' }));
     await sleep(500);
     const dialLibLayout = await evaluate(`(() => {
       const txt = document.body.innerText || '';
       const runCard = !!document.querySelector('.dial-run-card');
+      const resultCard = !!document.querySelector('.dial-result');
       const oldLayout = !!document.querySelector('.dial-layout');
       const table = !!document.querySelector('.strategies-table');
       const noInlineConfig = !txt.includes('缓存命中率场景') && !txt.includes('单轮并发');
       const addBtn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增拨测策略');
-      const order = (() => {
-        const lib = addBtn ? addBtn.closest('.card') : null;
-        const run = document.querySelector('.dial-run-card');
-        const res = document.querySelector('.dial-result');
-        return !!(lib && run && res
-          && (lib.compareDocumentPosition(run) & Node.DOCUMENT_POSITION_FOLLOWING)
-          && (run.compareDocumentPosition(res) & Node.DOCUMENT_POSITION_FOLLOWING));
-      })();
-      return { ok: txt.includes('拨测策略库') && runCard && noInlineConfig && !oldLayout && table && !!addBtn && order,
-        runCard, noInlineConfig, oldLayout, table, addBtn: !!addBtn, order };
+      return { ok: txt.includes('拨测策略库') && !runCard && !resultCard && noInlineConfig && !oldLayout && table && !!addBtn,
+        runCard, resultCard, noInlineConfig, oldLayout, table, addBtn: !!addBtn };
     })()`);
-    record('拨测任务页以策略库为中心且本页不直接配置参数', dialLibLayout.ok, JSON.stringify(dialLibLayout));
+    record('拨测策略页以策略库为中心且不直接配置参数', dialLibLayout.ok, JSON.stringify(dialLibLayout));
     const dialModal = await evaluate(`(async () => {
       const btn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增拨测策略');
       if (!btn) return 'no-button';
@@ -1164,7 +1189,7 @@ async function browserChecks() {
       await new Promise((r) => setTimeout(r, 300));
       return ok ? 'ok' : ('bad|title=' + title + '|inputs=' + inputs);
     })()`);
-    record('拨测任务页可直接新增拨测策略（弹窗含完整配置项）', dialModal === 'ok', dialModal);
+    record('拨测策略页可直接新增拨测策略（弹窗含完整配置项）', dialModal === 'ok', dialModal);
     const dialEdit = await evaluate(`(async () => {
       const btn = document.querySelector('button[aria-label="编辑策略 演示拨测策略"]');
       if (!btn) return 'no-button';
@@ -1182,6 +1207,29 @@ async function browserChecks() {
     record('拨测策略编辑弹窗包含与本页一致的完整配置项', dialEdit === 'ok', dialEdit);
     if (consoleErrors.length) record('拨测策略库交互无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('拨测策略库交互无控制台错误', true);
+
+    // 拨测测试页只保留目标/策略/执行与结果
+    consoleErrors = [];
+    await evaluate(`window.location.hash = '#/dial-test'`);
+    await waitFor(settleExpr({ title: '拨测测试' }));
+    await sleep(500);
+    const dialTestLayout = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const runCard = !!document.querySelector('.dial-run-card');
+      const resultCard = !!document.querySelector('.dial-result');
+      const table = !!document.querySelector('.strategies-table');
+      const noInlineConfig = !txt.includes('缓存命中率场景') && !txt.includes('单轮并发');
+      const order = (() => {
+        const run = document.querySelector('.dial-run-card');
+        const res = document.querySelector('.dial-result');
+        return !!(run && res && (run.compareDocumentPosition(res) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })();
+      return { ok: runCard && resultCard && !table && noInlineConfig && order && txt.includes('拨测测试'),
+        runCard, resultCard, table, noInlineConfig, order };
+    })()`);
+    record('拨测测试页仅保留执行区与结果区', dialTestLayout.ok, JSON.stringify(dialTestLayout));
+    if (consoleErrors.length) record('拨测测试页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('拨测测试页无控制台错误', true);
 
     // 深链/刷新直达非总览页时，不应先挂载总览并拉取整套大列表
     consoleErrors = [];
@@ -1242,10 +1290,10 @@ async function browserChecks() {
     if (consoleErrors.length) record('抽屉交互无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('抽屉交互无控制台错误', true);
 
-    // 历史与趋势深链：筛选、页码与正在查看的记录都写回地址栏
+    // 拨测记录深链：筛选、页码与正在查看的记录都写回地址栏
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/history'`);
-    await waitFor(settleExpr({ title: '拨测总览' }), 12000);
+    await evaluate(`window.location.hash = '#/dial-records'`);
+    await waitFor(settleExpr({ title: '拨测记录' }), 12000);
     await sleep(400);
     const histClicked = await evaluate(`(async () => {
       const row = document.querySelector('tr.table-click');
@@ -1270,10 +1318,10 @@ async function browserChecks() {
     if (consoleErrors.length) record('历史深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('历史深链无控制台错误', true);
 
-    // 报告与对比深链：正在查看的压测任务写回地址栏，深链可还原
+    // 压测记录深链：正在查看的压测任务写回地址栏，深链可还原
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/reports'`);
-    await waitFor(settleExpr({ title: '压测总览' }), 12000);
+    await evaluate(`window.location.hash = '#/stress-records'`);
+    await waitFor(settleExpr({ title: '压测记录' }), 12000);
     await sleep(400);
     const repClicked = await evaluate(`(async () => {
       const row = document.querySelector('tr.table-click');
@@ -1286,7 +1334,7 @@ async function browserChecks() {
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
     const repClosed = await waitFor(`!document.querySelector('.drawer') && !window.location.hash.includes('open=')`, 6000);
     record('关闭报告抽屉后地址栏移除编号', repClosed, `hash=${await evaluate('window.location.hash')}`);
-    await evaluate(`window.location.hash = '#/reports?open=S1'`);
+    await evaluate(`window.location.hash = '#/stress-records?open=S1'`);
     const repRestored = await waitFor(`(() => { const t = document.querySelector('.drawer .drawer-title'); return !!t && t.innerText.includes('压测报告'); })()`, 12000);
     record('报告深链还原详情抽屉', repRestored);
     await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))`);
@@ -1294,11 +1342,11 @@ async function browserChecks() {
     if (consoleErrors.length) record('报告深链无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('报告深链无控制台错误', true);
 
-    // 旧报告对比深链兼容：自动跳转独立压测对比页并渲染结论与归因
+    // 旧报告对比深链兼容：自动跳转压测数据分析页并渲染结论与归因
     await evaluate(`window.location.hash = '#/reports?compare=S1,S2'`);
-    const cmpRedirected = await waitFor(`decodeURIComponent(window.location.hash).includes('stress-compare?ids=S1,S2')
+    const cmpRedirected = await waitFor(`decodeURIComponent(window.location.hash).includes('stress-analysis?ids=S1,S2')
       && document.body.innerText.includes('对比结论') && document.body.innerText.includes('关键差异与归因')`, 12000);
-    record('旧报告对比深链跳转独立对比页并渲染结论归因', cmpRedirected, `hash=${await evaluate('window.location.hash')}`);
+    record('旧报告对比深链跳转数据分析页并渲染结论归因', cmpRedirected, `hash=${await evaluate('window.location.hash')}`);
 
     // 命令面板按记录检索：输入关键字命中异常，回车直达异常深链并打开详情
     consoleErrors = [];
@@ -1424,9 +1472,9 @@ async function browserChecks() {
     if (consoleErrors.length) record('事件筛选与兜底无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('事件筛选与兜底无控制台错误', true);
 
-    // 拨测历史与压测任务的 CSV 导出入口：都带当前筛选并给出落地提示
+    // 拨测记录与压测记录的 CSV 导出入口：都带当前筛选并给出落地提示
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/history?status=success'`);
+    await evaluate(`window.location.hash = '#/dial-records?status=success'`);
     await waitFor(`!!document.body.innerText.includes('导出 CSV')`, 20000);
     requests.length = 0;
     await evaluate(`(async () => {
@@ -1439,7 +1487,7 @@ async function browserChecks() {
       dialsCsvReq.length > 0 && String(dialsCsvReq[0]).includes('status=success'), dialsCsvReq[0] || 'no-request');
     const dialsToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('拨测历史导出给出提示', String(dialsToast).includes('dial-records'), dialsToast);
-    await evaluate(`window.location.hash = '#/reports'`);
+    await evaluate(`window.location.hash = '#/stress-records'`);
     await waitFor(`!!document.body.innerText.includes('导出 CSV')`, 20000);
     requests.length = 0;
     await evaluate(`(async () => {
@@ -1448,9 +1496,9 @@ async function browserChecks() {
       await new Promise((r) => setTimeout(r, 1200));
     })()`);
     const tasksCsvReq = requests.filter((u) => String(u).includes('/api/stress/tasks.csv'));
-    record('报告页导出压测任务 CSV', tasksCsvReq.length > 0, tasksCsvReq[0] || 'no-request');
+    record('压测记录页导出压测任务 CSV', tasksCsvReq.length > 0, tasksCsvReq[0] || 'no-request');
     const tasksToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
-    record('报告页导出给出提示', String(tasksToast).includes('stress-tasks'), tasksToast);
+    record('压测记录页导出给出提示', String(tasksToast).includes('stress-tasks'), tasksToast);
     if (consoleErrors.length) record('导出入口无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('导出入口无控制台错误', true);
 
@@ -1466,9 +1514,9 @@ async function browserChecks() {
     record('同配置对比先查同配置任务', similarReq.length > 0, similarReq[0] || 'no-request');
     const peerToast = await evaluate(`[...document.querySelectorAll('.toast, .n-message')].map((t) => t.innerText).join(' | ')`);
     record('同配置对比提示匹配结果', String(peerToast).includes('已匹配同配置任务：压测-02'), peerToast);
-    const peerPage = await waitFor(`window.location.hash.includes('stress-compare')
+    const peerPage = await waitFor(`window.location.hash.includes('stress-analysis')
       && document.body.innerText.includes('任务-S1') && document.body.innerText.includes('任务-S2')`, 12000);
-    record('同配置对比跳转独立对比页', peerPage, `hash=${await evaluate('window.location.hash')}`);
+    record('同配置对比跳转数据分析页', peerPage, `hash=${await evaluate('window.location.hash')}`);
     const similarCmp = requests.filter((u) => String(u).includes('/api/stress/compare?'));
     record('同配置对比自动带上两个任务', similarCmp.length > 0 && String(similarCmp[0]).includes('ids=S1,S2'), similarCmp[0] || 'no-request');
     if (consoleErrors.length) record('同配置对比无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
@@ -1580,8 +1628,8 @@ async function browserChecks() {
     const stressTplMoved = await evaluate(`(() => {
       const txt = document.body.innerText || '';
       const noOld = !document.getElementById('settings-template-config');
-      const moved = txt.includes('压测策略（原任务模板）已迁移到压测任务页的策略库');
-      const link = [...document.querySelectorAll('button')].some((b) => (b.innerText || '').trim().startsWith('前往压测任务'));
+      const moved = txt.includes('压测策略（原任务模板）在「压测策略」页签的策略库中维护');
+      const link = [...document.querySelectorAll('button')].some((b) => (b.innerText || '').trim().startsWith('前往压测策略'));
       return { ok: noOld && moved && link, noOld, moved, link };
     })()`);
     record('压测设置页移除任务模板并提示迁移到策略库', stressTplMoved.ok, JSON.stringify(stressTplMoved));
@@ -1639,16 +1687,16 @@ async function browserChecks() {
     if (consoleErrors.length) record('模块告警页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('模块告警页无控制台错误', true);
 
-    // 压测对比独立页：深链自动加载对比结论与差异归因
+    // 压测数据分析页：深链自动加载对比结论与差异归因
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/stress-compare?ids=S1,S2'`);
-    await waitFor(settleExpr({ title: '压测对比' }), 12000);
+    await evaluate(`window.location.hash = '#/stress-analysis?ids=S1,S2'`);
+    await waitFor(settleExpr({ title: '数据分析' }), 12000);
     const comparePageReady = await waitFor(`document.body.innerText.includes('对比结论') && document.body.innerText.includes('关键差异与归因')`, 8000);
-    record('压测对比页渲染对比结论与归因', comparePageReady);
+    record('压测数据分析页渲染对比结论与归因', comparePageReady);
     const compareHash = await evaluate(`window.location.hash`);
-    record('压测对比页保留任务选择深链', String(compareHash).includes('stress-compare') && String(compareHash).includes('S1'), String(compareHash));
-    if (consoleErrors.length) record('压测对比页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
-    else record('压测对比页无控制台错误', true);
+    record('压测数据分析页保留任务选择深链', String(compareHash).includes('stress-analysis') && String(compareHash).includes('S1'), String(compareHash));
+    if (consoleErrors.length) record('压测数据分析页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('压测数据分析页无控制台错误', true);
 
     // ---------------- P0 交互校验 ----------------
     const readyExpr = `(document.querySelectorAll('h1').length === 1 && document.querySelectorAll('.skeleton').length === 0)`;
@@ -1800,18 +1848,54 @@ async function browserChecks() {
     if (consoleErrors.length) record('异常处置交互无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('异常处置交互无控制台错误', true);
 
-    // 时间日历已从拨测管理拆为独立页面，并兼容旧深链重定向
+    // 模块化信息架构：侧栏三个模块入口 + 模块内横向子页签 + 旧路由兼容
     consoleErrors = [];
-    await evaluate(`window.location.hash = '#/dial-management?tab=plans'`);
-    await waitFor(readyExpr);
+    await evaluate(`window.location.hash = '#/dial-test'`);
+    await waitFor(settleExpr({ title: '拨测测试' }));
     await sleep(350);
-    const dialNoCalendar = await evaluate(`(() => {
-      const root = document.querySelector('.dial-management');
-      if (!root) return 'no-dial';
-      const hasCalendarTab = [...root.querySelectorAll('[role="tab"]')].some((el) => el.textContent.includes('时间日历'));
-      return !hasCalendarTab && !root.innerText.includes('时间日历') ? 'clean' : 'still-there';
+    const navAndTabs = await evaluate(`(() => {
+      const navLabels = [...document.querySelectorAll('.sidebar .nav-item .nav-label')].map((el) => (el.innerText || '').trim());
+      const hasModules = ['拨测管理', '压测管理', '监测管理'].every((n) => navLabels.includes(n));
+      const noLegacyOps = !navLabels.includes('运营报告') && !navLabels.includes('压测对比');
+      const tabLabels = [...document.querySelectorAll('.module-tabs button')].map((el) => (el.innerText || '').trim());
+      const dialTabs = tabLabels.join('|') === '拨测总览|拨测策略|拨测测试|拨测计划|拨测记录|拨测告警|数据分析|运营报告|拨测设置';
+      const active = ((document.querySelector('.module-tabs button.active') || {}).innerText || '').trim();
+      const navActive = ((document.querySelector('.sidebar .nav-item.active .nav-label') || {}).innerText || '').trim();
+      return { ok: hasModules && noLegacyOps && dialTabs && active === '拨测测试' && navActive === '拨测管理',
+        navLabels, tabLabels, active, navActive };
     })()`);
-    record('拨测管理不含时间日历页签', dialNoCalendar === 'clean', `结果=${dialNoCalendar}`);
+    record('侧栏为三个模块入口且无独立运营报告', navAndTabs.ok, JSON.stringify(navAndTabs));
+
+    await evaluate(`window.location.hash = '#/reports'`);
+    await waitFor(settleExpr({ title: '压测总览' }));
+    await sleep(300);
+    const stressTabs = await evaluate(`[...document.querySelectorAll('.module-tabs button')].map((el) => (el.innerText || '').trim()).join('|')`);
+    record('压测管理子页签与顺序', stressTabs === '压测总览|压测策略|执行压测|压测记录|数据分析|运营报告|压测设置', stressTabs);
+
+    await evaluate(`window.location.hash = '#/monitor'`);
+    await waitFor(settleExpr({ title: '监测总览' }));
+    await sleep(300);
+    const monitorTabs = await evaluate(`[...document.querySelectorAll('.module-tabs button')].map((el) => (el.innerText || '').trim()).join('|')`);
+    record('监测管理子页签与顺序', monitorTabs === '监测总览|监测告警|数据分析|运营报告|监测设置', monitorTabs);
+    await evaluate(`(() => { const t = [...document.querySelectorAll('.module-tabs button')].find((b) => (b.innerText || '').trim() === '数据分析'); if (t) t.click(); })()`);
+    const tabClicked = await waitFor(`window.location.hash === '#/monitor-analysis' && document.title.startsWith('数据分析')`, 8000);
+    record('点击横向子页签切换到数据分析', tabClicked, `hash=${await evaluate('window.location.hash')}`);
+
+    const legacyChecks = [
+      ['#/dial-management?tab=plans', '#/dial-plans', '拨测计划'],
+      ['#/dial-management?tab=strategies', '#/dial-strategies', '拨测策略'],
+      ['#/stress', '#/stress-run', '执行压测'],
+      ['#/stress-compare', '#/stress-analysis', '数据分析'],
+      ['#/operations', '#/dial-operations', '运营报告'],
+      ['#/history?open=D1', '#/dial-records?open=D1', '拨测记录'],
+    ];
+    for (const [from, to, title] of legacyChecks) {
+      await evaluate(`window.location.hash = '${from}'`);
+      const ok = await waitFor(`window.location.hash === '${to}' && document.title.startsWith('${title}')`, 8000);
+      record(`旧路由 ${from} 兼容跳转`, ok, `hash=${await evaluate('window.location.hash')}`);
+    }
+    if (consoleErrors.length) record('模块页签与旧路由无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
+    else record('模块页签与旧路由无控制台错误', true);
 
     await evaluate(`window.location.hash = '#/calendar'`);
     const calendarReady = await waitFor(`document.title.startsWith('时间日历') && !!document.querySelector('.calendar-page .cal-split') && document.querySelectorAll('.skeleton').length === 0`, 12000);

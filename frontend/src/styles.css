@@ -584,6 +584,15 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .page-tabs { padding: 4px; border-radius: 12px; }
 .page-tabs button { padding: 7px 18px; font-size: 13px; border-radius: 8px; }
 
+/* ---------- 模块内横向子页签（拨测管理 / 压测管理 / 监测管理） ---------- */
+.module-tabs-bar {
+  display: flex; align-items: center; margin: 0 0 16px;
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+.module-tabs { flex-wrap: nowrap; max-width: 100%; }
+.module-tabs button { padding: 7px 14px; font-size: 13px; border-radius: 8px; white-space: nowrap; flex: 0 0 auto; }
+
 .dial-management .page-tabs-bar { margin-bottom: 16px; }
 
 /* ---------- 分栏布局（可随视口折叠） ---------- */

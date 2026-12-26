@@ -700,7 +700,7 @@ onUnmounted(() => {
           <div class="form-row"><label for="settings-max-images-request">单请求图片数上限</label><n-input-number v-model:value="form.max_images_per_request" :min="1" :max="4" :input-props="{ id: 'settings-max-images-request', 'aria-label': '单请求图片数上限' }" /></div>
         </div>
         <Callout class="mt12" tone="info" title="模块专属设置已独立">
-          <div>拨测默认值、SLO 阈值与保留在 <a href="#/dial-settings">拨测设置</a>；压测上限与对比阈值在 <a href="#/stress-settings">压测设置</a>（压测策略在压测任务页策略库）；监测采样、健康阈值与保留在 <a href="#/monitor-settings">监测设置</a>。</div>
+          <div>拨测默认值、SLO 阈值与保留在 <a href="#/dial-settings">拨测设置</a>；压测上限与对比阈值在 <a href="#/stress-settings">压测设置</a>（压测策略在「压测策略」页签）；监测采样、健康阈值与保留在 <a href="#/monitor-settings">监测设置</a>。</div>
         </Callout>
       </div>
 

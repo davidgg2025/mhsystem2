@@ -12,7 +12,15 @@ import {
 } from '../utils';
 import { useSeq, useDebounced } from '../composables';
 
-const props = defineProps<{ query?: Record<string, string> }>();
+const props = defineProps<{ query?: Record<string, string>; section?: string }>();
+const section = computed(() => props.section || 'all');
+const showOverview = computed(() => section.value !== 'records');
+const showRecords = computed(() => section.value !== 'overview');
+const routeBase = computed(() => (section.value === 'records' ? '#/dial-records' : '#/history'));
+const pageTitle = computed(() => (section.value === 'records' ? '拨测记录' : '拨测总览'));
+const pageDesc = computed(() => (section.value === 'records'
+  ? '检索与查看历史拨测记录、完整指标、逐请求明细与服务端快照；按目标、时间标签与状态筛选。'
+  : '拨测 KPI 总览与指标趋势（仅拨测数据）；按目标、时间标签与状态筛选后查看趋势，明细请到「拨测记录」。'));
 
 const RANGES = [
   { key: '1h', label: '1 小时' },
@@ -211,8 +219,9 @@ function syncHash() {
   if (kw) qs.set('keyword', kw);
   if (page.value > 0) qs.set('page', String(page.value + 1));
   if (detail.open && detail.id) qs.set('open', String(detail.id));
-  const hash = `#/history${qs.toString() ? '?' + qs.toString() : ''}`;
-  if ((window.location.hash || '').split('?')[0] !== '#/history') return;
+  const base = routeBase.value;
+  const hash = `${base}${qs.toString() ? '?' + qs.toString() : ''}`;
+  if ((window.location.hash || '').split('?')[0] !== base) return;
   if (window.location.hash !== hash) {
     window.history.replaceState(null, '', hash);
   }
@@ -500,7 +509,7 @@ const trendOption = computed<any>(() => {
 
 watch(() => trendRange.value, () => loadTrend());
 
-const goDial = () => { window.location.hash = '#/dial'; };
+const goDial = () => { window.location.hash = '#/dial-test'; };
 const goDialAlerts = () => { window.location.hash = '#/dial-alerts'; };
 const goDialSettings = () => { window.location.hash = '#/dial-settings'; };
 const HISTORY_MORE_OPTIONS = [
@@ -526,24 +535,24 @@ onMounted(async () => {
   await loadTargets();
   await refreshAll();
   hashReady = true;
-  if (q.open) openDetail(String(q.open));
+  if (q.open && showRecords.value) openDetail(String(q.open));
 });
 </script>
 
 <template>
   <div class="fade-in">
-    <PageHead title="拨测总览" desc="拨测 KPI 总览、指标趋势与历史记录查询（仅拨测数据）；按目标、时间标签与状态检索，先看结论再明细。">
+    <PageHead :title="pageTitle" :desc="pageDesc">
       <template #actions>
-        <n-button @click="exportDials">导出 CSV</n-button>
+        <n-button v-if="showRecords" @click="exportDials">导出 CSV</n-button>
         <n-button type="primary" @click="goDial">发起拨测</n-button>
         <MoreActions :options="HISTORY_MORE_OPTIONS" @select="onHistoryMore" />
       </template>
     </PageHead>
 
-    <div class="kpi-grid mb8">
+    <div v-if="showOverview" class="kpi-grid mb8">
       <Kpi v-for="k in kpiList" :key="k.label" v-bind="k" />
     </div>
-    <div class="small muted mb16">口径：以上指标基于当前筛选与时间范围内的拨测轮次计算；「—」表示目标未提供该指标，不等于 0。</div>
+    <div v-if="showOverview" class="small muted mb16">口径：以上指标基于当前筛选与时间范围内的拨测轮次计算；「—」表示目标未提供该指标，不等于 0。</div>
 
     <FilterBar>
       <span class="filter-label">目标</span>
@@ -557,7 +566,7 @@ onMounted(async () => {
       <n-button quaternary @click="resetFilters">重置</n-button>
     </FilterBar>
 
-    <div class="card card-pad mb16">
+    <div v-if="showOverview" class="card card-pad mb16">
       <SectionHead title="指标趋势" :desc="(selectedTarget ? ('目标：' + selectedTarget.name + '；单序列时显示 SLO 阈值参考线') : '全部目标；选择单个目标后单序列可显示 SLO 阈值参考线') + ' · 样本 ' + trendItems.length + ' 轮'">
         <template #title>
           <span>指标趋势</span>
@@ -588,7 +597,7 @@ onMounted(async () => {
       </EmptyState>
     </div>
 
-    <div class="card card-pad">
+    <div v-if="showRecords" class="card card-pad">
       <SectionHead title="拨测记录明细" :desc="'共 ' + total + ' 条 · 第 ' + (page + 1) + ' / ' + totalPages + ' 页 · 点击任意行查看完整指标、逐请求明细与服务端快照'">
         <template #actions>
           <span class="badge badge-muted" v-if="filters.time_slot">时间标签：{{ filters.time_slot }}</span>
@@ -603,7 +612,7 @@ onMounted(async () => {
           <n-button size="small" class="mt8" @click="loadDials">重试</n-button>
         </Callout>
         <div v-if="loading"><LoadingBlock :rows="4" /></div>
-        <EmptyState v-else-if="!dials.length" title="暂无拨测记录" desc="到「拨测策略」页选择目标发起一轮拨测，结果会自动出现在这里。">
+        <EmptyState v-else-if="!dials.length" title="暂无拨测记录" desc="到「拨测测试」页选择目标与策略发起一轮拨测，结果会自动出现在这里。">
           <n-button type="primary" @click="goDial">去拨测</n-button>
         </EmptyState>
         <EmptyState v-else-if="!visibleDials.length" title="没有匹配的拨测记录" desc="可清除关键词、放宽状态或时段筛选，再继续查找。">

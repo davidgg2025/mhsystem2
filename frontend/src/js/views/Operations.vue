@@ -3,10 +3,16 @@ import { ref, computed, onMounted } from 'vue';
 import { NButton } from 'naive-ui';
 import { api } from '../api';
 import { ChartBox, EmptyState, LoadingBlock } from '../components.js';
+import VersionCompareTable from '../components/VersionCompareTable.vue';
 import { chartTheme } from '../components/chart';
 import { Kpi, PageHead, SectionHead, StBadge, Callout, statusTone } from '../ui.js';
-import { fmtMs, fmtNum, fmtTime, fmtDateTime, errorText } from '../utils';
+import { fmtMs, fmtNum, fmtTime, errorText } from '../utils';
 import { toast } from '../store';
+
+const props = withDefaults(defineProps<{ scope?: string; query?: Record<string, any> }>(), {
+  scope: 'all',
+  query: () => ({}),
+});
 
 function hasNum(v: unknown): boolean {
   return v !== null && v !== undefined && v !== '' && !Number.isNaN(Number(v));
@@ -20,7 +26,14 @@ function toArray(res: any): any[] {
 
 function bestConcurrency(task: any): number | null {
   if (!task || typeof task !== 'object') return null;
-  const candidates = [task.best_concurrency, task.recommended_concurrency, task.summary && task.summary.best_concurrency];
+  const summary = task.summary || {};
+  const recommendation = task.recommendation || summary.recommendation || {};
+  const candidates = [
+    task.best_concurrency,
+    task.recommended_concurrency,
+    recommendation.best_concurrency,
+    summary.best_concurrency,
+  ];
   for (let i = 0; i < candidates.length; i += 1) {
     if (hasNum(candidates[i])) return Number(candidates[i]);
   }
@@ -41,6 +54,31 @@ const operations = ref<any>(null);
 const versionCompare = ref<any>(null);
 const briefBusy = ref(false);
 const briefResult = ref<any>(null);
+
+// 模块运营报告：dial=拨测管理、stress=压测管理、monitor=监测管理、all=全局（保持全部内容）
+const scopeKey = computed<'dial' | 'stress' | 'monitor' | 'all'>(() => {
+  const raw = String(props.scope || 'all');
+  return raw === 'dial' || raw === 'stress' || raw === 'monitor' ? raw : 'all';
+});
+const pageDesc = computed(() => {
+  if (scopeKey.value === 'dial') {
+    return '拨测管理模块只读运营汇总：SLA 达成、容量摘要、模型版本对比与异常趋势；支持周报/月报导出。';
+  }
+  if (scopeKey.value === 'stress') {
+    return '压测管理模块只读运营汇总：最近压测任务摘要、异常任务与容量摘要；支持周报/月报导出。';
+  }
+  if (scopeKey.value === 'monitor') {
+    return '监测管理模块只读运营汇总：监测口径运营概览、目标可用性与健康状态、异常趋势；支持周报/月报导出。';
+  }
+  return '面向模型运营工程师的只读汇总：SLA、可用性、异常趋势、容量摘要、模型版本对比与每日运营简报；指标口径随页展示，缺失不按 0 处理。';
+});
+const showMonitorOverview = computed(() => scopeKey.value === 'all' || scopeKey.value === 'monitor');
+const showSla = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial');
+const showAvailability = computed(() => scopeKey.value === 'all' || scopeKey.value === 'monitor');
+const showIncidentTrend = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial' || scopeKey.value === 'monitor');
+const showCapacity = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial' || scopeKey.value === 'stress');
+const showVersion = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial');
+const showStressSummary = computed(() => scopeKey.value === 'stress');
 
 async function load(silent = false) {
   if (!silent) loading.value = true;
@@ -139,15 +177,35 @@ const availability = computed(() => {
   const monitoring = items.filter((i: any) => i.monitoring).length;
   return { total, online, monitoring, pct: total ? (online / total) * 100 : null };
 });
+function healthScoreOf(item: any): number | null {
+  const raw = item && item.score !== null && item.score !== undefined
+    ? item.score
+    : (item && item.score_detail ? item.score_detail.score : null);
+  return hasNum(raw) ? Number(raw) : null;
+}
+const avgHealthScore = computed(() => {
+  const vals = healthItems.value.map((item: any) => healthScoreOf(item)).filter((v: number | null) => v !== null) as number[];
+  if (!vals.length) return null;
+  return vals.reduce((a: number, b: number) => a + b, 0) / vals.length;
+});
+const scoredHealthCount = computed(() => healthItems.value.filter((item: any) => healthScoreOf(item) !== null).length);
 const availabilityRows = computed(() => healthItems.value.map((item: any) => ({
   id: item.target_id,
   name: item.target_name || item.target_id || '未命名目标',
   status: item.status || 'unknown',
   label: item.status_label || (item.status ? statusTone(item.status).label : '未评估'),
-  score: hasNum(item.score) ? Number(item.score) : null,
+  score: healthScoreOf(item),
   monitoring: !!item.monitoring,
   lastSample: (item.latest_sample && item.latest_sample.ts) || null,
 })));
+
+// 异常趋势按模块隔离：拨测只看 source=dial，监测看 source!==dial
+const scopedIncidents = computed(() => {
+  const list = incidents.value;
+  if (scopeKey.value === 'dial') return list.filter((it: any) => it && it.source === 'dial');
+  if (scopeKey.value === 'monitor') return list.filter((it: any) => it && it.source !== 'dial');
+  return list;
+});
 
 const incidentTrend = computed(() => {
   const days: any[] = [];
@@ -159,7 +217,7 @@ const incidentTrend = computed(() => {
   }
   const index: Record<string, any> = {};
   days.forEach((d: any) => { index[d.day] = d; });
-  incidents.value.forEach((it: any) => {
+  scopedIncidents.value.forEach((it: any) => {
     const ts = String((it && (it.created_at || it.first_seen_at || it.started_at)) || '').slice(0, 10);
     if (index[ts]) index[ts].count += 1;
   });
@@ -239,31 +297,174 @@ const opsSummary = computed(() => {
   };
 });
 
-const versionRows = computed(() => {
-  const items = (versionCompare.value && versionCompare.value.items) || [];
-  return items.filter((it: any) => it && it.changed);
-});
-const versionMeta = computed(() => {
-  const o = versionCompare.value || {};
-  const s = o.summary || {};
-  return { days: Number(o.days || 30), targets: Number(s.targets || 0), changed: Number(s.changed_targets || 0), truncated: !!o.truncated };
-});
-function versionDeltas(cmp: any): { label: string; text: string; tone: string }[] {
-  if (!cmp) return [];
-  const out: { label: string; text: string; tone: string }[] = [];
-  const push = (label: string, value: unknown, unit: string, betterWhenPositive: boolean) => {
-    if (!hasNum(value)) return;
-    const num = Number(value);
-    const sign = num > 0 ? '+' : '';
-    const tone = num === 0 ? '' : ((num > 0) === betterWhenPositive ? 'ok' : 'bad');
-    out.push({ label, text: `${sign}${fmtNum(num, 1)}${unit}`, tone });
-  };
-  push('成功率', cmp.success_rate_delta_pp, ' pp', true);
-  push('TTFT P95', cmp.ttft_p95_ms_delta, ' ms', false);
-  push('每卡吞吐', cmp.per_gpu_gen_tps_delta_pct, '%', true);
-  push('命中率', cmp.actual_hit_rate_delta_pp, ' pp', true);
-  return out;
+const STRESS_STATUS_LABELS: Record<string, string> = {
+  success: '成功',
+  partial: '部分成功',
+  failed: '失败',
+  cancelled: '已取消',
+  interrupted: '已中断',
+  circuit_open: '已熔断',
+  running: '运行中',
+  queued: '排队中',
+  skipped: '已跳过',
+};
+function stressStatusLabel(status: any): string {
+  const s = String(status || '');
+  return STRESS_STATUS_LABELS[s] || s || '未知';
 }
+function stressBadgeStatus(status: any): string {
+  const s = String(status || '');
+  return s === 'circuit_open' ? 'error' : (s || 'unknown');
+}
+const stressRows = computed(() => recentStress.value.map((task: any) => {
+  const s = task && task.summary ? task.summary : {};
+  return {
+    id: task && task.id,
+    name: (task && task.name) || '（未命名）',
+    kind: (task && task.kind) || 'single',
+    kindLabel: task && task.kind === 'group' ? '任务组' : '单任务',
+    statusLabel: stressStatusLabel(task && task.status),
+    badgeStatus: stressBadgeStatus(task && task.status),
+    concurrency: hasNum(task && task.concurrency) ? Number(task.concurrency) : null,
+    successRate: hasNum(s.success_rate) ? Number(s.success_rate) : null,
+    perGpu: hasNum(s.per_gpu_gen_tps) ? Number(s.per_gpu_gen_tps) : null,
+    createdAt: (task && task.created_at) || '',
+  };
+}));
+const stressStats = computed(() => {
+  const list = recentStress.value;
+  const abnormalStatuses = ['failed', 'partial', 'interrupted', 'circuit_open'];
+  const abnormal = list.filter((task: any) => abnormalStatuses.includes(String((task && task.status) || ''))).length;
+  let best: number | null = null;
+  list.forEach((task: any) => {
+    const val = bestConcurrency(task);
+    if (val !== null && (best === null || val > best)) best = val;
+  });
+  return { total: list.length, abnormal, best };
+});
+function openStressRecord(id: any) {
+  if (!id) return;
+  window.location.hash = '#/stress-records?open=' + encodeURIComponent(String(id));
+}
+
+const kpis = computed<any[]>(() => {
+  const scope = scopeKey.value;
+  if (scope === 'dial') {
+    const rate = todayStats.value.rate;
+    const ttft = ttftToday.value;
+    return [
+      {
+        label: '今日拨测成功率',
+        value: rate === null ? null : fmtNum(rate, 1),
+        unit: '%',
+        tone: rate === null ? '' : (rate >= 99 ? 'ok' : (rate >= 95 ? 'warn' : 'bad')),
+        tip: '今日各轮拨测成功请求数 ÷ 总请求数；无样本时显示「—」，不按 0 处理。',
+        sub: rate === null ? '今日尚无拨测样本' : ('样本 ' + todayStats.value.rounds + ' 轮 / ' + todayStats.value.total + ' 请求'),
+      },
+      {
+        label: '今日最差 TTFT P95',
+        value: ttft === null ? null : fmtMs(ttft),
+        unit: '',
+        tone: ttft === null || slo.value.ttft_p95_ms === null ? '' : (ttft > slo.value.ttft_p95_ms ? 'bad' : 'ok'),
+        tip: '今日流式拨测各轮 TTFT P95 的最大值（最差轮）；无流式样本显示「—」。',
+        sub: ttft === null ? '今日无流式拨测样本' : ('样本 ' + ttftSampleCount.value + ' 轮' + (slo.value.ttft_p95_ms === null ? '' : ' · SLO ' + slo.value.ttft_p95_ms + ' ms')),
+      },
+      {
+        label: '平均每卡吞吐',
+        value: capacityAvgPerGpu.value === null ? null : fmtNum(capacityAvgPerGpu.value, 1),
+        unit: 't/s',
+        tone: '',
+        tip: '各目标最近一轮拨测每卡吞吐的算术平均。',
+        sub: capacityAvgPerGpu.value === null ? '暂无每卡吞吐样本' : '按目标最近一轮拨测计算',
+      },
+    ];
+  }
+  if (scope === 'monitor') {
+    const pct = availability.value.pct;
+    const avgScore = avgHealthScore.value;
+    return [
+      {
+        label: '目标在线率',
+        value: pct === null ? null : fmtNum(pct, 1),
+        unit: '%',
+        tone: pct === null ? '' : (pct >= 99 ? 'ok' : (pct >= 90 ? 'warn' : 'bad')),
+        tip: '未离线目标数 ÷ 评估目标数（当前快照，不含历史样本）。',
+        sub: availability.value.total ? (availability.value.online + ' / ' + availability.value.total + ' 个目标在线 · 监测中 ' + availability.value.monitoring) : '暂无评估目标',
+      },
+      {
+        label: '近 7 天新增异常',
+        value: incidentTrendTotal.value,
+        unit: '条',
+        tone: incidentTrendTotal.value > 0 ? 'warn' : 'ok',
+        tip: '仅统计监测来源（source 不为 dial）的异常，按首次发现时间落入近 7 天。',
+        sub: '来源：监测异常（最多 200 条）',
+      },
+      {
+        label: '平均健康分',
+        value: avgScore === null ? null : fmtNum(avgScore, 1),
+        unit: '分',
+        tone: avgScore === null ? '' : (avgScore >= 80 ? 'ok' : (avgScore >= 60 ? 'warn' : 'bad')),
+        tip: '仅统计已有健康分的目标；学习中与未评分目标不参与平均，缺失显示「—」。',
+        sub: avgScore === null ? '暂无健康分样本' : ('基于 ' + scoredHealthCount.value + ' / ' + healthItems.value.length + ' 个有分目标'),
+      },
+    ];
+  }
+  if (scope === 'stress') {
+    const st = stressStats.value;
+    return [
+      {
+        label: '最近压测任务数',
+        value: st.total,
+        unit: '个',
+        tone: '',
+        tip: '最近压测任务列表（最多 20 条）的条数。',
+        sub: '来源：最近 20 个压测任务',
+      },
+      {
+        label: '异常任务数',
+        value: st.abnormal,
+        unit: '个',
+        tone: st.abnormal > 0 ? 'warn' : 'ok',
+        tip: '最近任务中状态为失败、部分成功、已中断或已熔断的数量。',
+        sub: st.abnormal > 0 ? '含失败 / 部分成功 / 中断 / 熔断' : '最近任务均正常或进行中',
+      },
+      {
+        label: '最佳推荐并发',
+        value: st.best,
+        unit: '并发',
+        tone: '',
+        tip: '最近压测任务中推荐并发（best_concurrency）的最大值，缺失显示「—」。',
+        sub: st.best === null ? '暂无推荐并发数据' : '取最近任务中的最高推荐值',
+      },
+    ];
+  }
+  return [
+    {
+      label: '目标在线率',
+      value: availability.value.pct === null ? null : fmtNum(availability.value.pct, 1),
+      unit: '%',
+      tone: availability.value.pct === null ? '' : (availability.value.pct >= 99 ? 'ok' : (availability.value.pct >= 90 ? 'warn' : 'bad')),
+      tip: '未离线目标数 ÷ 评估目标数（当前快照，不含历史样本）。',
+      sub: availability.value.total ? (availability.value.online + ' / ' + availability.value.total + ' 个目标在线 · 监测中 ' + availability.value.monitoring) : '暂无评估目标',
+    },
+    {
+      label: '近 7 天新增异常',
+      value: incidentTrendTotal.value,
+      unit: '条',
+      tone: incidentTrendTotal.value > 0 ? 'warn' : 'ok',
+      tip: '按异常首次发现时间统计的近 7 天新增数量。',
+      sub: '来源：异常记录（最多 200 条）',
+    },
+    {
+      label: '平均每卡吞吐',
+      value: capacityAvgPerGpu.value === null ? null : fmtNum(capacityAvgPerGpu.value, 1),
+      unit: 't/s',
+      tone: '',
+      tip: '各目标最近一轮拨测每卡吞吐的算术平均。',
+      sub: capacityAvgPerGpu.value === null ? '暂无每卡吞吐样本' : '按目标最近一轮拨测计算',
+    },
+  ];
+});
 
 const briefDesc = computed(() => {
   const res = briefResult.value;
@@ -314,8 +515,10 @@ onMounted(() => load());
 
 <template>
   <div class="fade-in">
-    <PageHead title="运营报告" desc="面向模型运营工程师的只读汇总：SLA、可用性、异常趋势、容量摘要、模型版本对比与每日运营简报；指标口径随页展示，缺失不按 0 处理。">
+    <PageHead title="运营报告" :desc="pageDesc">
       <template #actions>
+        <n-button v-if="!showMonitorOverview" size="small" quaternary @click="exportReport(7, 'csv')" title="导出近 7 天运营周报 CSV，并自动归档到数据目录 reports">导出周报</n-button>
+        <n-button v-if="!showMonitorOverview" size="small" quaternary @click="exportReport(30, 'html')" title="导出近 30 天运营月报 HTML，并自动归档到数据目录 reports">导出月报</n-button>
         <n-button type="primary" :loading="briefBusy" @click="generateBrief">生成今日简报</n-button>
         <n-button :loading="refreshing" @click="load(true)">刷新</n-button>
       </template>
@@ -335,16 +538,36 @@ onMounted(() => load());
 
     <template v-else-if="!error">
       <div class="kpi-grid kpi-grid-3 mb16">
-        <Kpi label="目标在线率" :value="availability.pct === null ? null : fmtNum(availability.pct, 1)" unit="%"
-          :tone="availability.pct === null ? '' : (availability.pct >= 99 ? 'ok' : (availability.pct >= 90 ? 'warn' : 'bad'))"
-          tip="未离线目标数 ÷ 评估目标数（当前快照，不含历史样本）。" :sub="availability.total ? (availability.online + ' / ' + availability.total + ' 个目标在线 · 监测中 ' + availability.monitoring) : '暂无评估目标'" />
-        <Kpi label="近 7 天新增异常" :value="incidentTrendTotal" unit="条" :tone="incidentTrendTotal > 0 ? 'warn' : 'ok'"
-          tip="按异常首次发现时间统计的近 7 天新增数量。" sub="来源：异常记录（最多 200 条）" />
-        <Kpi label="平均每卡吞吐" :value="capacityAvgPerGpu === null ? null : fmtNum(capacityAvgPerGpu, 1)" unit="t/s" tone=""
-          tip="各目标最近一轮拨测每卡吞吐的算术平均。" :sub="capacityAvgPerGpu === null ? '暂无每卡吞吐样本' : '按目标最近一轮拨测计算'" />
+        <Kpi v-for="k in kpis" :key="k.label" v-bind="k" />
       </div>
 
-      <div class="card card-pad mb16" v-if="opsSummary">
+      <div v-if="showStressSummary" class="card card-pad mb12">
+        <SectionHead title="压测任务摘要" desc="最近压测任务（最多 20 条）；成功率与每卡吞吐来自任务汇总，缺失显示「—」；点击行查看任务报告">
+          <template #actions>
+            <n-button size="small" quaternary @click="go('#/stress-records')">查看全部记录</n-button>
+          </template>
+        </SectionHead>
+        <EmptyState v-if="!stressRows.length" title="暂无压测任务" desc="到「执行压测」页发起单任务或参数矩阵后，这里会显示最近任务摘要。" />
+        <div v-else class="table-wrap">
+          <table class="table dense">
+            <thead><tr><th>名称</th><th>类型</th><th>状态</th><th class="num">并发</th><th class="num">成功率</th><th class="num">每卡吞吐</th><th>创建时间</th></tr></thead>
+            <tbody>
+              <tr v-for="row in stressRows" :key="row.id" class="table-click" tabindex="0"
+                  @click="openStressRecord(row.id)" @keydown.enter.self.prevent="openStressRecord(row.id)" @keydown.space.self.prevent="openStressRecord(row.id)">
+                <td class="cell-strong">{{ row.name }}</td>
+                <td><span class="badge" :class="row.kind === 'group' ? 'badge-purple' : 'badge-info'">{{ row.kindLabel }}</span></td>
+                <td><StBadge :status="row.badgeStatus" :label="row.statusLabel" /></td>
+                <td class="num mono">{{ row.concurrency === null ? '—' : row.concurrency }}</td>
+                <td class="num mono">{{ row.successRate === null ? '—' : fmtNum(row.successRate, 1) + '%' }}</td>
+                <td class="num mono">{{ row.perGpu === null ? '—' : fmtNum(row.perGpu, 1) + ' t/s' }}</td>
+                <td class="small nowrap">{{ row.createdAt ? fmtTime(row.createdAt) : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card card-pad mb16" v-if="showMonitorOverview && opsSummary">
         <SectionHead :title="'运营概览（监测口径 · 近 ' + opsSummary.days + ' 天）'" desc="基于常态监测样本与异常记录聚合；「—」表示样本不足，不按 0 处理">
           <template #actions>
             <n-button size="small" quaternary @click="exportReport(7, 'csv')" title="导出近 7 天运营周报 CSV，并自动归档到数据目录 reports">导出周报</n-button>
@@ -369,8 +592,8 @@ onMounted(() => load());
         <div class="small muted">{{ opsSummary.note }}</div>
       </div>
 
-      <div class="grid g2 mb12" style="align-items:start">
-        <div class="card card-pad">
+      <div v-if="showSla || showAvailability" :class="showSla && showAvailability ? 'grid g2 mb12' : 'mb12'" style="align-items:start">
+        <div v-if="showSla" class="card card-pad">
           <SectionHead title="SLA 达成" desc="当前值与默认 SLO 目标对比；「—」表示暂无样本" />
           <div class="table-wrap">
             <table class="table dense">
@@ -392,7 +615,7 @@ onMounted(() => load());
           </div>
         </div>
 
-        <div class="card card-pad">
+        <div v-if="showAvailability" class="card card-pad">
           <SectionHead title="可用性" desc="各目标当前监测状态与最近采样时间" />
           <EmptyState v-if="!availabilityRows.length" title="暂无监测数据" desc="开启健康监测后，这里会显示各目标的可用性状态。" />
           <div v-else class="table-wrap">
@@ -412,13 +635,13 @@ onMounted(() => load());
         </div>
       </div>
 
-      <div class="card card-pad mb12">
-        <SectionHead title="异常趋势" desc="近 7 天新增异常数量（按首次发现时间）" />
+      <div v-if="showIncidentTrend" class="card card-pad mb12">
+        <SectionHead title="异常趋势" :desc="'近 7 天新增异常数量（按首次发现时间）' + (scopeKey === 'dial' ? ' · 仅拨测来源' : (scopeKey === 'monitor' ? ' · 仅监测来源' : ''))" />
         <ChartBox v-if="incidentTrendOption" :option="incidentTrendOption" height="200px" />
         <EmptyState v-else title="近 7 天没有新增异常" desc="出现异常后，这里会显示按天分布的趋势。" />
       </div>
 
-      <div class="card card-pad">
+      <div v-if="showCapacity" class="card card-pad">
         <SectionHead title="容量摘要" desc="每卡吞吐来自最近一轮拨测；推荐并发来自最近压测任务（若提供）" />
         <EmptyState v-if="!capacityRows.length" title="暂无目标" desc="登记目标并完成拨测后，这里会显示容量摘要。" />
         <div v-else class="table-wrap">
@@ -437,51 +660,7 @@ onMounted(() => load());
         </div>
       </div>
 
-      <div class="card card-pad mt12">
-        <SectionHead :title="'模型版本对比（近 ' + versionMeta.days + ' 天）'" desc="同一目标更换模型名后，按拨测记录对比各版本表现；成功率按请求加权，延迟与吞吐为各轮平均，缺失指标显示「—」">
-          <template #actions>
-            <span class="small muted">已切换版本的目标 {{ versionMeta.changed }} / {{ versionMeta.targets }} 个</span>
-          </template>
-        </SectionHead>
-        <Callout v-if="versionMeta.truncated" tone="info" title="窗口内拨测记录超过 5000 条">
-          仅统计最近 5000 条拨测记录，结论可能偏向近期版本。
-        </Callout>
-        <EmptyState v-if="!versionRows.length" title="近 30 天没有模型版本变化" desc="当同一目标切换模型名并完成拨测后，这里会自动对比新旧版本的成功率、TTFT 与每卡吞吐。" />
-        <div v-else class="table-wrap">
-          <table class="table dense">
-            <thead>
-              <tr><th>目标 / 模型版本</th><th>轮次 / 请求</th><th class="num">成功率</th><th class="num">TTFT P95</th><th class="num">每卡吞吐</th><th class="num">命中率</th><th>最近拨测</th></tr>
-            </thead>
-            <tbody>
-              <template v-for="it in versionRows" :key="it.target_id">
-                <tr v-for="(v, idx) in it.versions" :key="it.target_id + ':' + v.model_name">
-                  <td>
-                    <span :class="idx === 0 ? 'cell-strong' : 'small muted'">{{ it.target_name || it.target_id }}</span>
-                    <span class="mono" style="margin-left:8px">{{ v.model_name }}</span>
-                    <span style="margin-left:6px"><StBadge v-if="idx === 0" status="running" label="最新" /></span>
-                  </td>
-                  <td class="small">{{ v.rounds }} 轮<template v-if="v.requests !== null && v.requests !== undefined"> / {{ v.requests }} 请求</template></td>
-                  <td class="num mono">{{ v.success_rate === null ? '—' : fmtNum(v.success_rate, 1) + '%' }}</td>
-                  <td class="num mono">{{ v.ttft_p95_ms === null ? '—' : fmtMs(v.ttft_p95_ms) }}</td>
-                  <td class="num mono">{{ v.per_gpu_gen_tps === null ? '—' : fmtNum(v.per_gpu_gen_tps, 1) + ' t/s' }}</td>
-                  <td class="num mono">{{ v.actual_hit_rate === null ? '—' : fmtNum(v.actual_hit_rate, 1) + '%' }}</td>
-                  <td class="small nowrap">{{ v.last_at ? fmtDateTime(v.last_at) : '—' }}</td>
-                </tr>
-                <tr v-if="it.comparison">
-                  <td colspan="7" class="small muted">
-                    最新「{{ it.comparison.latest_model }}」对比上一版本「{{ it.comparison.previous_model }}」：
-                    <template v-if="versionDeltas(it.comparison).length">
-                      <span v-for="d in versionDeltas(it.comparison)" :key="d.label" class="mono"
-                            :style="{ marginLeft: '10px', color: d.tone === 'ok' ? 'var(--st-ok)' : (d.tone === 'bad' ? 'var(--st-bad)' : 'inherit') }">{{ d.label }} {{ d.text }}</span>
-                    </template>
-                    <template v-else>两版本均缺少可对比指标</template>
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <VersionCompareTable v-if="showVersion" :data="versionCompare" class="mt12" />
     </template>
   </div>
 </template>

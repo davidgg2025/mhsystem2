@@ -21,8 +21,16 @@ export interface ParsedRoute {
   alias: boolean;
 }
 
+// 旧路由兼容：模块化改造后保留旧地址可用，内部统一跳到新页签
 const ROUTE_ALIASES: Record<string, { name: string; query?: Record<string, string> }> = {
-  dial: { name: 'dial-management', query: { tab: 'strategies' } },
+  dial: { name: 'dial-test' },
+  'dial-management': { name: 'dial-strategies' },
+  'dial-overview': { name: 'history' },
+  stress: { name: 'stress-run' },
+  'stress-overview': { name: 'reports' },
+  'stress-compare': { name: 'stress-analysis' },
+  'monitor-overview': { name: 'monitor' },
+  operations: { name: 'dial-operations' },
 };
 
 export function parseRouteHash(rawHash: string, knownViews: Record<string, unknown>): ParsedRoute {
@@ -32,9 +40,26 @@ export function parseRouteHash(rawHash: string, knownViews: Record<string, unkno
   if (queryPart) {
     new URLSearchParams(queryPart).forEach((v, k) => { query[k] = v; });
   }
-  // 兼容旧入口：拨测管理里的“时间日历”页签已拆为独立页面
-  if (pathPart === 'dial-management' && query.tab === 'calendar') {
-    return { name: 'calendar', query: {}, alias: true };
+  // 兼容旧的“拨测任务”页签地址：策略 / 计划 / 时间日历分别导向新页签
+  if (pathPart === 'dial-management') {
+    const tab = query.tab;
+    delete query.tab;
+    if (tab === 'calendar') return { name: 'calendar', query: {}, alias: true };
+    if (tab === 'plans') return { name: 'dial-plans', query, alias: true };
+    return { name: 'dial-strategies', query, alias: true };
+  }
+  // 兼容旧深链：带记录参数的历史/压测总览地址自动落到对应记录页
+  if (pathPart === 'history' && (query.open || query.status || query.page || query.keyword)) {
+    return { name: 'dial-records', query, alias: true };
+  }
+  if (pathPart === 'reports') {
+    if (query.compare) {
+      const ids = String(query.compare).split(',').filter((x) => x.length).slice(0, 4);
+      if (ids.length >= 2) return { name: 'stress-analysis', query: { ids: ids.map(encodeURIComponent).join(',') }, alias: true };
+    }
+    if (query.open || query.status || query.page || query.keyword) {
+      return { name: 'stress-records', query, alias: true };
+    }
   }
   const alias = ROUTE_ALIASES[pathPart];
   const known = pathPart && Object.prototype.hasOwnProperty.call(knownViews, pathPart);
@@ -58,7 +83,7 @@ export function describeRoute(name: string, query: string | URLSearchParams | un
   if (openId) parts.push(`记录 ${String(openId).slice(0, 8)}`);
   if (incId) parts.push(`异常 ${String(incId).slice(0, 12)}`);
   if (focusId) {
-    const focusLabel = name === 'dial-management' ? '计划' : name === 'targets' ? '目标' : '对象';
+    const focusLabel = name === 'dial-plans' ? '计划' : name === 'targets' ? '目标' : '对象';
     parts.push(`${focusLabel} ${String(focusId).slice(0, 12)}`);
   }
   if (targetId) parts.push(`目标 ${String(targetId).slice(0, 12)}`);

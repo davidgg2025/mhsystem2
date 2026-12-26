@@ -479,7 +479,7 @@ const runRows = computed(() => {
 });
 
 function goDial() {
-  window.location.hash = '#/dial';
+  window.location.hash = '#/dial-strategies';
 }
 
 onMounted(async () => {

@@ -13,9 +13,10 @@ const MODULES = [
     desc: '验证模型连通性、TTFT / TPOT 与缓存命中率；支持手动策略与定时计划，独立留存拨测历史与告警。',
     primary: { label: '进入拨测总览', hash: '#/history' },
     links: [
-      { label: '拨测任务 / 计划', hash: '#/dial-management' },
+      { label: '拨测测试', hash: '#/dial-test' },
+      { label: '拨测策略', hash: '#/dial-strategies' },
+      { label: '拨测计划', hash: '#/dial-plans' },
       { label: '拨测告警', hash: '#/dial-alerts' },
-      { label: '拨测设置', hash: '#/dial-settings' },
     ],
     icon: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   },
@@ -26,9 +27,10 @@ const MODULES = [
     desc: '单任务与参数矩阵容量评估，定位最佳并发与吞吐拐点；压测任务、报告与对比独立成链，不受拨测/监测影响。',
     primary: { label: '进入压测总览', hash: '#/reports' },
     links: [
-      { label: '压测任务', hash: '#/stress' },
-      { label: '压测对比', hash: '#/stress-compare' },
-      { label: '压测设置', hash: '#/stress-settings' },
+      { label: '执行压测', hash: '#/stress-run' },
+      { label: '压测策略', hash: '#/stress-strategies' },
+      { label: '压测记录', hash: '#/stress-records' },
+      { label: '数据分析', hash: '#/stress-analysis' },
     ],
     icon: '<path d="M3 17l4-6 3 3 4-7 3 4 4-6M3 21h18" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   },
@@ -40,7 +42,7 @@ const MODULES = [
     primary: { label: '进入监测总览', hash: '#/monitor' },
     links: [
       { label: '监测告警', hash: '#/monitor-alerts' },
-      { label: '监测设置', hash: '#/monitor-settings' },
+      { label: '数据分析', hash: '#/monitor-analysis' },
     ],
     icon: '<path d="M3 12h4l2-5 3 10 2-5h7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
   },
@@ -187,9 +189,9 @@ const todoStats = computed(() => {
         ? `监测中 ${o.monitoringCount} 个目标` + (o.sampledCount ? ` · 已有 ${o.sampledCount} 个目标采样` : '')
         : (o.sampledCount ? `已有 ${o.sampledCount} 个目标采样` : '尚未开始监测'),
       tone: o.degraded > 0 ? 'is-warn' : '', hash: '#/monitor' },
-    { key: 'dial', label: '最近失败拨测', value: loading.value ? '—' : failedCount, hint: errCount ? `拨测告警 ${errCount} 条待处置` : (o.dialsTotal ? `累计 ${o.dialsTotal} 条记录` : '暂无拨测记录'), tone: failedCount > 0 ? 'is-warn' : '', hash: '#/history' },
+    { key: 'dial', label: '最近失败拨测', value: loading.value ? '—' : failedCount, hint: errCount ? `拨测告警 ${errCount} 条待处置` : (o.dialsTotal ? `累计 ${o.dialsTotal} 条记录` : '暂无拨测记录'), tone: failedCount > 0 ? 'is-warn' : '', hash: '#/dial-records' },
     { key: 'running', label: '运行中', value: loading.value ? '—' : o.runningTotal, hint: `监测 ${o.monitorRunning ? '运行中' : '已停止'} · 压测 ${o.stressRunning} 个`, tone: '', hash: '#/monitor' },
-    { key: 'report', label: '最近运营报告', value: loading.value ? '—' : (report ? '已有' : '暂无'), hint: report ? report.name : '可在运营报告页生成简报', tone: '', hash: '#/operations' },
+    { key: 'report', label: '最近运营报告', value: loading.value ? '—' : (report ? '已有' : '暂无'), hint: report ? report.name : '可在各模块运营报告页生成简报', tone: '', hash: '#/dial-operations' },
   ];
 });
 
@@ -233,7 +235,7 @@ const todoItems = computed(() => {
       action: '查看记录',
       title: `${item.target_name || '目标'} · ${item.error_category || '拨测失败'}`,
       meta: `${item.error_message || '状态失败'} · ${fmtTime(item.created_at || '')}`,
-      hash: `#/history?open=${encodeURIComponent(item.id)}`,
+      hash: `#/dial-records?open=${encodeURIComponent(item.id)}`,
     });
   });
   data.value.stressTasks.filter((t: any) => STRESS_BAD.includes(String(t.status || ''))).forEach((item: any) => {
@@ -245,7 +247,7 @@ const todoItems = computed(() => {
       action: '查看任务',
       title: item.name || item.id || '压测任务',
       meta: `${STRESS_LABELS[item.status] || item.status || '异常'} · ${fmtTime(item.created_at || '')}`,
-      hash: `#/reports?open=${encodeURIComponent(item.id)}`,
+      hash: `#/stress-records?open=${encodeURIComponent(item.id)}`,
     });
   });
   return list.sort((a, b) => a.rank - b.rank).slice(0, 6);
@@ -308,7 +310,7 @@ function go(hash?: string) {
     <PageHead title="工作台" desc="模型运营组件：辅助模型运营工程师日常工作的本地单机工作台；拨测、压测、监测三条链路相互独立。">
       <template #actions>
         <n-button @click="go('#/targets')">管理模型目标</n-button>
-        <n-button type="primary" @click="go('#/dial-management')">发起拨测</n-button>
+        <n-button type="primary" @click="go('#/dial-test')">发起拨测</n-button>
       </template>
     </PageHead>
 
@@ -376,7 +378,7 @@ function go(hash?: string) {
             <div class="home-step-title">探测并拨测</div>
             <div class="small muted">探测服务能力后发起一轮拨测，确认连通性与 TTFT。</div>
           </div>
-          <n-button size="small" @click="go('#/dial-management')">去拨测</n-button>
+          <n-button size="small" @click="go('#/dial-test')">去拨测</n-button>
         </div>
         <div class="home-step">
           <span class="home-step-num">3</span>

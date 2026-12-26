@@ -12,7 +12,18 @@ import {
 } from '../utils';
 import { useSeq, useDebounced } from '../composables';
 
-const props = defineProps<{ query?: Record<string, string> }>();
+const props = defineProps<{ query?: Record<string, string>; section?: string }>();
+const section = computed(() => props.section || 'records');
+const isOverview = computed(() => section.value === 'overview');
+const routeBase = computed(() => (isOverview.value ? '#/reports' : '#/stress-records'));
+const pageTitle = computed(() => (isOverview.value ? '压测总览' : '压测记录'));
+const pageDesc = computed(() => (isOverview.value
+  ? '压测任务概览（仅压测数据）：任务统计、最近任务与快速入口；策略参数在「压测策略」编辑，发起压测请到「执行压测」。'
+  : '历史压测任务查询、报告导出、详情抽屉与横向对比（仅压测数据）；策略参数统一在「压测策略」弹窗维护。'));
+const overviewItems = ref<any[]>([]);
+const overviewTotal = ref(0);
+const overviewLoading = ref(true);
+const overviewError = ref('');
 
 // 配置差异的中文标签与影响说明（对比页高亮用）
 const CONFIG_LABELS: Record<string, [string, string]> = {
@@ -156,8 +167,9 @@ function syncHash() {
   if (kw) qs.set('keyword', kw);
   if (page.value > 0) qs.set('page', String(page.value + 1));
   if (detail.open && detailId) qs.set('open', String(detailId));
-  const hash = `#/reports${qs.toString() ? '?' + qs.toString() : ''}`;
-  if ((window.location.hash || '').split('?')[0] !== '#/reports') return;
+  const base = routeBase.value;
+  const hash = `${base}${qs.toString() ? '?' + qs.toString() : ''}`;
+  if ((window.location.hash || '').split('?')[0] !== base) return;
   if (window.location.hash !== hash) {
     window.history.replaceState(null, '', hash);
   }
@@ -470,7 +482,7 @@ async function confirmRerun() {
   rerunState.loading = true;
   try {
     await api.post(`/api/stress/tasks/${rerunState.record.id}/rerun`, {});
-    toast('已按原配置重新启动，可到「压测」页查看实时进度');
+    toast('已按原配置重新启动，可到「执行压测」页查看实时进度');
     rerunState.open = false;
     await loadList();
   } catch (e) {
@@ -527,11 +539,73 @@ function copyText(value: any) {
 
 function goComparePage() {
   const ids = selected.value.filter(Boolean);
-  window.location.hash = ids.length >= 2 ? `#/stress-compare?ids=${ids.map(encodeURIComponent).join(',')}` : '#/stress-compare';
+  window.location.hash = ids.length >= 2 ? `#/stress-analysis?ids=${ids.map(encodeURIComponent).join(',')}` : '#/stress-analysis';
 }
 
-const goStress = () => { window.location.hash = '#/stress'; };
+const goStress = () => { window.location.hash = '#/stress-run'; };
+const goStressRecords = () => { window.location.hash = '#/stress-records'; };
+const goStressStrategies = () => { window.location.hash = '#/stress-strategies'; };
 const goStressSettings = () => { window.location.hash = '#/stress-settings'; };
+
+async function loadOverview() {
+  overviewLoading.value = true;
+  overviewError.value = '';
+  try {
+    const res: any = await api.get('/api/stress/tasks?limit=200');
+    overviewItems.value = res.items || [];
+    overviewTotal.value = res.total ?? overviewItems.value.length;
+  } catch (e) {
+    overviewError.value = errorText(e);
+    overviewItems.value = [];
+    overviewTotal.value = 0;
+  } finally {
+    overviewLoading.value = false;
+  }
+}
+
+const overviewKpis = computed(() => {
+  const list = overviewItems.value;
+  const okCount = list.filter((x) => x.status === 'success').length;
+  const failCount = list.filter((x) => ['failed', 'circuit_open', 'interrupted', 'cancelled'].includes(x.status)).length;
+  const liveCount = list.filter((x) => ['running', 'queued'].includes(x.status)).length;
+  let best: number | null = null;
+  list.forEach((x) => {
+    const s = x.summary || {};
+    const rec = s.recommendation || x.recommendation || {};
+    const raw = rec.best_concurrency;
+    if (raw !== null && raw !== undefined && Number.isFinite(Number(raw))) {
+      const v = Number(raw);
+      if (best === null || v > best) best = v;
+    }
+  });
+  return [
+    { label: '压测任务总数', value: overviewTotal.value, unit: '个', sub: list.length < overviewTotal.value ? `统计最近 ${list.length} 条` : '全部任务', tone: '' },
+    { label: '成功任务', value: okCount, unit: '个', sub: '状态为成功', tone: okCount > 0 ? 'ok' : '' },
+    { label: '失败 / 熔断', value: failCount, unit: '个', sub: '失败、熔断、中断或取消', tone: failCount > 0 ? 'warn' : '' },
+    { label: '运行中 / 排队', value: liveCount, unit: '个', sub: '当前进行中的任务', tone: liveCount > 0 ? 'ok' : '' },
+    { label: '最佳推荐并发', value: best, unit: best === null ? '' : '并发', sub: '最近任务中满足 SLO 的最佳档位', tone: '' },
+  ];
+});
+const overviewRows = computed(() => overviewItems.value.slice(0, 6).map((it: any) => {
+  const s = it.summary || {};
+  return {
+    id: it.id,
+    name: it.name || '（未命名）',
+    kind: it.kind,
+    kindLabel: it.kind === 'group' ? '任务组' : '单任务',
+    target_name: it.target_name || '',
+    model_name: it.model_name || '',
+    status: it.status,
+    concurrency: it.concurrency,
+    success_rate: s.success_rate,
+    qps: s.qps,
+    per_gpu_gen_tps: s.per_gpu_gen_tps,
+    created_at: it.created_at,
+  };
+}));
+function openRecordFromOverview(id: string) {
+  window.location.hash = `#/stress-records?open=${encodeURIComponent(id)}`;
+}
 const REPORT_MORE_OPTIONS = [
   { label: '刷新', key: 'refresh' },
   { label: '压测设置', key: 'settings' },
@@ -542,12 +616,17 @@ function onReportMore(key: string) {
 }
 
 onMounted(async () => {
+  if (isOverview.value) {
+    await loadOverview();
+    hashReady = true;
+    return;
+  }
   const q = props.query || {};
-  // 兼容旧深链：对比统一在独立对比页呈现
+  // 兼容旧深链：对比统一在独立分析页呈现
   if (q.compare) {
     const ids = String(q.compare).split(',').filter((x) => x.length);
     if (ids.length >= 2 && ids.length <= 4) {
-      window.location.hash = '#/stress-compare?ids=' + ids.map(encodeURIComponent).join(',');
+      window.location.hash = '#/stress-analysis?ids=' + ids.map(encodeURIComponent).join(',');
       return;
     }
   }
@@ -611,14 +690,67 @@ const detailKpis = computed(() => {
 
 <template>
   <div class="fade-in reports-page">
-    <PageHead title="压测总览" desc="压测任务总览、历史查询、报告导出与横向对比（仅压测数据）；详情在右侧抽屉呈现，报告可一键导出。">
+    <PageHead :title="pageTitle" :desc="pageDesc">
       <template #actions>
-        <n-button @click="exportTasks">导出 CSV</n-button>
-        <n-button type="primary" :disabled="selected.length < 2" @click="goComparePage">对比分析（{{ selected.length }}）</n-button>
-        <MoreActions :options="REPORT_MORE_OPTIONS" @select="onReportMore" />
+        <template v-if="isOverview">
+          <n-button @click="loadOverview" :disabled="overviewLoading">刷新</n-button>
+          <n-button @click="goStressStrategies">压测策略</n-button>
+          <n-button type="primary" @click="goStress">发起压测</n-button>
+        </template>
+        <template v-else>
+          <n-button @click="exportTasks">导出 CSV</n-button>
+          <n-button type="primary" :disabled="selected.length < 2" @click="goComparePage">对比分析（{{ selected.length }}）</n-button>
+          <MoreActions :options="REPORT_MORE_OPTIONS" @select="onReportMore" />
+        </template>
       </template>
     </PageHead>
 
+    <template v-if="isOverview">
+      <div class="kpi-grid mb8">
+        <Kpi v-for="k in overviewKpis" :key="k.label" v-bind="k" />
+      </div>
+      <div class="small muted mb16">口径：统计最近 {{ overviewItems.length }} 条压测任务（共 {{ overviewTotal }} 条）；「—」表示暂无样本，不冒充 0。</div>
+
+      <Callout v-if="overviewError" tone="bad" title="压测概览加载失败" class="mb12">
+        原因：{{ overviewError }}。建议：确认平台进程仍在运行后重试。
+        <div style="margin-top:8px"><n-button size="small" @click="loadOverview">重试</n-button></div>
+      </Callout>
+      <div v-if="overviewLoading" class="card card-pad"><LoadingBlock :rows="4" /></div>
+      <div v-else class="card card-pad">
+        <SectionHead title="最近压测任务" desc="最近 6 条任务摘要；点击任意行查看完整记录与报告">
+          <template #actions>
+            <n-button size="small" @click="goStressRecords">查看全部记录 →</n-button>
+          </template>
+        </SectionHead>
+        <EmptyState v-if="!overviewRows.length" title="暂无压测任务" desc="到「执行压测」页选择模型目标与压测策略后发起一次压测，结果会自动出现在这里。">
+          <n-button type="primary" @click="goStress">去执行压测</n-button>
+        </EmptyState>
+        <div v-else class="table-wrap">
+          <table class="table dense">
+            <thead>
+              <tr><th>名称 / 模型与目标</th><th>类型</th><th>状态</th><th class="num">并发</th><th class="num">成功率</th><th class="num">QPS</th><th class="num">每卡吞吐</th><th>创建时间</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in overviewRows" :key="row.id" class="table-click" tabindex="0" @click="openRecordFromOverview(row.id)" @keydown.enter.self.prevent="openRecordFromOverview(row.id)" @keydown.space.self.prevent="openRecordFromOverview(row.id)">
+                <td>
+                  <div class="cell-strong truncate" :title="row.name">{{ row.name }}</div>
+                  <div class="small muted mono truncate" :title="row.model_name + (row.target_name ? ' · ' + row.target_name : '')">{{ row.model_name }}<template v-if="row.target_name"> · {{ row.target_name }}</template></div>
+                </td>
+                <td><span class="badge" :class="row.kind === 'group' ? 'badge-purple' : 'badge-info'">{{ row.kindLabel }}</span></td>
+                <td><StBadge :status="badgeStatus(row.status)" :label="statusLabel(row.status)" /></td>
+                <td class="num">{{ row.concurrency == null ? '—' : row.concurrency }}</td>
+                <td class="num">{{ fmtPct(row.success_rate, 1) }}</td>
+                <td class="num">{{ fmtNum(row.qps, 2) }}</td>
+                <td class="num">{{ fmtNum(row.per_gpu_gen_tps, 1) }}</td>
+                <td class="nowrap mono small">{{ fmtTime(row.created_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+
+    <template v-else>
     <FilterBar>
       <span class="filter-label">筛选</span>
       <n-input class="filter-grow" v-model:value="filters.keyword" placeholder="检索名称 / 目标 / 模型" clearable />
@@ -641,8 +773,8 @@ const detailKpis = computed(() => {
         <div style="margin-top:8px"><n-button size="small" @click="loadList">重试</n-button></div>
       </Callout>
       <div v-if="loading"><LoadingBlock :rows="4" /></div>
-      <EmptyState v-else-if="!rows.length" title="暂无压测记录" desc="到「压测」页发起单任务或参数矩阵，结束后会自动出现在这里。">
-        <n-button type="primary" @click="goStress">去压测</n-button>
+      <EmptyState v-else-if="!rows.length" title="暂无压测记录" desc="到「执行压测」页选择目标与压测策略发起压测，结束后会自动出现在这里。">
+        <n-button type="primary" @click="goStress">去执行压测</n-button>
       </EmptyState>
       <template v-else>
         <div class="table-wrap">
@@ -699,6 +831,7 @@ const detailKpis = computed(() => {
         </div>
       </template>
     </div>
+    </template>
 
     <Drawer v-if="detail.open" title="压测报告" size="wide"
       :subtitle="detail.record ? (detail.record.name + ' · ' + (detail.record.target_name || '') + ' · ' + fmtTime(detail.record.finished_at || detail.record.created_at) + '（本地时间）') : '加载中…'"

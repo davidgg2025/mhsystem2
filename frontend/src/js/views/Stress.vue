@@ -11,7 +11,21 @@ import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, fmtTokens, slotBadgeClass, errorText, metricHelp,
 } from '../utils';
 
-const props = defineProps<{ query?: Record<string, any> }>();
+const props = defineProps<{ query?: Record<string, any>; section?: string }>();
+const section = computed(() => props.section || 'all');
+const showStrategies = computed(() => section.value !== 'run');
+const showRun = computed(() => section.value !== 'strategies');
+const pageTitle = computed(() => (section.value === 'strategies' ? '压测策略' : '执行压测'));
+const pageDesc = computed(() => (section.value === 'strategies'
+  ? '以压测策略为中心管理压测参数；所有参数在「新增 / 编辑」弹窗中维护，策略只保存参数（不含模型目标），点「选用」后到「执行压测」启动。'
+  : '选择模型目标与压测策略后启动压测；同一张表单：档位填单值即单次压测，填多个值自动展开参数矩阵做容量评估并给出推荐并发。参数修改请到「压测策略」页签的编辑弹窗。'));
+const PICK_KEY = 'mh.stress.strategy';
+function rememberStrategy(id: string) {
+  try {
+    if (id) localStorage.setItem(PICK_KEY, id);
+    else localStorage.removeItem(PICK_KEY);
+  } catch (e) { /* 忽略存储失败 */ }
+}
 
 // 错误分类口径（与后端 error_type 一一对应）
 const ERROR_LABELS: Record<string, string> = {
@@ -252,7 +266,13 @@ async function loadAll() {
       form.target_id = targets.value[0].id;
     }
     if (!selectedStrategyId.value && templates.value.length) {
-      applyTemplate(templates.value[0], true);
+      const wanted = props.query && props.query.strategy;
+      let stored = '';
+      try { stored = localStorage.getItem(PICK_KEY) || ''; } catch (e) { stored = ''; }
+      const found = (wanted && templates.value.find((t: any) => t.id === wanted))
+        || (stored && templates.value.find((t: any) => t.id === stored))
+        || templates.value[0];
+      if (found) applyTemplate(found, true);
     }
     await restoreRunning();
   } catch (e) {
@@ -1455,8 +1475,19 @@ function applyDraftToConfigForm(d: any) {
 function applyTemplate(tpl: any, silent = false) {
   if (!tpl) return;
   selectedStrategyId.value = tpl.id || '';
+  rememberStrategy(tpl.id || '');
   applyDraftToConfigForm(templateToDraft(tpl.config || {}));
   if (!silent) toast('已选用压测策略：' + tpl.name);
+}
+
+function chooseStrategy(tpl: any) {
+  if (!tpl) return;
+  applyTemplate(tpl, true);
+  if (section.value === 'strategies') {
+    window.location.hash = '#/stress-run?strategy=' + encodeURIComponent(tpl.id);
+    return;
+  }
+  toast('已选用压测策略：' + tpl.name);
 }
 
 function onSelectStrategy(id: string) {
@@ -1690,9 +1721,11 @@ const conclusionText = computed(() => {
 
 <template>
   <div class="fade-in">
-    <PageHead title="压测任务" desc="先给结论与关键指标，再给依据与明细。同一张表单：档位填单值即单次压测，填多个值自动展开参数矩阵做容量评估并给出推荐并发。">
+    <PageHead :title="pageTitle" :desc="pageDesc">
       <template #actions>
-        <n-button @click="go('#/stress-compare')">对比分析</n-button>
+        <n-button v-if="section === 'strategies'" type="primary" @click="go('#/stress-run')">前往执行压测 →</n-button>
+        <n-button v-if="section === 'run'" @click="go('#/stress-strategies')">压测策略 →</n-button>
+        <n-button @click="go('#/stress-analysis')">数据分析</n-button>
         <n-button @click="go('#/stress-settings')">压测设置</n-button>
         <StBadge v-if="phase === 'running'" status="running" label="任务运行中" />
         <span v-if="!wsReady" title="实时通道暂不可用，页面每 2 秒自动刷新进度"><StBadge status="unknown" label="自动刷新（2 秒）" /></span>
@@ -1709,14 +1742,14 @@ const conclusionText = computed(() => {
       </Callout>
     </div>
 
-    <div v-if="!loading && !targets.length" class="card card-pad mb16">
+    <div v-if="showRun && !loading && !targets.length" class="card card-pad mb16">
       <Callout tone="warn" title="还没有可压测的模型目标">
         请先到 <a href="#/targets">模型目标</a> 页新增 OpenAI 兼容模型服务后再回来。
       </Callout>
     </div>
 
-    <div class="card card-pad mb16">
-      <SectionHead title="压测策略库" desc="策略只保存压测参数（不含模型目标）；所有参数在「新增 / 编辑」弹窗中维护，本页只负责选择策略与目标并发起压测">
+    <div v-if="showStrategies" class="card card-pad mb16">
+      <SectionHead title="压测策略库" desc="策略只保存压测参数（不含模型目标）；所有参数在「新增 / 编辑」弹窗中维护，点「选用」后到「执行压测」启动">
         <template #actions>
           <n-button size="small" @click="reloadTemplates">刷新</n-button>
           <n-button type="primary" size="small" @click="openNewStrategy">新增压测策略</n-button>
@@ -1735,7 +1768,7 @@ const conclusionText = computed(() => {
           <div class="small muted template-desc" :title="tpl.description" style="line-height:1.55">{{ tpl.description || '未填写说明' }}</div>
           <div class="small muted strategy-summary" :title="strategySummary(tpl)">{{ strategySummary(tpl) }}</div>
           <div class="flex flex-wrap strategy-actions" style="gap:6px;margin-top:auto">
-            <n-button size="tiny" type="primary" secondary :aria-label="'选用策略 ' + tpl.name" :disabled="tpl.id === selectedStrategyId" @click="applyTemplate(tpl)">{{ tpl.id === selectedStrategyId ? '已选用' : '选用' }}</n-button>
+            <n-button size="tiny" type="primary" secondary :aria-label="'选用策略 ' + tpl.name" :disabled="tpl.id === selectedStrategyId && section !== 'strategies'" @click="chooseStrategy(tpl)">{{ tpl.id === selectedStrategyId && section !== 'strategies' ? '已选用' : '选用' }}</n-button>
             <n-button v-if="!tpl.builtin" size="tiny" secondary :aria-label="'编辑策略 ' + tpl.name" @click="openEditStrategy(tpl)">编辑</n-button>
             <n-button size="tiny" secondary :aria-label="'复制策略 ' + tpl.name" @click="openCopyStrategy(tpl)">{{ tpl.builtin ? '复制为自定义' : '复制' }}</n-button>
             <n-button v-if="!tpl.builtin" size="tiny" secondary type="error" :aria-label="'删除策略 ' + tpl.name" @click="askDeleteStrategy(tpl)">删除</n-button>
@@ -1744,7 +1777,7 @@ const conclusionText = computed(() => {
       </div>
     </div>
 
-    <div class="card card-pad mb16 stress-run-card">
+    <div v-if="showRun" class="card card-pad mb16 stress-run-card">
       <SectionHead title="执行压测" desc="选择模型目标与压测策略后启动；需要调整参数请点策略的「编辑」，本页不直接改配置" />
 
       <div class="stress-run-grid">
@@ -1785,7 +1818,7 @@ const conclusionText = computed(() => {
             </div>
           </div>
           <Callout v-else tone="warn" title="尚未选择压测策略">
-            请先在上方策略库选择已有策略，或点击「新增压测策略」创建完整配置。
+            {{ showStrategies ? '请先在上方策略库选择已有策略，或点击「新增压测策略」创建完整配置。' : '请先到「压测策略」页签选择或新增策略。' }}
           </Callout>
 
           <Callout v-if="contextExceeded" tone="bad" title="超出最大上下文">
@@ -1849,7 +1882,7 @@ const conclusionText = computed(() => {
       </div>
     </div>
 
-    <div class="dial-result">
+    <div v-if="showRun" class="dial-result">
         <div v-if="phase === 'running'" class="flex-col" style="gap:16px">
           <div class="card card-pad" style="position:sticky;top:8px;z-index:20">
             <SectionHead :title="currentKind === 'group' ? '参数矩阵运行中' : '压测任务运行中'"

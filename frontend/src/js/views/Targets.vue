@@ -695,7 +695,7 @@ async function commitImport() {
 
 const importSummary = computed(() => (importModal.preview && importModal.preview.summary) || { create: 0, duplicate: 0, error: 0 });
 const localSample = () => openCreate(true);
-const goDial = (t: any) => { window.location.hash = '#/dial?target=' + t.id; };
+const goDial = (t: any) => { window.location.hash = '#/dial-test?target=' + t.id; };
 
 // 深链指定的目标：目标列表可能晚一拍才就绪（慢盘或接口排队），先尝试，未命中则等列表更新再补开
 let focusPending = '';

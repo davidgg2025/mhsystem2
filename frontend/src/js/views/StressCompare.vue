@@ -94,8 +94,8 @@ function syncHash() {
   if (!hashReady) return;
   const qs = new URLSearchParams();
   if (selected.value.length) qs.set('ids', selected.value.join(','));
-  const hash = `#/stress-compare${qs.toString() ? '?' + qs.toString() : ''}`;
-  if ((window.location.hash || '').split('?')[0] !== '#/stress-compare') return;
+  const hash = `#/stress-analysis${qs.toString() ? '?' + qs.toString() : ''}`;
+  if ((window.location.hash || '').split('?')[0] !== '#/stress-analysis') return;
   if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
 }
 
@@ -277,9 +277,9 @@ watch(selected, () => { if (!compare.loading) syncHash(); }, { deep: true });
 
 <template>
   <div class="fade-in stress-compare-page">
-    <PageHead title="压测对比" desc="勾选 2–4 个压测任务，自动对齐配置差异、对比关键指标并给出结论；支持复制结论与导出 CSV。">
+    <PageHead title="数据分析" desc="压测任务横向对比：勾选 2–4 个压测任务，自动对齐配置差异、对比关键指标并给出结论；支持复制结论与导出 CSV。">
       <template #actions>
-        <n-button quaternary @click="go('#/stress')">发起压测</n-button>
+        <n-button quaternary @click="go('#/stress-run')">发起压测</n-button>
         <n-button quaternary @click="go('#/stress-settings')">对比阈值</n-button>
         <n-button :loading="loading" @click="loadTasks">刷新任务</n-button>
         <n-button :disabled="!compare.data" @click="copyCompare">复制结论</n-button>
@@ -312,8 +312,8 @@ watch(selected, () => { if (!compare.loading) syncHash(); }, { deep: true });
         <div>{{ loadError }}</div>
         <n-button size="small" class="mt8" @click="loadTasks">重试</n-button>
       </Callout>
-      <EmptyState v-else-if="!rows.length" title="暂无可对比的压测任务" desc="先到压测任务页发起一次压测，完成后再回来对比。">
-        <n-button type="primary" size="small" @click="go('#/stress')">前往压测任务</n-button>
+      <EmptyState v-else-if="!rows.length" title="暂无可对比的压测任务" desc="先到「执行压测」页发起一次压测，完成后再回来对比。">
+        <n-button type="primary" size="small" @click="go('#/stress-run')">前往执行压测</n-button>
       </EmptyState>
       <div v-else class="table-wrap compare-picker">
         <table class="table dense">

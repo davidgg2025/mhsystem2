@@ -26,10 +26,10 @@ const MODULE_META: Record<string, any> = {
   },
   stress: {
     title: '压测设置',
-    desc: '压测上限、样本与任务组规则、对比分析阈值与报告保留；压测策略在压测任务页管理，仅作用于压测模块。',
+    desc: '压测上限、样本与任务组规则、对比分析阈值与报告保留；压测策略在「压测策略」页签管理，仅作用于压测模块。',
     saveLabel: '保存压测设置',
-    alertHash: '#/stress-compare',
-    alertLabel: '压测对比',
+    alertHash: '#/stress-analysis',
+    alertLabel: '数据分析',
     overviewHash: '#/reports',
     overviewLabel: '压测总览',
     sections: [
@@ -349,13 +349,13 @@ const targetOptions = computed(() => targets.value.map((t: any) => ({ id: t.id, 
             <div class="form-row"><label for="settings-report-retention">报告文件保留（天）</label><n-input-number v-model:value="form.report_retention_days" :min="1" :max="3650" :input-props="{ id: 'settings-report-retention', 'aria-label': '报告文件保留（天）' }" /></div>
           </div>
           <Callout class="mt12" tone="info" title="对比分析入口">
-            <div>在 <a href="#/stress-compare">压测对比</a> 页勾选 2–4 个任务即可查看结论、指标差异与配置差异，并导出 CSV。</div>
+            <div>在 <a href="#/stress-analysis">数据分析</a> 页勾选 2–4 个任务即可查看结论、指标差异与配置差异，并导出 CSV。</div>
           </Callout>
         </div>
 
         <Callout tone="info" title="压测策略已迁移">
-          <div>压测策略（原任务模板）已迁移到压测任务页的策略库，可直接新增、编辑与套用。</div>
-          <div class="mt8"><n-button size="small" @click="go('#/stress')">前往压测任务 →</n-button></div>
+          <div>压测策略（原任务模板）在「压测策略」页签的策略库中维护，可直接新增、编辑与套用。</div>
+          <div class="mt8"><n-button size="small" @click="go('#/stress-strategies')">前往压测策略 →</n-button></div>
         </Callout>
       </template>
 

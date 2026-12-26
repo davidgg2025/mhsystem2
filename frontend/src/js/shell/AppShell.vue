@@ -11,15 +11,37 @@ import TaskBar from './TaskBar.vue';
 import { refreshNotifications } from './notifications';
 import { parseRouteHash, describeRoute, type NavItem, type NavGroupDef, type PageMeta } from './route';
 
+interface ModuleTab {
+  key: string;
+  label: string;
+}
+interface ModuleDef {
+  key: string;
+  label: string;
+  base: string;
+  tabs: ModuleTab[];
+}
 interface ShellConfig {
   nav: NavItem[];
   navGroups: NavGroupDef[];
   pageMeta: PageMeta;
   views: Record<string, any>;
+  modules: ModuleDef[];
 }
 
 const props = defineProps<{ config: ShellConfig }>();
-const { nav, navGroups: navGroupDefs, pageMeta, views } = props.config;
+const { nav, navGroups: navGroupDefs, pageMeta, views, modules } = props.config;
+// 旧收藏/最近访问里保存过的旧路由键映射到新页签
+const LEGACY_NAV_ALIAS: Record<string, string> = {
+  dial: 'dial-test',
+  'dial-management': 'dial-strategies',
+  stress: 'stress-run',
+  'stress-compare': 'stress-analysis',
+  operations: 'dial-operations',
+};
+function resolveNavKey(key: string): string {
+  return LEGACY_NAV_ALIAS[key] || key;
+}
 
 const initialRoute = parseRouteHash(window.location.hash, views);
 const route = reactive({ name: initialRoute.name, query: initialRoute.query, key: 0 });
@@ -100,7 +122,18 @@ function refreshView() {
 }
 
 const currentView = computed(() => views[route.name] || views.dashboard);
+// 路由归属的模块：用于侧栏高亮与模块内横向子页签
+const moduleOfRoute = computed(() => modules.find((m) => m.tabs.some((t) => t.key === route.name)) || null);
+const currentModule = moduleOfRoute;
+function moduleBase(key: string): string {
+  const m = modules.find((x) => x.tabs.some((t) => t.key === key));
+  return m ? m.base : key;
+}
+function isNavActive(n: NavItem): boolean {
+  return moduleBase(n.key) === moduleBase(route.name);
+}
 const currentGroup = computed(() => {
+  if (currentModule.value) return currentModule.value.label;
   const g = navGroupDefs.find((x) => x.keys.includes(route.name));
   return g ? g.title : navGroupDefs[0].title;
 });
@@ -132,7 +165,9 @@ const navSections = computed(() => navGroupDefs.map((g) => ({
   // 低频入口（模块设置、压测对比）不占侧栏，仍可从模块页内入口与命令面板直达
   items: g.keys.map((key) => nav.find((n) => n.key === key)).filter((n): n is NavItem => Boolean(n) && !n!.hidden),
 })));
-const favItems = computed(() => store.favorites.map((key) => nav.find((n) => n.key === key)).filter((n): n is NavItem => Boolean(n)));
+const favItems = computed(() => store.favorites
+  .map((key) => nav.find((n) => n.key === resolveNavKey(key)))
+  .filter((n): n is NavItem => Boolean(n) && !n!.hidden));
 const stressRunning = computed(() => !!(running.value && running.value.stress && running.value.stress.active));
 const planRunningCount = computed(() => {
   const plans = (running.value && running.value.plans) || {};
@@ -146,14 +181,14 @@ const monitorCount = computed(() => {
 });
 const hasTaskbar = computed(() => runningCount.value > 0 || monitorCount.value > 0);
 const runningHash = computed(() => {
-  if (stressRunning.value) return 'stress';
-  if (planRunningCount.value > 0) return 'dial-management?tab=plans';
+  if (stressRunning.value) return 'stress-run';
+  if (planRunningCount.value > 0) return 'dial-plans';
   if (monitorCount.value > 0) return 'monitor';
-  return 'stress';
+  return 'stress-run';
 });
 function isNavRunning(n: NavItem) {
-  if (n.key === 'stress') return stressRunning.value;
-  if (n.key === 'dial-management') return planRunningCount.value > 0;
+  if (n.key === 'reports') return stressRunning.value;
+  if (n.key === 'history') return planRunningCount.value > 0;
   return false;
 }
 
@@ -183,8 +218,8 @@ function dialRecordItem(d: any) {
     label: `${d.target_name || '拨测记录'}${when ? ' · ' + when : ''}`,
     keywords: `${d.id} ${d.model_name || ''} ${d.status || ''}`,
     hint: `${recordStatusLabel(d.status)} · #${shortRecordId(d.id)}`,
-    icon: navIcon('history'),
-    run: () => go('history', { open: d.id }),
+    icon: navIcon('dial-records') || navIcon('history'),
+    run: () => go('dial-records', { open: d.id }),
   };
 }
 function stressRecordItem(t: any) {
@@ -195,8 +230,8 @@ function stressRecordItem(t: any) {
     label: `${t.name || '压测任务'}${when ? ' · ' + when : ''}`,
     keywords: `${t.id} ${t.target_name || ''} ${t.status || ''}`,
     hint: `${recordStatusLabel(t.status)} · #${shortRecordId(t.id)}`,
-    icon: navIcon('stress'),
-    run: () => go('reports', { open: t.id }),
+    icon: navIcon('stress-records') || navIcon('reports'),
+    run: () => go('stress-records', { open: t.id }),
   };
 }
 function incidentRecordItem(inc: any) {
@@ -303,16 +338,21 @@ const paletteItems = computed(() => {
     items.push({ id: `nav:${n.key}`, group: '页面', label: `打开 ${n.label}`, keywords: `${n.label} ${n.key}`, icon: n.icon, hint: (pageMeta[n.key] || pageMeta.dashboard)[0], run: () => go(n.key) });
   });
   items.push(
-    { id: 'act:dial', group: '操作', label: '发起一次单轮拨测', keywords: '拨测 测试 探测', hint: '拨测策略', run: () => go('dial-management', { tab: 'strategies' }) },
-    { id: 'act:plan', group: '操作', label: '新建拨测计划', keywords: '拨测 计划 调度 定时', hint: '拨测计划', run: () => go('dial-management', { tab: 'plans' }) },
-    { id: 'act:stress', group: '操作', label: '新建压测任务', keywords: '压测 并发 容量', hint: '压测与任务组', run: () => go('stress') },
-    { id: 'act:group', group: '操作', label: '新建任务组（参数矩阵）', keywords: '任务组 矩阵 最佳并发', hint: '压测与任务组', run: () => go('stress', { tab: 'group' }) },
-    { id: 'act:monitor', group: '操作', label: '查看健康监测与异常事件', keywords: '健康 监测 异常 事件', hint: '健康监测', run: () => go('monitor') },
+    { id: 'act:dial', group: '操作', label: '发起一次单轮拨测', keywords: '拨测 测试 探测', hint: '拨测测试', run: () => go('dial-test') },
+    { id: 'act:dial-strategies', group: '操作', label: '管理拨测策略', keywords: '拨测 策略 模板', hint: '拨测策略', run: () => go('dial-strategies') },
+    { id: 'act:plan', group: '操作', label: '新建拨测计划', keywords: '拨测 计划 调度 定时', hint: '拨测计划', run: () => go('dial-plans') },
+    { id: 'act:stress', group: '操作', label: '执行压测', keywords: '压测 并发 容量', hint: '执行压测', run: () => go('stress-run') },
+    { id: 'act:stress-strategies', group: '操作', label: '管理压测策略', keywords: '压测 策略 模板', hint: '压测策略', run: () => go('stress-strategies') },
+    { id: 'act:monitor', group: '操作', label: '查看健康监测与异常事件', keywords: '健康 监测 异常 事件', hint: '监测总览', run: () => go('monitor') },
     { id: 'act:dial-alerts', group: '操作', label: '查看拨测告警', keywords: '拨测 告警 SLO 确认 静默 异常 处置 待处理', hint: '拨测告警', run: () => go('dial-alerts') },
     { id: 'act:monitor-alerts', group: '操作', label: '查看监测告警', keywords: '监测 告警 离线 阈值 确认 静默 异常 处置 待处理', hint: '监测告警', run: () => go('monitor-alerts') },
-    { id: 'act:reports', group: '操作', label: '打开压测总览与报告', keywords: '报告 导出 压测', hint: '压测总览', run: () => go('reports') },
-    { id: 'act:compare', group: '操作', label: '压测对比分析', keywords: '对比 分析 归因 配置差异 压测', hint: '压测对比', run: () => go('stress-compare') },
-    { id: 'act:operations', group: '操作', label: '打开运营报告', keywords: '运营 报告 SLA 可用性 容量 周报', hint: '运营报告', run: () => go('operations') },
+    { id: 'act:reports', group: '操作', label: '打开压测记录与报告', keywords: '记录 报告 导出 压测', hint: '压测记录', run: () => go('stress-records') },
+    { id: 'act:compare', group: '操作', label: '压测数据分析', keywords: '对比 分析 归因 配置差异 压测', hint: '数据分析', run: () => go('stress-analysis') },
+    { id: 'act:dial-analysis', group: '操作', label: '拨测数据分析', keywords: '拨测 分析 版本 对比', hint: '数据分析', run: () => go('dial-analysis') },
+    { id: 'act:monitor-analysis', group: '操作', label: '监测数据分析', keywords: '监测 分析 健康分 维度', hint: '数据分析', run: () => go('monitor-analysis') },
+    { id: 'act:dial-operations', group: '操作', label: '拨测运营报告', keywords: '运营 报告 拨测 SLA 周报', hint: '运营报告', run: () => go('dial-operations') },
+    { id: 'act:stress-operations', group: '操作', label: '压测运营报告', keywords: '运营 报告 压测 容量 周报', hint: '运营报告', run: () => go('stress-operations') },
+    { id: 'act:monitor-operations', group: '操作', label: '监测运营报告', keywords: '运营 报告 监测 可用性 周报', hint: '运营报告', run: () => go('monitor-operations') },
     { id: 'act:refresh', group: '操作', label: '刷新当前页面与状态', keywords: '刷新 reload', hint: 'F5 亦可', run: () => refreshView() },
     { id: 'act:help', group: '操作', label: '打开术语与口径速查', keywords: '术语 口径 帮助 说明', hint: '帮助', run: () => { store.helpOpen = true; } },
     { id: 'act:theme', group: '操作', label: `切换外观主题（当前：${THEME_LABELS[store.theme] || '跟随系统'}）`, keywords: '外观 主题 暗黑 深色 浅色 跟随系统 dark light theme', hint: '切换', run: () => cycleTheme() },
@@ -335,8 +375,8 @@ const paletteItems = computed(() => {
       label: p.name || p.id,
       keywords: p.name || '',
       hint: p.enabled === false ? '已暂停' : '计划',
-      icon: navIcon('dial-management'),
-      run: () => go('dial-management', { tab: 'plans', focus: p.id }),
+      icon: navIcon('dial-plans'),
+      run: () => go('dial-plans', { focus: p.id }),
     });
   });
   return items;
@@ -469,7 +509,7 @@ function skipToContent() {
       <template v-if="favItems.length">
         <div class="nav-group-title nav-fav-title">收藏</div>
         <nav class="nav">
-          <div v-for="n in favItems" :key="'fav-' + n.key" class="nav-item fav" :class="{ active: route.name === n.key, running: isNavRunning(n) }"
+          <div v-for="n in favItems" :key="'fav-' + n.key" class="nav-item fav" :class="{ active: isNavActive(n), running: isNavRunning(n) }"
                :title="n.label" role="button" tabindex="0" @click="go(n.key)" @keydown.enter="go(n.key)" @keydown.space.prevent="go(n.key)">
             <span v-html="n.icon"></span>
             <span class="nav-label">{{ n.label }}</span>
@@ -482,8 +522,8 @@ function skipToContent() {
       <template v-for="(g, gi) in navSections" :key="g.title">
         <div class="nav-group-title" :class="{ 'nav-group-title-gap': gi > 0 || favItems.length }">{{ g.title }}</div>
         <nav class="nav">
-          <div v-for="n in g.items" :key="n.key" class="nav-item" :class="{ active: route.name === n.key, running: isNavRunning(n), fav: isFavorite(n.key) }"
-               :title="n.label" role="button" tabindex="0" :aria-current="route.name === n.key ? 'page' : undefined"
+          <div v-for="n in g.items" :key="n.key" class="nav-item" :class="{ active: isNavActive(n), running: isNavRunning(n), fav: isFavorite(n.key) }"
+               :title="n.label" role="button" tabindex="0" :aria-current="isNavActive(n) ? 'page' : undefined"
                @click="go(n.key)" @keydown.enter="go(n.key)" @keydown.space.prevent="go(n.key)">
             <span v-html="n.icon"></span>
             <span class="nav-label">{{ n.label }}</span>
@@ -558,6 +598,13 @@ function skipToContent() {
         </div>
       </header>
       <main id="main-content" class="content" tabindex="-1">
+        <div v-if="currentModule" class="module-tabs-bar">
+          <div class="segmented page-tabs module-tabs" role="tablist" :aria-label="currentModule.label + '子模块页签'">
+            <button v-for="t in currentModule.tabs" :key="t.key" type="button" role="tab"
+              :aria-selected="route.name === t.key ? 'true' : 'false'" :class="{ active: route.name === t.key }"
+              @click="go(t.key)">{{ t.label }}</button>
+          </div>
+        </div>
         <component :is="currentView" :key="route.name + '-' + route.key" :query="route.query" />
       </main>
     </div>

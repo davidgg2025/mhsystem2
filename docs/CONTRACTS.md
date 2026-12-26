@@ -273,6 +273,19 @@ curl -s http://127.0.0.1:8765/api/health
 - **拨测策略**：策略库置顶，可直接「新增拨测策略」并编辑完整参数（请求模式、缓存场景与命中率、输入/输出、block、预热、温度、并发、ignore_eos），也保留从当前配置保存为策略；编辑弹窗同时更新名称、说明与参数并调用 `PUT /api/strategies/{id}`。
 - **布局**：拨测与压测页面不再使用 400px 粘性窄左栏；顺序调整为策略库（顶部全宽）→ 配置卡片（全宽、响应式三列分组，窄屏折叠）→ 结果/实时曲线（配置下方全宽）；所有表单控件与业务口径不变。
 
+## 0.12.0 模块化导航与模块内页签
+
+- **左侧导航**：收敛为三个业务模块入口——拨测管理、压测管理、监测管理（另有工作台/模型目标/模型体验、时间日历、系统设置）；原独立「运营报告」侧栏入口移除。
+- **模块内横向子页签**：由外壳 `AppShell.vue` 统一渲染（`.module-tabs-bar > .module-tabs`，窄屏横向滚动），每个模块页签固定且顺序一致：
+  - 拨测管理：拨测总览（`#/history`）、拨测策略（`#/dial-strategies`）、拨测测试（`#/dial-test`）、拨测计划（`#/dial-plans`）、拨测记录（`#/dial-records`）、拨测告警（`#/dial-alerts`）、数据分析（`#/dial-analysis`）、运营报告（`#/dial-operations`）、拨测设置（`#/dial-settings`）。
+  - 压测管理：压测总览（`#/reports`）、压测策略（`#/stress-strategies`）、执行压测（`#/stress-run`）、压测记录（`#/stress-records`）、数据分析（`#/stress-analysis`）、运营报告（`#/stress-operations`）、压测设置（`#/stress-settings`）。
+  - 监测管理：监测总览（`#/monitor`）、监测告警（`#/monitor-alerts`）、数据分析（`#/monitor-analysis`）、运营报告（`#/monitor-operations`）、监测设置（`#/monitor-settings`）。
+- **页面拆分与分区**：`History.vue` 以 `section=overview|records` 拆出拨测总览/拨测记录；`Reports.vue` 以 `section=overview|records` 拆出压测总览/压测记录；`Dial.vue` 以 `section=strategies|test` 拆出拨测策略/拨测测试；`Stress.vue` 以 `section=strategies|run` 拆出压测策略/执行压测。策略页只维护策略库（点「选用」直接带 `?strategy=` 跳到对应执行页，并用 `localStorage` 记住上次选择），执行页只保留执行区与结果区。
+- **运营报告分模块**：`Operations.vue` 新增 `scope`（`dial|stress|monitor|all`），按模块只展示各自 KPI/趋势/明细（拨测：SLA/异常趋势/SLA 与容量/版本对比；压测：任务摘要/容量摘要；监测：运营概览/可用性/异常趋势）；各模块页签调用同一接口源但前端按范围隔离（`source=dial` 与 `source!=dial`）；模型版本对比抽成 `VersionCompareTable.vue` 复用。
+- **数据分析页**：新增 `DialAnalysis.vue`（`#/dial-analysis`，`/api/dials/trend?range=24h|7d|all` 的 KPI、成功率/TTFT 双轴趋势、按目标聚合表与模型版本对比）与 `MonitorAnalysis.vue`（`#/monitor-analysis`，`/api/monitor/overview` 与 `/api/monitor/events` 的健康分柱图、五维对比表、事件分布）；压测对比升级为压测数据分析（`#/stress-analysis`，`StressCompare.vue`）。
+- **旧路由兼容**（`shell/route.ts`）：`dial`→`dial-test`；`dial-management?tab=plans`→`dial-plans`、`?tab=calendar`→`calendar`、`?tab=strategies`→`dial-strategies`；`dial-overview`→`history`；`history?open=...`→`dial-records`（保留查询参数）；`stress`→`stress-run`；`stress-overview`→`reports`；`reports?open=...`→`stress-records`；`reports?compare=ids`→`stress-analysis?ids=`；`stress-compare`→`stress-analysis`；`monitor-overview`→`monitor`；`operations`→`dial-operations`。命令面板、运行中任务条、通知与各页内入口同步指向新路由。
+- **清理**：删除已无引用的 `DialManagement.vue`；`style.css` 新增模块页签样式。
+
 ## 0.11.0 策略中心化整改与监测总览布局优化
 
 - **压测/拨测策略中心化**：压测任务页与拨测任务页本页不再直接配置策略参数，只保留「选择模型目标 → 选择/选用策略 → 启动」的执行区；所有参数统一在策略库点击「新增 / 编辑」弹窗中维护。
