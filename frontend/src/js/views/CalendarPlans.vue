@@ -531,9 +531,7 @@ onBeforeUnmount(() => {
         <div class="card card-pad">
           <SectionHead title="计划列表" desc="突出下次执行时间、生效时段、关联模型数与最近状态；跳过与失败原因就地展示" />
 
-          <EmptyState v-if="!planRows.length && !plansError" title="还没有拨测计划" desc="新建计划后，系统会按固定间隔对关联的多个模型执行拨测策略并记录结果。">
-            <n-button type="primary" @click="openCreate">新建计划</n-button>
-          </EmptyState>
+          <EmptyState v-if="!planRows.length && !plansError" title="还没有拨测计划" desc="点击右上角「新建计划」创建后，系统会按固定间隔对关联的多个模型执行拨测策略并记录结果。" />
 
           <div v-else-if="planRows.length" class="table-wrap">
             <table class="table plans-table" aria-label="拨测计划列表">

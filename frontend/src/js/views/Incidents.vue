@@ -1045,11 +1045,7 @@ onMounted(async () => {
     </div>
 
     <div class="card card-pad">
-      <SectionHead :title="filters.source === 'dial' ? '拨测告警列表' : '监测告警列表'" :desc="(filters.source === 'dial' ? '来自拨测 SLO 看门狗' : '来自监测事件') + '；按最近更新时间倒序，状态 / 目标 / 级别 / 来源筛选均由服务端生效'">
-        <template #actions>
-          <span class="small muted">共 {{ visibleItems.length }} / {{ total }} 条</span>
-        </template>
-      </SectionHead>
+      <SectionHead :title="filters.source === 'dial' ? '拨测告警列表' : '监测告警列表'" :desc="(filters.source === 'dial' ? '来自拨测 SLO 看门狗' : '来自监测事件') + '；按最近更新时间倒序，状态 / 目标 / 级别 / 来源筛选均由服务端生效'" />
 
       <FilterBar>
         <span class="filter-label">筛选</span>

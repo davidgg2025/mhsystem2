@@ -279,19 +279,11 @@ watch(selected, () => { if (!compare.loading) syncHash(); }, { deep: true });
   <div class="fade-in stress-compare-page">
     <PageHead title="数据分析" desc="压测任务横向对比：勾选 2–4 个压测任务，自动对齐配置差异、对比关键指标并给出结论；支持复制结论与导出 CSV。">
       <template #actions>
-        <n-button quaternary @click="go('#/stress-run')">发起压测</n-button>
-        <n-button quaternary @click="go('#/stress-settings')">对比阈值</n-button>
         <n-button :loading="loading" @click="loadTasks">刷新任务</n-button>
         <n-button :disabled="!compare.data" @click="copyCompare">复制结论</n-button>
         <n-button type="primary" :disabled="!compare.data" @click="exportCompareCsv">导出 CSV</n-button>
       </template>
     </PageHead>
-
-    <div class="compare-flow mb16">
-      <div class="compare-step"><span class="compare-step-num">1</span><div><strong>选择任务</strong><span>勾选 2–4 个已完成任务，自动记住选择</span></div></div>
-      <div class="compare-step"><span class="compare-step-num">2</span><div><strong>开始对比</strong><span>按阈值对齐指标并识别配置差异</span></div></div>
-      <div class="compare-step"><span class="compare-step-num">3</span><div><strong>查看结论</strong><span>复制归因结论或导出 CSV 复盘</span></div></div>
-    </div>
 
     <div class="card card-pad mb16">
       <SectionHead title="选择对比任务" desc="仅列出非运行中任务；也可点击「同配置对比」自动匹配最接近的历史任务">

@@ -6,7 +6,7 @@ import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock } from '../components.js';
 import { chartTheme } from '../components/chart';
-import { StBadge, Kpi, PageHead, MoreActions, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
+import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText,
 } from '../utils';
@@ -543,9 +543,6 @@ function goComparePage() {
 }
 
 const goStress = () => { window.location.hash = '#/stress-run'; };
-const goStressRecords = () => { window.location.hash = '#/stress-records'; };
-const goStressStrategies = () => { window.location.hash = '#/stress-strategies'; };
-const goStressSettings = () => { window.location.hash = '#/stress-settings'; };
 
 async function loadOverview() {
   overviewLoading.value = true;
@@ -606,15 +603,6 @@ const overviewRows = computed(() => overviewItems.value.slice(0, 6).map((it: any
 function openRecordFromOverview(id: string) {
   window.location.hash = `#/stress-records?open=${encodeURIComponent(id)}`;
 }
-const REPORT_MORE_OPTIONS = [
-  { label: '刷新', key: 'refresh' },
-  { label: '压测设置', key: 'settings' },
-];
-function onReportMore(key: string) {
-  if (key === 'refresh') applyFilters();
-  else if (key === 'settings') goStressSettings();
-}
-
 onMounted(async () => {
   if (isOverview.value) {
     await loadOverview();
@@ -692,15 +680,11 @@ const detailKpis = computed(() => {
   <div class="fade-in reports-page">
     <PageHead :title="pageTitle" :desc="pageDesc">
       <template #actions>
-        <template v-if="isOverview">
-          <n-button @click="loadOverview" :disabled="overviewLoading">刷新</n-button>
-          <n-button @click="goStressStrategies">压测策略</n-button>
-          <n-button type="primary" @click="goStress">发起压测</n-button>
-        </template>
+        <n-button v-if="isOverview" @click="loadOverview" :disabled="overviewLoading">刷新</n-button>
         <template v-else>
+          <n-button @click="applyFilters" :disabled="loading">刷新</n-button>
           <n-button @click="exportTasks">导出 CSV</n-button>
           <n-button type="primary" :disabled="selected.length < 2" @click="goComparePage">对比分析（{{ selected.length }}）</n-button>
-          <MoreActions :options="REPORT_MORE_OPTIONS" @select="onReportMore" />
         </template>
       </template>
     </PageHead>
@@ -717,11 +701,7 @@ const detailKpis = computed(() => {
       </Callout>
       <div v-if="overviewLoading" class="card card-pad"><LoadingBlock :rows="4" /></div>
       <div v-else class="card card-pad">
-        <SectionHead title="最近压测任务" desc="最近 6 条任务摘要；点击任意行查看完整记录与报告">
-          <template #actions>
-            <n-button size="small" @click="goStressRecords">查看全部记录 →</n-button>
-          </template>
-        </SectionHead>
+        <SectionHead title="最近压测任务" desc="最近 6 条任务摘要；点击任意行查看完整记录与报告" />
         <EmptyState v-if="!overviewRows.length" title="暂无压测任务" desc="到「执行压测」页选择模型目标与压测策略后发起一次压测，结果会自动出现在这里。">
           <n-button type="primary" @click="goStress">去执行压测</n-button>
         </EmptyState>

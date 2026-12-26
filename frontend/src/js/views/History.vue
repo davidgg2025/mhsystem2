@@ -6,7 +6,7 @@ import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { chartTheme } from '../components/chart';
 import { DialResultPanel } from '../components-result.js';
-import { StBadge, Kpi, PageHead, MoreActions, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
+import { StBadge, Kpi, PageHead, SectionHead, FilterBar, Callout, Drawer } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, slotBadgeClass, scenarioLabel, errorText, metricHelp, triggerLabel,
 } from '../utils';
@@ -95,7 +95,6 @@ const trendItems = ref<any[]>([]);
 const trendRange = ref('24h');
 const selectedMetrics = ref<string[]>(['ttft']);
 const keyword = ref('');
-const showDetail = ref(true);
 const filters = reactive({ target_id: '', time_slot: '', status: '' });
 const detail = reactive<{ open: boolean; loading: boolean; error: string; id: string; record: any }>({ open: false, loading: false, error: '', id: '', record: null });
 const delState = reactive<{ open: boolean; record: any; loading: boolean }>({ open: false, record: null, loading: false });
@@ -510,18 +509,6 @@ const trendOption = computed<any>(() => {
 watch(() => trendRange.value, () => loadTrend());
 
 const goDial = () => { window.location.hash = '#/dial-test'; };
-const goDialAlerts = () => { window.location.hash = '#/dial-alerts'; };
-const goDialSettings = () => { window.location.hash = '#/dial-settings'; };
-const HISTORY_MORE_OPTIONS = [
-  { label: '刷新', key: 'refresh' },
-  { label: '拨测告警', key: 'alerts' },
-  { label: '拨测设置', key: 'settings' },
-];
-function onHistoryMore(key: string) {
-  if (key === 'refresh') refreshAll();
-  else if (key === 'alerts') goDialAlerts();
-  else if (key === 'settings') goDialSettings();
-}
 
 onMounted(async () => {
   const q = props.query || {};
@@ -543,9 +530,8 @@ onMounted(async () => {
   <div class="fade-in">
     <PageHead :title="pageTitle" :desc="pageDesc">
       <template #actions>
+        <n-button @click="refreshAll">刷新</n-button>
         <n-button v-if="showRecords" @click="exportDials">导出 CSV</n-button>
-        <n-button type="primary" @click="goDial">发起拨测</n-button>
-        <MoreActions :options="HISTORY_MORE_OPTIONS" @select="onHistoryMore" />
       </template>
     </PageHead>
 
@@ -562,7 +548,6 @@ onMounted(async () => {
       <span class="filter-label">状态</span>
       <n-select style="width:120px" v-model:value="filters.status" :options="statusOptions" aria-label="按拨测状态筛选历史" />
       <n-input class="filter-grow" v-model:value="keyword" placeholder="检索目标 / 模型" clearable />
-      <n-button @click="applyFilters">查询</n-button>
       <n-button quaternary @click="resetFilters">重置</n-button>
     </FilterBar>
 
@@ -601,11 +586,10 @@ onMounted(async () => {
       <SectionHead title="拨测记录明细" :desc="'共 ' + total + ' 条 · 第 ' + (page + 1) + ' / ' + totalPages + ' 页 · 点击任意行查看完整指标、逐请求明细与服务端快照'">
         <template #actions>
           <span class="badge badge-muted" v-if="filters.time_slot">时间标签：{{ filters.time_slot }}</span>
-          <n-button size="small" @click="showDetail = !showDetail">{{ showDetail ? '收起明细' : '展开明细' }}</n-button>
         </template>
       </SectionHead>
 
-      <div v-show="showDetail">
+      <div>
         <Callout v-if="error" tone="bad" title="拨测记录加载失败" class="mb12">
           <div>{{ error }}</div>
           <div class="mt8">建议：确认本机服务仍在运行后重试；若为筛选条件问题可先重置筛选。</div>

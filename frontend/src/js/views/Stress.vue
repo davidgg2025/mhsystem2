@@ -1512,7 +1512,6 @@ function fillFromDetail() {
   strategyModal.open = true;
 }
 
-function go(hash: string) { window.location.hash = hash; }
 
 function toggleDraftImage(id: string) {
   const idx = strategyDraft.image_ids.indexOf(id);
@@ -1721,17 +1720,7 @@ const conclusionText = computed(() => {
 
 <template>
   <div class="fade-in">
-    <PageHead :title="pageTitle" :desc="pageDesc">
-      <template #actions>
-        <n-button v-if="section === 'strategies'" type="primary" @click="go('#/stress-run')">前往执行压测 →</n-button>
-        <n-button v-if="section === 'run'" @click="go('#/stress-strategies')">压测策略 →</n-button>
-        <n-button @click="go('#/stress-analysis')">数据分析</n-button>
-        <n-button @click="go('#/stress-settings')">压测设置</n-button>
-        <StBadge v-if="phase === 'running'" status="running" label="任务运行中" />
-        <span v-if="!wsReady" title="实时通道暂不可用，页面每 2 秒自动刷新进度"><StBadge status="unknown" label="自动刷新（2 秒）" /></span>
-        <n-button v-if="phase === 'running'" type="error" size="small" @click="askCancel">紧急停止</n-button>
-      </template>
-    </PageHead>
+    <PageHead :title="pageTitle" :desc="pageDesc" />
 
     <div v-if="loading" class="card card-pad mb16"><LoadingBlock :rows="4" /></div>
 
@@ -1768,7 +1757,7 @@ const conclusionText = computed(() => {
           <div class="small muted template-desc" :title="tpl.description" style="line-height:1.55">{{ tpl.description || '未填写说明' }}</div>
           <div class="small muted strategy-summary" :title="strategySummary(tpl)">{{ strategySummary(tpl) }}</div>
           <div class="flex flex-wrap strategy-actions" style="gap:6px;margin-top:auto">
-            <n-button size="tiny" type="primary" secondary :aria-label="'选用策略 ' + tpl.name" :disabled="tpl.id === selectedStrategyId && section !== 'strategies'" @click="chooseStrategy(tpl)">{{ tpl.id === selectedStrategyId && section !== 'strategies' ? '已选用' : '选用' }}</n-button>
+            <n-button size="tiny" type="primary" secondary :aria-label="(tpl.id === selectedStrategyId ? '去执行策略 ' : '选用策略 ') + tpl.name" @click="chooseStrategy(tpl)">{{ tpl.id === selectedStrategyId ? '去执行' : '选用' }}</n-button>
             <n-button v-if="!tpl.builtin" size="tiny" secondary :aria-label="'编辑策略 ' + tpl.name" @click="openEditStrategy(tpl)">编辑</n-button>
             <n-button size="tiny" secondary :aria-label="'复制策略 ' + tpl.name" @click="openCopyStrategy(tpl)">{{ tpl.builtin ? '复制为自定义' : '复制' }}</n-button>
             <n-button v-if="!tpl.builtin" size="tiny" secondary type="error" :aria-label="'删除策略 ' + tpl.name" @click="askDeleteStrategy(tpl)">删除</n-button>
@@ -1858,21 +1847,6 @@ const conclusionText = computed(() => {
 
         <div class="flex-col" style="gap:14px">
           <Callout v-if="formError" tone="bad" title="无法启动压测">{{ formError }}</Callout>
-
-          <Callout tone="info" title="启动摘要">
-            <span v-if="!selectedStrategy" class="muted">请选择压测策略后查看启动摘要。</span>
-            <span v-else-if="!isMulti">
-              并发 {{ tierState.concurrency[0] ?? '—' }} · {{ form.limit_mode === 'duration' ? matrix.duration_sec + ' 秒' : matrix.total_requests + ' 请求' }}
-              · QPS 上限 {{ Number(form.qps_limit) > 0 ? form.qps_limit : '不限' }}
-              · 输入 {{ tierState.inputTokens[0] ?? '—' }} / 输出 {{ tierState.maxTokens[0] ?? '—' }}
-              · {{ hitSummary(Number(tierState.hitRates[0] ?? 0)) }}
-            </span>
-            <span v-else>
-              共 {{ preview.count || tierState.count }} 个档位 · {{ form.limit_mode === 'duration' ? '单档 ' + matrix.duration_sec + ' 秒' : '每档 ' + matrix.total_requests + ' 请求' }}
-              · 冷却 {{ matrix.cooldown_sec }} 秒 · 重复 {{ matrix.repeats }} 次
-              <template v-if="preview.estimate"> · 预计请求 {{ preview.estimate.requests }} 条 · 总时长 {{ fmtDuration(preview.estimate.duration_sec) }}</template>
-            </span>
-          </Callout>
 
           <n-button type="primary" size="large" style="width:100%" @click="askStart" :disabled="phase === 'running' || !form.target_id || !selectedStrategy">
             {{ phase === 'running' ? '已有任务运行中' : '启动压测' }}

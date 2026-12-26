@@ -5,7 +5,7 @@ import { api } from '../api';
 import { toast } from '../store';
 import { ConfirmDialog, ChartBox, EmptyState, LoadingBlock, MetricHelp } from '../components.js';
 import { chartTheme } from '../components/chart';
-import { StBadge, Kpi, PageHead, MoreActions, SectionHead, Callout } from '../ui.js';
+import { StBadge, Kpi, PageHead, SectionHead, Callout } from '../ui.js';
 import {
   fmtMs, fmtNum, fmtPct, fmtTime, fmtDuration, slotBadgeClass, errorText, metricHelp,
 } from '../utils';
@@ -949,15 +949,6 @@ const confirmMessage = computed(() => {
 function go(hash: string) {
   window.location.hash = hash;
 }
-const MONITOR_MORE_OPTIONS = [
-  { label: '监测告警', key: 'alerts' },
-  { label: '监测设置', key: 'settings' },
-];
-function onMonitorMore(key: string) {
-  if (key === 'alerts') go('#/monitor-alerts');
-  else if (key === 'settings') go('#/monitor-settings');
-}
-
 watch(() => [selectedId.value, range.value], () => loadDetail());
 
 onMounted(async () => {
@@ -1050,7 +1041,6 @@ const selectedKpis = computed<any[]>(() => {
       <template #actions>
         <n-button v-if="!(status && status.running)" size="small" type="primary" @click="askStart" :disabled="!configured">开始监测</n-button>
         <n-button v-else size="small" type="error" @click="askStop">停止监测</n-button>
-        <MoreActions :options="MONITOR_MORE_OPTIONS" @select="onMonitorMore" />
       </template>
     </PageHead>
 
@@ -1083,7 +1073,6 @@ const selectedKpis = computed<any[]>(() => {
               · 启动 {{ status && status.started_at ? fmtTime(status.started_at) : '未启动' }}
             </span>
           </div>
-          <n-button size="small" @click="go('#/monitor-settings')">修改监测配置</n-button>
         </div>
         <div class="monitor-stat-grid">
           <div class="tm">
@@ -1113,8 +1102,7 @@ const selectedKpis = computed<any[]>(() => {
         </div>
 
         <Callout v-if="!configured" tone="warn" title="尚未配置监测目标" class="mt12">
-          请先前往「监测设置」选择需要持续观察的目标并保存配置，然后回到本页点击「开始监测」。
-          <div style="margin-top:8px"><n-button size="small" @click="go('#/monitor-settings')">去监测设置</n-button></div>
+          请先在「监测设置」页签选择需要持续观察的目标并保存配置，然后回到本页点击「开始监测」。
         </Callout>
       </div>
 

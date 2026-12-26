@@ -14,10 +14,6 @@ const MODULE_META: Record<string, any> = {
     title: '拨测设置',
     desc: '拨测默认参数、并发上限、SLO 阈值与记录保留；保存后立即生效，拨测告警由这里的 SLO 规则驱动。',
     saveLabel: '保存拨测设置',
-    alertHash: '#/dial-alerts',
-    alertLabel: '拨测告警',
-    overviewHash: '#/history',
-    overviewLabel: '拨测总览',
     sections: [
       { id: 'set-dial-default', label: '默认参数' },
       { id: 'set-dial-slo', label: 'SLO 与告警阈值' },
@@ -28,10 +24,6 @@ const MODULE_META: Record<string, any> = {
     title: '压测设置',
     desc: '压测上限、样本与任务组规则、对比分析阈值与报告保留；压测策略在「压测策略」页签管理，仅作用于压测模块。',
     saveLabel: '保存压测设置',
-    alertHash: '#/stress-analysis',
-    alertLabel: '数据分析',
-    overviewHash: '#/reports',
-    overviewLabel: '压测总览',
     sections: [
       { id: 'set-stress-limit', label: '上限与样本' },
       { id: 'set-stress-group', label: '任务组规则' },
@@ -42,10 +34,6 @@ const MODULE_META: Record<string, any> = {
     title: '监测设置',
     desc: '监测采样、活跃时段、学习期、服务端指标健康阈值与数据保留；监测告警由这些阈值与采样状态驱动。',
     saveLabel: '保存监测设置',
-    alertHash: '#/monitor-alerts',
-    alertLabel: '监测告警',
-    overviewHash: '#/monitor',
-    overviewLabel: '监测总览',
     sections: [
       { id: 'set-monitor-run', label: '采样与时段' },
       { id: 'set-monitor-threshold', label: '健康阈值' },
@@ -253,8 +241,6 @@ const targetOptions = computed(() => targets.value.map((t: any) => ({ id: t.id, 
   <div class="fade-in settings-page module-settings-page" :class="'module-settings-' + meta.title">
     <PageHead :title="meta.title" :desc="meta.desc">
       <template #actions>
-        <n-button quaternary @click="go(meta.overviewHash)">{{ meta.overviewLabel }}</n-button>
-        <n-button quaternary @click="go(meta.alertHash)">{{ meta.alertLabel }}</n-button>
         <n-button :disabled="saving || loading" @click="load">重新加载</n-button>
         <n-button type="primary" :loading="saving" :disabled="loading" @click="save">{{ saving ? '保存中' : meta.saveLabel }}</n-button>
       </template>

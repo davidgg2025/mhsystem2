@@ -1154,6 +1154,13 @@ async function browserChecks() {
         runCard, resultCard, lib, noInlineConfig, order };
     })()`);
     record('执行压测页仅保留执行区与结果区', stressRunLayout.ok, JSON.stringify(stressRunLayout));
+    const stressRunClean = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const headBtns = [...document.querySelectorAll('.page-head button')].map((b) => (b.innerText || '').trim()).filter(Boolean);
+      const ok = headBtns.length === 0 && !txt.includes('启动摘要') && !txt.includes('前往执行压测') && !txt.includes('压测策略 →');
+      return { ok, headBtns };
+    })()`);
+    record('执行压测页移除与子页签重复的导航与重复摘要', stressRunClean.ok, JSON.stringify(stressRunClean));
     if (consoleErrors.length) record('执行压测页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('执行压测页无控制台错误', true);
 
@@ -1173,6 +1180,15 @@ async function browserChecks() {
         runCard, resultCard, noInlineConfig, oldLayout, table, addBtn: !!addBtn };
     })()`);
     record('拨测策略页以策略库为中心且不直接配置参数', dialLibLayout.ok, JSON.stringify(dialLibLayout));
+    const dialStratClean = await evaluate(`(() => {
+      const headBtns = [...document.querySelectorAll('.page-head button')].map((b) => (b.innerText || '').trim()).filter(Boolean);
+      const selectedRow = document.querySelector('.strategies-table tr.selected');
+      const selectedBtns = selectedRow ? [...selectedRow.querySelectorAll('button')].map((b) => (b.innerText || '').trim()) : [];
+      const filterClear = [...document.querySelectorAll('.filter-bar button')].some((b) => (b.innerText || '').trim() === '清空');
+      const ok = headBtns.length === 0 && !selectedBtns.includes('已选用') && !filterClear;
+      return { ok, headBtns, selectedBtns, filterClear };
+    })()`);
+    record('拨测策略页移除重复导航、已选用按钮与清空按钮', dialStratClean.ok, JSON.stringify(dialStratClean));
     const dialModal = await evaluate(`(async () => {
       const btn = [...document.querySelectorAll('button')].find((b) => (b.innerText || '').trim() === '新增拨测策略');
       if (!btn) return 'no-button';
@@ -1228,6 +1244,13 @@ async function browserChecks() {
         runCard, resultCard, table, noInlineConfig, order };
     })()`);
     record('拨测测试页仅保留执行区与结果区', dialTestLayout.ok, JSON.stringify(dialTestLayout));
+    const dialTestClean = await evaluate(`(() => {
+      const txt = document.body.innerText || '';
+      const headBtns = [...document.querySelectorAll('.page-head button')].map((b) => (b.innerText || '').trim()).filter(Boolean);
+      const ok = headBtns.length === 0 && !txt.includes('执行摘要') && !txt.includes('当前选用摘要') && !txt.includes('前往拨测计划');
+      return { ok, headBtns };
+    })()`);
+    record('拨测测试页移除与子页签重复的导航与重复摘要', dialTestClean.ok, JSON.stringify(dialTestClean));
     if (consoleErrors.length) record('拨测测试页无控制台错误', false, consoleErrors.slice(0, 3).join(' ; '));
     else record('拨测测试页无控制台错误', true);
 
@@ -1871,12 +1894,26 @@ async function browserChecks() {
     await sleep(300);
     const stressTabs = await evaluate(`[...document.querySelectorAll('.module-tabs button')].map((el) => (el.innerText || '').trim()).join('|')`);
     record('压测管理子页签与顺序', stressTabs === '压测总览|压测策略|执行压测|压测记录|数据分析|运营报告|压测设置', stressTabs);
+    const overviewClean = await evaluate(`(() => {
+      const headBtns = [...document.querySelectorAll('.page-head button')].map((b) => (b.innerText || '').trim()).filter(Boolean);
+      const txt = document.body.innerText || '';
+      const ok = headBtns.length === 1 && headBtns[0] === '刷新' && !txt.includes('查看全部记录 →');
+      return { ok, headBtns };
+    })()`);
+    record('压测总览页移除与子页签重复的导航按钮', overviewClean.ok, JSON.stringify(overviewClean));
 
     await evaluate(`window.location.hash = '#/monitor'`);
     await waitFor(settleExpr({ title: '监测总览' }));
     await sleep(300);
     const monitorTabs = await evaluate(`[...document.querySelectorAll('.module-tabs button')].map((el) => (el.innerText || '').trim()).join('|')`);
     record('监测管理子页签与顺序', monitorTabs === '监测总览|监测告警|数据分析|运营报告|监测设置', monitorTabs);
+    const monitorClean = await evaluate(`(() => {
+      const headBtns = [...document.querySelectorAll('.page-head button')].map((b) => (b.innerText || '').trim()).filter(Boolean);
+      const txt = document.body.innerText || '';
+      const ok = headBtns.every((t) => t === '开始监测' || t === '停止监测') && !txt.includes('修改监测配置') && !txt.includes('去监测设置');
+      return { ok, headBtns };
+    })()`);
+    record('监测总览页移除与子页签重复的菜单与配置按钮', monitorClean.ok, JSON.stringify(monitorClean));
     await evaluate(`(() => { const t = [...document.querySelectorAll('.module-tabs button')].find((b) => (b.innerText || '').trim() === '数据分析'); if (t) t.click(); })()`);
     const tabClicked = await waitFor(`window.location.hash === '#/monitor-analysis' && document.title.startsWith('数据分析')`, 8000);
     record('点击横向子页签切换到数据分析', tabClicked, `hash=${await evaluate('window.location.hash')}`);

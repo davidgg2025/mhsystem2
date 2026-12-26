@@ -502,13 +502,6 @@ async function confirmDeleteStrategy() {
   }
 }
 
-function goPlans() {
-  window.location.hash = '#/dial-plans';
-}
-function goDialStrategies() {
-  window.location.hash = '#/dial-strategies';
-}
-
 watch(selectedStrategyId, (id) => {
   if (id) {
     try { localStorage.setItem(PICK_KEY, id); } catch (e) { /* 忽略存储失败 */ }
@@ -552,13 +545,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
 <template>
   <div class="fade-in">
-    <PageHead v-if="!embedded" :title="pageTitle" :desc="pageDesc">
-      <template #actions>
-        <span class="badge" :class="timeInfo ? slotBadgeClass(timeInfo.time_slot) : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
-        <n-button v-if="showStrategies && section === 'all'" @click="goPlans">前往拨测计划 →</n-button>
-        <n-button v-if="section === 'test'" @click="goDialStrategies">拨测策略 →</n-button>
-      </template>
-    </PageHead>
+    <PageHead v-if="!embedded" :title="pageTitle" :desc="pageDesc" />
 
     <Callout v-if="loadError" tone="bad" title="拨测页面加载失败">
       <div>原因：{{ loadError }}</div>
@@ -589,13 +576,10 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
         <FilterBar>
           <span class="filter-label">搜索</span>
           <n-input class="filter-grow" v-model:value="strategyKeyword" placeholder="搜索策略名称、说明或参数摘要" clearable />
-          <n-button size="small" quaternary @click="clearStrategyKeyword" :disabled="!strategyKeyword">清空</n-button>
           <span class="small muted">共 {{ filteredStrategies.length }} / {{ strategies.length }} 个策略</span>
         </FilterBar>
 
-        <EmptyState v-if="!strategies.length && !strategyLoadError" title="还没有拨测策略" desc="点击「新增拨测策略」在弹窗中维护完整参数；策略保存后可在此选用执行，也可在「拨测计划」中关联多个模型复用。">
-          <n-button type="primary" @click="openCreateStrategy">新增拨测策略</n-button>
-        </EmptyState>
+        <EmptyState v-if="!strategies.length && !strategyLoadError" title="还没有拨测策略" desc="点击右上角「新增拨测策略」在弹窗中维护完整参数；策略保存后可在此选用执行，也可在「拨测计划」中关联多个模型复用。" />
         <EmptyState v-else-if="strategies.length && !filteredStrategies.length" title="没有匹配的策略" desc="可调整搜索关键词后重试。">
           <n-button @click="clearStrategyKeyword">清空搜索</n-button>
         </EmptyState>
@@ -614,7 +598,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
                 <td data-label="更新时间" class="num nowrap small mono">{{ fmtLocal(s.updated_at) }}</td>
                 <td data-label="操作" class="actions-col">
                   <div class="flex" style="gap:4px;justify-content:flex-end;flex-wrap:nowrap">
-                    <n-button size="small" quaternary :aria-label="'选用策略 ' + s.name" :disabled="s.id === selectedStrategyId" @click="selectStrategy(s)">{{ s.id === selectedStrategyId ? '已选用' : '选用' }}</n-button>
+                    <n-button v-if="s.id !== selectedStrategyId" size="small" quaternary :aria-label="'选用策略 ' + s.name" @click="selectStrategy(s)">选用</n-button>
                     <n-button size="small" quaternary :aria-label="'编辑策略 ' + s.name" @click="openEditStrategy(s)">编辑</n-button>
                     <n-button size="small" quaternary :aria-label="'删除策略 ' + s.name" @click="askDeleteStrategy(s)">删除</n-button>
                   </div>
@@ -657,11 +641,6 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
               </div>
               <div class="small muted mt8" style="line-height:1.6">{{ strategySummary(selectedStrategy) }}</div>
               <div class="flex flex-wrap mt8" style="gap:6px">
-                <span class="badge badge-muted">{{ selectedParams.stream ? '流式（测 TTFT/TPOT）' : '非流式' }}</span>
-                <span class="badge badge-muted">输入 {{ selectedParams.input_tokens }} / 输出 {{ selectedParams.max_tokens }}</span>
-                <span class="badge badge-muted">{{ selectedParams.cache_scenario === 'cold' ? '冷缓存 0%' : (selectedParams.cache_scenario === 'hot' ? '热缓存' : '命中率 ' + selectedParams.hit_rate + '%') }}</span>
-                <span class="badge badge-muted">block {{ selectedParams.block_size }} · 预热 {{ selectedParams.warmup_count }}</span>
-                <span class="badge badge-muted">并发 {{ selectedParams.concurrency }}</span>
                 <span class="badge badge-muted">{{ selectedParams.ignore_eos ? '忽略 EOS' : '遵循 EOS' }}</span>
                 <span v-if="selectedImages.length" class="badge badge-muted">
                   图片 {{ selectedImages.length }} 张{{ selectedImages[0] ? '（' + selectedImages[0].filename + '）' : '' }}
@@ -678,21 +657,11 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
 
             <Callout v-if="formError" tone="bad" title="无法开始拨测">{{ formError }}</Callout>
 
-            <Callout tone="info" title="执行摘要">
-              <span v-if="!selectedStrategy || !selectedParams" class="muted">请选择拨测策略后查看执行摘要。</span>
-              <span v-else>
-                目标 {{ selectedTarget ? selectedTarget.name : '未选择' }} · 策略「{{ selectedStrategy.name }}」
-                · {{ selectedParams.stream ? '流式' : '非流式' }} · 并发 {{ selectedParams.concurrency }} · 预热 {{ selectedParams.warmup_count }}
-              </span>
-            </Callout>
-
             <div class="dial-run-meta">
               <span class="badge" :class="timeInfo ? slotBadgeClass(timeInfo.time_slot) : 'badge-muted'">{{ timeInfo ? timeInfo.time_slot : '时段未知' }}</span>
               <span class="small muted">{{ timeInfo && timeInfo.time_slot !== '工作时段' ? '当前不在工作时段，点击开始仍会发起真实拨测' : '开始后将按所选策略发起真实拨测' }}</span>
             </div>
             <n-button type="primary" size="large" style="width:100%" @click="startDial" :disabled="running || !targetId || !selectedStrategy" :loading="running">{{ running ? '拨测执行中…' : '开始拨测' }}</n-button>
-            <n-button size="small" quaternary @click="goPlans">前往拨测计划 →</n-button>
-            <span class="form-hint">策略只记录拨测参数（不含模型目标）；在「拨测计划」中选择策略并关联多个模型，按生效时段自动调度。</span>
           </div>
         </div>
       </div>
@@ -762,7 +731,7 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
           <div class="section-steps mt20">
             <div class="step">
               <div class="step-num">1</div>
-              <div class="step-title">在策略库新增或编辑策略</div>
+              <div class="step-title">到「拨测策略」页签维护策略</div>
               <div class="step-desc">输入输出、缓存、并发、预热与图片等参数统一在弹窗中维护，策略不绑定具体模型</div>
             </div>
             <div class="step">
@@ -777,17 +746,6 @@ onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer); });
             </div>
           </div>
           <Callout tone="info" title="口径说明">TTFT/TPOT 仅流式可测；非流式仅统计 E2E 与输出吞吐。实际命中率主口径为响应 usage.cached_tokens，Prometheus 指标仅作交叉参考。</Callout>
-          <div class="card card-pad mt16">
-            <SectionHead title="当前选用摘要" desc="随所选策略实时更新，便于启动前复核" />
-            <div class="kv-list summary-list">
-              <div class="kv"><span class="kv-k">目标</span><span class="kv-v truncate" :title="selectedTarget ? selectedTarget.name : ''">{{ selectedTarget ? selectedTarget.name : '未选择' }}</span></div>
-              <div class="kv"><span class="kv-k">选用策略</span><span class="kv-v truncate" :title="selectedStrategy ? selectedStrategy.name : ''">{{ selectedStrategy ? selectedStrategy.name : '未选择' }}</span></div>
-              <div class="kv"><span class="kv-k">输出模式</span><span class="kv-v">{{ selectedParams ? (selectedParams.stream ? '流式' : '非流式') : '—' }}</span></div>
-              <div class="kv"><span class="kv-k">输入 / 输出</span><span class="kv-v mono">{{ selectedParams ? selectedParams.input_tokens + ' / ' + selectedParams.max_tokens + ' tokens' : '—' }}</span></div>
-              <div class="kv"><span class="kv-k">缓存场景</span><span class="kv-v">{{ !selectedParams ? '—' : (selectedParams.cache_scenario === 'cold' ? '冷缓存' : (selectedParams.cache_scenario === 'hot' ? '热缓存' : ('指定 ' + selectedParams.hit_rate + '%'))) }}</span></div>
-              <div class="kv"><span class="kv-k">并发 / 预热</span><span class="kv-v mono">{{ selectedParams ? selectedParams.concurrency + ' / ' + selectedParams.warmup_count : '—' }}</span></div>
-            </div>
-          </div>
         </div>
       </div>
     </template>

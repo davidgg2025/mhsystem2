@@ -62,10 +62,10 @@ const scopeKey = computed<'dial' | 'stress' | 'monitor' | 'all'>(() => {
 });
 const pageDesc = computed(() => {
   if (scopeKey.value === 'dial') {
-    return '拨测管理模块只读运营汇总：SLA 达成、容量摘要、模型版本对比与异常趋势；支持周报/月报导出。';
+    return '拨测管理模块只读运营汇总：SLA 达成、容量摘要与异常趋势；模型版本对比见「数据分析」，支持周报/月报导出。';
   }
   if (scopeKey.value === 'stress') {
-    return '压测管理模块只读运营汇总：最近压测任务摘要、异常任务与容量摘要；支持周报/月报导出。';
+    return '压测管理模块只读运营汇总：最近压测任务统计、异常任务与容量摘要；任务明细见「压测记录」，支持周报/月报导出。';
   }
   if (scopeKey.value === 'monitor') {
     return '监测管理模块只读运营汇总：监测口径运营概览、目标可用性与健康状态、异常趋势；支持周报/月报导出。';
@@ -77,8 +77,7 @@ const showSla = computed(() => scopeKey.value === 'all' || scopeKey.value === 'd
 const showAvailability = computed(() => scopeKey.value === 'all' || scopeKey.value === 'monitor');
 const showIncidentTrend = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial' || scopeKey.value === 'monitor');
 const showCapacity = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial' || scopeKey.value === 'stress');
-const showVersion = computed(() => scopeKey.value === 'all' || scopeKey.value === 'dial');
-const showStressSummary = computed(() => scopeKey.value === 'stress');
+const showVersion = computed(() => scopeKey.value === 'all');
 
 async function load(silent = false) {
   if (!silent) loading.value = true;
@@ -297,40 +296,6 @@ const opsSummary = computed(() => {
   };
 });
 
-const STRESS_STATUS_LABELS: Record<string, string> = {
-  success: '成功',
-  partial: '部分成功',
-  failed: '失败',
-  cancelled: '已取消',
-  interrupted: '已中断',
-  circuit_open: '已熔断',
-  running: '运行中',
-  queued: '排队中',
-  skipped: '已跳过',
-};
-function stressStatusLabel(status: any): string {
-  const s = String(status || '');
-  return STRESS_STATUS_LABELS[s] || s || '未知';
-}
-function stressBadgeStatus(status: any): string {
-  const s = String(status || '');
-  return s === 'circuit_open' ? 'error' : (s || 'unknown');
-}
-const stressRows = computed(() => recentStress.value.map((task: any) => {
-  const s = task && task.summary ? task.summary : {};
-  return {
-    id: task && task.id,
-    name: (task && task.name) || '（未命名）',
-    kind: (task && task.kind) || 'single',
-    kindLabel: task && task.kind === 'group' ? '任务组' : '单任务',
-    statusLabel: stressStatusLabel(task && task.status),
-    badgeStatus: stressBadgeStatus(task && task.status),
-    concurrency: hasNum(task && task.concurrency) ? Number(task.concurrency) : null,
-    successRate: hasNum(s.success_rate) ? Number(s.success_rate) : null,
-    perGpu: hasNum(s.per_gpu_gen_tps) ? Number(s.per_gpu_gen_tps) : null,
-    createdAt: (task && task.created_at) || '',
-  };
-}));
 const stressStats = computed(() => {
   const list = recentStress.value;
   const abnormalStatuses = ['failed', 'partial', 'interrupted', 'circuit_open'];
@@ -342,10 +307,6 @@ const stressStats = computed(() => {
   });
   return { total: list.length, abnormal, best };
 });
-function openStressRecord(id: any) {
-  if (!id) return;
-  window.location.hash = '#/stress-records?open=' + encodeURIComponent(String(id));
-}
 
 const kpis = computed<any[]>(() => {
   const scope = scopeKey.value;
@@ -478,7 +439,6 @@ const briefDesc = computed(() => {
   return text;
 });
 
-function go(hash: string) { window.location.hash = hash; }
 async function exportReport(days: number, format: string) {
   try {
     const name = await api.download(`/api/reports/operations/export?days=${days}&format=${format}`, {
@@ -517,8 +477,8 @@ onMounted(() => load());
   <div class="fade-in">
     <PageHead title="运营报告" :desc="pageDesc">
       <template #actions>
-        <n-button v-if="!showMonitorOverview" size="small" quaternary @click="exportReport(7, 'csv')" title="导出近 7 天运营周报 CSV，并自动归档到数据目录 reports">导出周报</n-button>
-        <n-button v-if="!showMonitorOverview" size="small" quaternary @click="exportReport(30, 'html')" title="导出近 30 天运营月报 HTML，并自动归档到数据目录 reports">导出月报</n-button>
+        <n-button size="small" quaternary @click="exportReport(7, 'csv')" title="导出近 7 天运营周报 CSV，并自动归档到数据目录 reports">导出周报</n-button>
+        <n-button size="small" quaternary @click="exportReport(30, 'html')" title="导出近 30 天运营月报 HTML，并自动归档到数据目录 reports">导出月报</n-button>
         <n-button type="primary" :loading="briefBusy" @click="generateBrief">生成今日简报</n-button>
         <n-button :loading="refreshing" @click="load(true)">刷新</n-button>
       </template>
@@ -541,39 +501,8 @@ onMounted(() => load());
         <Kpi v-for="k in kpis" :key="k.label" v-bind="k" />
       </div>
 
-      <div v-if="showStressSummary" class="card card-pad mb12">
-        <SectionHead title="压测任务摘要" desc="最近压测任务（最多 20 条）；成功率与每卡吞吐来自任务汇总，缺失显示「—」；点击行查看任务报告">
-          <template #actions>
-            <n-button size="small" quaternary @click="go('#/stress-records')">查看全部记录</n-button>
-          </template>
-        </SectionHead>
-        <EmptyState v-if="!stressRows.length" title="暂无压测任务" desc="到「执行压测」页发起单任务或参数矩阵后，这里会显示最近任务摘要。" />
-        <div v-else class="table-wrap">
-          <table class="table dense">
-            <thead><tr><th>名称</th><th>类型</th><th>状态</th><th class="num">并发</th><th class="num">成功率</th><th class="num">每卡吞吐</th><th>创建时间</th></tr></thead>
-            <tbody>
-              <tr v-for="row in stressRows" :key="row.id" class="table-click" tabindex="0"
-                  @click="openStressRecord(row.id)" @keydown.enter.self.prevent="openStressRecord(row.id)" @keydown.space.self.prevent="openStressRecord(row.id)">
-                <td class="cell-strong">{{ row.name }}</td>
-                <td><span class="badge" :class="row.kind === 'group' ? 'badge-purple' : 'badge-info'">{{ row.kindLabel }}</span></td>
-                <td><StBadge :status="row.badgeStatus" :label="row.statusLabel" /></td>
-                <td class="num mono">{{ row.concurrency === null ? '—' : row.concurrency }}</td>
-                <td class="num mono">{{ row.successRate === null ? '—' : fmtNum(row.successRate, 1) + '%' }}</td>
-                <td class="num mono">{{ row.perGpu === null ? '—' : fmtNum(row.perGpu, 1) + ' t/s' }}</td>
-                <td class="small nowrap">{{ row.createdAt ? fmtTime(row.createdAt) : '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
       <div class="card card-pad mb16" v-if="showMonitorOverview && opsSummary">
-        <SectionHead :title="'运营概览（监测口径 · 近 ' + opsSummary.days + ' 天）'" desc="基于常态监测样本与异常记录聚合；「—」表示样本不足，不按 0 处理">
-          <template #actions>
-            <n-button size="small" quaternary @click="exportReport(7, 'csv')" title="导出近 7 天运营周报 CSV，并自动归档到数据目录 reports">导出周报</n-button>
-            <n-button size="small" quaternary @click="exportReport(30, 'html')" title="导出近 30 天运营月报 HTML，并自动归档到数据目录 reports">导出月报</n-button>
-          </template>
-        </SectionHead>
+        <SectionHead :title="'运营概览（监测口径 · 近 ' + opsSummary.days + ' 天）'" desc="基于常态监测样本与异常记录聚合；「—」表示样本不足，不按 0 处理" />
         <div class="kpi-grid mb12">
           <Kpi label="采样可用率" :value="opsSummary.availability === null ? null : fmtNum(opsSummary.availability, 2)" unit="%"
             :tone="opsSummary.availability === null ? '' : (opsSummary.availability >= 99 ? 'ok' : (opsSummary.availability >= 90 ? 'warn' : 'bad'))"
